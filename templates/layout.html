@@ -2485,6 +2485,9 @@
             });
         })();
     </script>
+    {% if current_user.is_authenticated and current_user.role == 'MD' %}
+        {% include 'partials/ceo_employee_profile_modal.html' %}
+    {% endif %}
     {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -1,0 +1,779 @@
+<!-- CEO Executive Personalized Employee Profile Modal -->
+<style>
+    #ceoEmployeeProfileModal {
+        z-index: 1090 !important;
+    }
+    .ceo-prof-hero {
+        background: linear-gradient(135deg, #0b1e3b 0%, #103766 55%, #0f4c75 100%);
+        color: #ffffff;
+        padding: 20px 24px 0 24px;
+    }
+    .ceo-prof-avatar {
+        width: 60px;
+        height: 60px;
+        min-width: 60px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.16);
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.35rem;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    }
+    .ceo-prof-nav {
+        display: flex;
+        gap: 6px;
+        margin-top: 16px;
+        border-bottom: none;
+        flex-wrap: wrap;
+    }
+    .ceo-prof-nav .nav-link {
+        color: rgba(255, 255, 255, 0.78);
+        font-weight: 600;
+        font-size: 0.86rem;
+        border: none;
+        border-radius: 10px 10px 0 0;
+        padding: 9px 18px;
+        background: rgba(255, 255, 255, 0.08);
+        transition: all 0.18s ease;
+    }
+    .ceo-prof-nav .nav-link:hover {
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.16);
+    }
+    .ceo-prof-nav .nav-link.active {
+        color: #0f172a;
+        background: #f8fafc;
+        font-weight: 700;
+    }
+    .ceo-prof-info-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 18px;
+        height: 100%;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    }
+    .ceo-prof-field-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 0;
+        border-bottom: 1px dashed #e2e8f0;
+        font-size: 0.87rem;
+    }
+    .ceo-prof-field-row:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+    }
+    .ceo-prof-field-label {
+        color: #64748b;
+        font-weight: 600;
+        font-size: 0.8rem;
+        white-space: nowrap;
+    }
+    .ceo-prof-field-val {
+        color: #0f172a;
+        font-weight: 700;
+        text-align: right;
+        word-break: break-word;
+    }
+    .ceo-prof-salary-box {
+        background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+        border: 1px solid #a7f3d0;
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin-top: 12px;
+    }
+    .ceo-prof-subtabs .nav-link {
+        border-radius: 999px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        padding: 6px 16px;
+        color: #475569;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+    }
+    .ceo-prof-subtabs .nav-link.active {
+        background: #0f172a;
+        color: #ffffff;
+        border-color: #0f172a;
+    }
+    .ceo-prof-kpi {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 14px 16px;
+        height: 100%;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    }
+    .ceo-prof-chart-wrap {
+        position: relative;
+        height: 230px;
+        width: 100%;
+        max-width: 260px;
+        margin: 0 auto;
+    }
+    .ceo-clickable-emp-name {
+        cursor: pointer;
+        transition: color 0.15s ease;
+    }
+    .ceo-clickable-emp-name:hover {
+        color: #0284c7 !important;
+        text-decoration: underline !important;
+    }
+</style>
+
+<div class="modal fade" id="ceoEmployeeProfileModal" tabindex="-1" aria-labelledby="ceoEmployeeProfileModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 1040px;">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 18px; overflow: hidden;">
+            <!-- Header Banner + Primary Navigation Tabs -->
+            <div class="ceo-prof-hero">
+                <div class="d-flex justify-content-between align-items-start gap-3">
+                    <div class="d-flex align-items-center gap-3 min-width-0">
+                        <div class="ceo-prof-avatar" id="ceoProfAvatar">--</div>
+                        <div style="min-width: 0;">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <h5 class="modal-title fw-bold mb-0 text-white" id="ceoEmployeeProfileModalLabel">Employee Profile</h5>
+                                <span class="badge bg-light text-dark font-monospace" id="ceoProfEmpIdBadge">-</span>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle d-none" id="ceoProfDirectBadge">
+                                    <i class="fas fa-user-check me-1"></i>Direct Reportee
+                                </span>
+                                <span class="badge bg-info text-dark" id="ceoProfStatusBadge">Active</span>
+                            </div>
+                            <div class="text-white-50 small mt-1" id="ceoProfSubtitle">Loading staff dossier...</div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white flex-shrink-0" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <!-- Main Profile Card Tabs -->
+                <ul class="nav ceo-prof-nav" id="ceoProfMainTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="ceo-prof-overview-tab" data-bs-toggle="tab" data-bs-target="#ceo-prof-overview-pane" type="button" role="tab">
+                            <i class="fas fa-id-card me-1"></i> Personal Profile
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="ceo-prof-projects-tab" data-bs-toggle="tab" data-bs-target="#ceo-prof-projects-pane" type="button" role="tab">
+                            <i class="fas fa-diagram-project me-1"></i> Projects <span class="badge bg-dark text-white ms-1 rounded-pill" id="ceoProfTotalProjectsBadge">0</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="ceo-prof-timesheet-tab" data-bs-toggle="tab" data-bs-target="#ceo-prof-timesheet-pane" type="button" role="tab">
+                            <i class="fas fa-clock me-1"></i> Timesheet
+                        </button>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="modal-body p-3 p-md-4 bg-light">
+                <div id="ceoProfLoadingState" class="text-center py-5 text-muted">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <div class="mt-2 small fw-semibold">Loading personalized employee profile...</div>
+                </div>
+
+                <div id="ceoProfErrorState" class="alert alert-danger d-none mb-0"></div>
+
+                <div class="tab-content d-none" id="ceoProfTabContent">
+                    <!-- 1. PERSONAL PROFILE TAB -->
+                    <div class="tab-pane fade show active" id="ceo-prof-overview-pane" role="tabpanel">
+                        <div class="row g-3">
+                            <div class="col-12 col-lg-6">
+                                <div class="ceo-prof-info-card">
+                                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom d-flex align-items-center gap-2">
+                                        <span class="badge bg-primary-subtle text-primary p-2 rounded-circle"><i class="fas fa-user-tie"></i></span>
+                                        <span>Employee &amp; Organizational Details</span>
+                                    </h6>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Full Name</span>
+                                        <span class="ceo-prof-field-val" id="ceoProfValName">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Employee ID</span>
+                                        <span class="ceo-prof-field-val font-monospace text-primary" id="ceoProfValEmpId">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Department</span>
+                                        <span class="ceo-prof-field-val" id="ceoProfValDept">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Designation / Role</span>
+                                        <span class="ceo-prof-field-val" id="ceoProfValDesig">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Reports To</span>
+                                        <span class="ceo-prof-field-val" id="ceoProfValReportsTo">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Date of Joining</span>
+                                        <span class="ceo-prof-field-val" id="ceoProfValJoinDate">-</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-lg-6">
+                                <div class="ceo-prof-info-card">
+                                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom d-flex align-items-center gap-2">
+                                        <span class="badge bg-success-subtle text-success p-2 rounded-circle"><i class="fas fa-address-book"></i></span>
+                                        <span>Contact &amp; Compensation (CEO Confidential)</span>
+                                    </h6>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Mobile Number</span>
+                                        <span class="ceo-prof-field-val font-monospace" id="ceoProfValMobile">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Email Address</span>
+                                        <span class="ceo-prof-field-val" id="ceoProfValEmail">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Employment Type</span>
+                                        <span class="ceo-prof-field-val" id="ceoProfValEmpType">-</span>
+                                    </div>
+                                    <div class="ceo-prof-field-row">
+                                        <span class="ceo-prof-field-label">Grade</span>
+                                        <span class="ceo-prof-field-val"><span class="badge bg-indigo-subtle text-dark border px-2 py-1" id="ceoProfValGrade">-</span></span>
+                                    </div>
+
+                                    <div class="ceo-prof-salary-box">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <div>
+                                                <div class="text-success fw-bold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.5px;">
+                                                    <i class="fas fa-lock me-1"></i>Monthly Salary / CTC
+                                                </div>
+                                                <div class="fs-4 fw-bold text-dark font-monospace mt-1" id="ceoProfValSalary">-</div>
+                                            </div>
+                                            <div class="rounded-circle bg-white text-success border border-success-subtle d-flex align-items-center justify-content-center shadow-sm" style="width: 44px; height: 44px;">
+                                                <i class="fas fa-indian-rupee-sign fa-lg"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. PROJECTS TAB (ON-GOING / COMPLETED SUB-TABS + FINANCIAL YEAR FILTER) -->
+                    <div class="tab-pane fade" id="ceo-prof-projects-pane" role="tabpanel">
+                        <div class="ceo-prof-info-card">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 pb-3 mb-3 border-bottom">
+                                <ul class="nav ceo-prof-subtabs gap-2" id="ceoProfProjSubTabs" role="tablist">
+                                    <li class="nav-item" role="presentation">
+                                        <button class="nav-link active" id="ceo-proj-ongoing-tab" data-bs-toggle="tab" data-bs-target="#ceo-proj-ongoing-pane" type="button" role="tab">
+                                            <i class="fas fa-spinner me-1"></i> On-going
+                                            <span class="badge bg-primary text-white ms-1 rounded-pill" id="ceoProfOngoingCount">0</span>
+                                        </button>
+                                    </li>
+                                    <li class="nav-item" role="presentation">
+                                        <button class="nav-link" id="ceo-proj-completed-tab" data-bs-toggle="tab" data-bs-target="#ceo-proj-completed-pane" type="button" role="tab">
+                                            <i class="fas fa-check-circle me-1"></i> Completed
+                                            <span class="badge bg-success text-white ms-1 rounded-pill" id="ceoProfCompletedCount">0</span>
+                                        </button>
+                                    </li>
+                                </ul>
+
+                                <div class="d-flex align-items-center gap-2">
+                                    <label for="ceoProfFyFilter" class="small fw-bold text-secondary mb-0 text-nowrap">
+                                        <i class="fas fa-calendar-alt text-primary me-1"></i>Financial Year:
+                                    </label>
+                                    <select id="ceoProfFyFilter" class="form-select form-select-sm fw-semibold" style="width: 170px; border-radius: 8px;" onchange="renderCeoProfileProjects()">
+                                        <option value="">All Financial Years</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="tab-content">
+                                <!-- On-going Sub-tab -->
+                                <div class="tab-pane fade show active" id="ceo-proj-ongoing-pane" role="tabpanel">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle mb-0">
+                                            <thead class="table-light" style="font-size: 0.78rem; text-transform: uppercase;">
+                                                <tr>
+                                                    <th style="width: 65px;" class="text-center">Sl. No</th>
+                                                    <th>Name of the Project</th>
+                                                    <th style="width: 165px;">Role</th>
+                                                    <th style="width: 245px;">No. of Days / Hours Contributed</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="ceoProfOngoingTbody" style="font-size: 0.86rem;"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                <!-- Completed Sub-tab -->
+                                <div class="tab-pane fade" id="ceo-proj-completed-pane" role="tabpanel">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle mb-0">
+                                            <thead class="table-light" style="font-size: 0.78rem; text-transform: uppercase;">
+                                                <tr>
+                                                    <th style="width: 65px;" class="text-center">Sl. No</th>
+                                                    <th>Name of the Project</th>
+                                                    <th style="width: 165px;">Role</th>
+                                                    <th style="width: 245px;">No. of Days / Hours Contributed</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="ceoProfCompletedTbody" style="font-size: 0.86rem;"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. TIMESHEET TAB (KPI CARDS + DOUGHNUT CHART) -->
+                    <div class="tab-pane fade" id="ceo-prof-timesheet-pane" role="tabpanel">
+                        <!-- Period Selector Bar -->
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <span class="badge bg-white text-dark border px-3 py-2 fw-semibold" id="ceoProfTsPeriodLabel">
+                                    <i class="far fa-calendar-check text-primary me-1"></i>Last 30 Days
+                                </span>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <div class="btn-group btn-group-sm" role="group">
+                                    <button type="button" class="btn btn-outline-primary active ceo-ts-period-btn" data-period="last_30_days" onclick="reloadCeoProfileTimesheet('last_30_days', '')">Last 30 Days</button>
+                                    <button type="button" class="btn btn-outline-primary ceo-ts-period-btn" data-period="this_month" onclick="reloadCeoProfileTimesheet('this_month', '')">This Month</button>
+                                </div>
+                                <select id="ceoProfTsFySelect" class="form-select form-select-sm fw-semibold" style="width: 155px; border-radius: 8px;" onchange="onCeoProfTsFyChange(this.value)">
+                                    <option value="">By Financial Year...</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- KPI Styled Cards -->
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-4">
+                                <div class="ceo-prof-kpi border-start border-4 border-primary">
+                                    <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">No. of Days Logged</div>
+                                    <div class="fs-3 fw-bold text-dark font-monospace my-1" id="ceoProfKpiDays">0 Days</div>
+                                    <div class="small text-muted" id="ceoProfKpiDaysSub">0 / 0 Working Days Submitted</div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <div class="ceo-prof-kpi border-start border-4 border-info">
+                                    <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">Hours Logged</div>
+                                    <div class="fs-3 fw-bold text-dark font-monospace my-1" id="ceoProfKpiHours">0.0 Hrs</div>
+                                    <div class="small text-muted" id="ceoProfKpiHoursSub">Project: 0h &bull; General: 0h</div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <div class="ceo-prof-kpi border-start border-4 border-success">
+                                    <div class="text-muted text-uppercase fw-bold" style="font-size: 0.72rem;">% of Submission</div>
+                                    <div class="fs-3 fw-bold text-success font-monospace my-1" id="ceoProfKpiPct">0%</div>
+                                    <div class="progress mt-1" style="height: 6px; border-radius: 99px;">
+                                        <div class="progress-bar bg-success" id="ceoProfKpiPctBar" style="width: 0%;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Doughnut Chart & Category Breakdown -->
+                        <div class="ceo-prof-info-card">
+                            <div class="row g-4 align-items-center">
+                                <div class="col-12 col-md-5 text-center">
+                                    <h6 class="fw-bold text-dark mb-2">Submission Distribution</h6>
+                                    <div class="ceo-prof-chart-wrap">
+                                        <canvas id="ceoProfTimesheetDoughnut"></canvas>
+                                    </div>
+                                    <div id="ceoProfChartEmptyMsg" class="small text-muted mt-2 d-none">
+                                        No working days or timesheet activity recorded in this window.
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-7">
+                                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">
+                                        <i class="fas fa-chart-pie text-primary me-2"></i>Timesheet Category Breakdown
+                                    </h6>
+                                    <div class="d-flex flex-column gap-2">
+                                        <div class="p-3 rounded-3 border bg-light d-flex justify-content-between align-items-center">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span style="width: 12px; height: 12px; border-radius: 50%; background: #10b981; display: inline-block;"></span>
+                                                <div>
+                                                    <div class="fw-bold text-dark small">Project Based Submissions</div>
+                                                    <small class="text-muted" id="ceoProfProjEntriesSub">0 entries logged</small>
+                                                </div>
+                                            </div>
+                                            <div class="text-end font-monospace">
+                                                <div class="fw-bold text-success" id="ceoProfBreakProjDays">0 Days</div>
+                                                <small class="text-muted" id="ceoProfBreakProjHrs">0.0 hrs</small>
+                                            </div>
+                                        </div>
+
+                                        <div class="p-3 rounded-3 border bg-light d-flex justify-content-between align-items-center">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span style="width: 12px; height: 12px; border-radius: 50%; background: #3b82f6; display: inline-block;"></span>
+                                                <div>
+                                                    <div class="fw-bold text-dark small">General Submissions</div>
+                                                    <small class="text-muted" id="ceoProfGenEntriesSub">0 entries logged</small>
+                                                </div>
+                                            </div>
+                                            <div class="text-end font-monospace">
+                                                <div class="fw-bold text-primary" id="ceoProfBreakGenDays">0 Days</div>
+                                                <small class="text-muted" id="ceoProfBreakGenHrs">0.0 hrs</small>
+                                            </div>
+                                        </div>
+
+                                        <div class="p-3 rounded-3 border bg-light d-flex justify-content-between align-items-center">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span style="width: 12px; height: 12px; border-radius: 50%; background: #ef4444; display: inline-block;"></span>
+                                                <div>
+                                                    <div class="fw-bold text-dark small">Missed / Leave</div>
+                                                    <small class="text-muted" id="ceoProfMissedLeaveSub">0 missed &bull; 0 leave days</small>
+                                                </div>
+                                            </div>
+                                            <div class="text-end font-monospace">
+                                                <div class="fw-bold text-danger" id="ceoProfBreakMissedDays">0 Days</div>
+                                                <small class="text-muted">Non-submitted working days</small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer with Close Button -->
+            <div class="modal-footer bg-white border-top px-4 py-2 d-flex justify-content-between align-items-center">
+                <span class="small text-muted">
+                    <i class="fas fa-shield-halved text-primary me-1"></i>Executive Employee Profile &amp; Contribution Dossier
+                </span>
+                <button type="button" class="btn btn-secondary btn-sm px-4 fw-semibold" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    let _ceoProfCurrentEmpId = null;
+    let _ceoProfPayload = null;
+    let _ceoProfLastTsData = null;
+    let _ceoProfChartInstance = null;
+
+    function _esc(val) {
+        if (val === null || val === undefined) return '';
+        return String(val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function _renderProjectTableRows(rows, emptyLabel) {
+        if (!rows || rows.length === 0) {
+            return `
+                <tr>
+                    <td colspan="4" class="text-center py-5 text-muted">
+                        <i class="fas fa-folder-open fa-2x opacity-50 d-block mb-2"></i>
+                        <strong class="text-dark">No Records found.</strong>
+                        <div class="small mt-1">${_esc(emptyLabel)}</div>
+                    </td>
+                </tr>`;
+        }
+        return rows.map((p, idx) => {
+            const roleBadge = p.role === 'Project Manager'
+                ? '<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1"><i class="fas fa-crown me-1"></i>Project Manager</span>'
+                : '<span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1"><i class="fas fa-user me-1"></i>Team Member</span>';
+            const statusClass = p.status === 'Completed' || p.status === 'Closed' ? 'bg-success' : 'bg-info text-dark';
+            return `
+                <tr>
+                    <td class="text-center fw-bold text-muted">${idx + 1}</td>
+                    <td>
+                        <div class="fw-bold text-dark">${_esc(p.project_name)}</div>
+                        <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                            <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.7rem;">${_esc(p.file_number)}</span>
+                            <span class="badge bg-light text-secondary border" style="font-size: 0.7rem;">FY ${_esc(p.financial_year)}</span>
+                            <span class="badge ${statusClass}" style="font-size: 0.68rem;">${_esc(p.status)}</span>
+                            <small class="text-muted ms-1">${_esc(p.client_name)}</small>
+                        </div>
+                    </td>
+                    <td>${roleBadge}</td>
+                    <td>
+                        <div class="fw-bold text-dark font-monospace">
+                            <i class="far fa-clock text-primary me-1"></i>${p.assignment_days || 0} Days
+                            <span class="text-muted fw-normal">|</span>
+                            <span class="text-success">${p.hours_logged || 0} hrs logged</span>
+                        </div>
+                        <div class="small text-muted font-monospace" style="font-size: 0.74rem;">
+                            From: ${_esc(p.from_date)} &rarr; To: ${_esc(p.to_date)}
+                            ${p.estimated_hours > 0 ? `(${p.estimated_hours} est. hrs)` : ''}
+                        </div>
+                    </td>
+                </tr>`;
+        }).join('');
+    }
+
+    window.renderCeoProfileProjects = function() {
+        if (!_ceoProfPayload) return;
+        const selectedFy = document.getElementById('ceoProfFyFilter')?.value || '';
+        const ongoingAll = (_ceoProfPayload.projects && _ceoProfPayload.projects.ongoing) || [];
+        const completedAll = (_ceoProfPayload.projects && _ceoProfPayload.projects.completed) || [];
+
+        const ongoingFiltered = selectedFy ? ongoingAll.filter(p => p.financial_year === selectedFy) : ongoingAll;
+        const completedFiltered = selectedFy ? completedAll.filter(p => p.financial_year === selectedFy) : completedAll;
+
+        document.getElementById('ceoProfOngoingCount').textContent = ongoingFiltered.length;
+        document.getElementById('ceoProfCompletedCount').textContent = completedFiltered.length;
+        document.getElementById('ceoProfTotalProjectsBadge').textContent = ongoingFiltered.length + completedFiltered.length;
+
+        const fyNote = selectedFy ? ` for FY ${selectedFy}` : '';
+        document.getElementById('ceoProfOngoingTbody').innerHTML = _renderProjectTableRows(
+            ongoingFiltered, `No on-going projects found for this employee${fyNote}.`
+        );
+        document.getElementById('ceoProfCompletedTbody').innerHTML = _renderProjectTableRows(
+            completedFiltered, `No completed projects found for this employee${fyNote}.`
+        );
+    };
+
+    function _renderCeoProfTimesheet(tsData) {
+        if (!tsData) return;
+        _ceoProfLastTsData = tsData;
+        document.getElementById('ceoProfTsPeriodLabel').innerHTML =
+            `<i class="far fa-calendar-check text-primary me-1"></i>${_esc(tsData.period_title || '')}`;
+
+        document.getElementById('ceoProfKpiDays').textContent = `${tsData.days_logged || 0} Days`;
+        document.getElementById('ceoProfKpiDaysSub').textContent =
+            `${tsData.submitted_working_days || 0} / ${tsData.expected_working_days || 0} working days submitted`;
+
+        const br = tsData.breakdown || {};
+        document.getElementById('ceoProfKpiHours').textContent = `${tsData.hours_logged || 0} Hrs`;
+        document.getElementById('ceoProfKpiHoursSub').textContent =
+            `Project: ${br.project_hours || 0}h • General: ${br.general_hours || 0}h`;
+
+        const pct = Number(tsData.submission_percentage || 0);
+        const pctEl = document.getElementById('ceoProfKpiPct');
+        const barEl = document.getElementById('ceoProfKpiPctBar');
+        pctEl.textContent = `${pct}%`;
+        pctEl.className = `fs-3 fw-bold font-monospace my-1 ${pct >= 85 ? 'text-success' : (pct >= 50 ? 'text-warning' : 'text-danger')}`;
+        barEl.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        barEl.className = `progress-bar ${pct >= 85 ? 'bg-success' : (pct >= 50 ? 'bg-warning' : 'bg-danger')}`;
+
+        document.getElementById('ceoProfProjEntriesSub').textContent = `${br.project_entries || 0} entries logged`;
+        document.getElementById('ceoProfBreakProjDays').textContent = `${br.project_days || 0} Days`;
+        document.getElementById('ceoProfBreakProjHrs').textContent = `${br.project_hours || 0} hrs`;
+
+        document.getElementById('ceoProfGenEntriesSub').textContent = `${br.general_entries || 0} entries logged`;
+        document.getElementById('ceoProfBreakGenDays').textContent = `${br.general_days || 0} Days`;
+        document.getElementById('ceoProfBreakGenHrs').textContent = `${br.general_hours || 0} hrs`;
+
+        document.getElementById('ceoProfMissedLeaveSub').textContent =
+            `${br.missed_days || 0} missed • ${br.leave_days || 0} leave days`;
+        document.getElementById('ceoProfBreakMissedDays').textContent = `${br.missed_leave_days || 0} Days`;
+
+        const pDays = Number(br.project_days || 0);
+        const gDays = Number(br.general_days || 0);
+        const mDays = Number(br.missed_leave_days || 0);
+        const totalSlice = pDays + gDays + mDays;
+
+        const canvas = document.getElementById('ceoProfTimesheetDoughnut');
+        const emptyMsg = document.getElementById('ceoProfChartEmptyMsg');
+        if (_ceoProfChartInstance) {
+            _ceoProfChartInstance.destroy();
+            _ceoProfChartInstance = null;
+        }
+        if (totalSlice <= 0) {
+            canvas.classList.add('d-none');
+            emptyMsg.classList.remove('d-none');
+            return;
+        }
+        canvas.classList.remove('d-none');
+        emptyMsg.classList.add('d-none');
+
+        if (typeof Chart !== 'undefined') {
+            _ceoProfChartInstance = new Chart(canvas.getContext('2d'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['Project Based Submissions', 'General Submissions', 'Missed / Leave'],
+                    datasets: [{
+                        data: [pDays, gDays, mDays],
+                        backgroundColor: ['#10b981', '#3b82f6', '#ef4444'],
+                        borderColor: '#ffffff',
+                        borderWidth: 3,
+                        hoverOffset: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '66%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                boxWidth: 11,
+                                font: { size: 11, weight: '600' },
+                                padding: 10
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(ctx) {
+                                    const val = ctx.parsed || 0;
+                                    const share = totalSlice > 0 ? ((val / totalSlice) * 100).toFixed(1) : '0.0';
+                                    return `${ctx.label}: ${val} Days (${share}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    function _populateProfile(data) {
+        _ceoProfPayload = data;
+        const emp = data.employee || {};
+
+        document.getElementById('ceoProfAvatar').textContent = emp.initials || '--';
+        document.getElementById('ceoEmployeeProfileModalLabel').textContent = emp.name || 'Employee Profile';
+        document.getElementById('ceoProfEmpIdBadge').textContent = emp.emp_id || '-';
+        document.getElementById('ceoProfSubtitle').textContent =
+            `${emp.designation || 'Team Member'} • ${emp.department || 'General'}${emp.sub_department ? ' (' + emp.sub_department + ')' : ''}`;
+
+        const directBadge = document.getElementById('ceoProfDirectBadge');
+        directBadge.classList.toggle('d-none', !emp.is_direct_reportee);
+
+        const stBadge = document.getElementById('ceoProfStatusBadge');
+        stBadge.textContent = emp.status || 'Active';
+        stBadge.className = `badge ${emp.status === 'Blocked' ? 'bg-danger' : (emp.status === 'Resigned' ? 'bg-secondary' : 'bg-info text-dark')}`;
+
+        document.getElementById('ceoProfValName').textContent = emp.full_name || emp.name || '-';
+        document.getElementById('ceoProfValEmpId').textContent = emp.emp_id || '-';
+        document.getElementById('ceoProfValDept').textContent =
+            (emp.department || 'General') + (emp.sub_department ? ` / ${emp.sub_department}` : '');
+        document.getElementById('ceoProfValDesig').textContent = `${emp.designation || '-'} (${emp.role || '-'})`;
+        document.getElementById('ceoProfValReportsTo').textContent = emp.reports_to || '-';
+        document.getElementById('ceoProfValJoinDate').textContent = emp.date_of_joining || 'N/A';
+
+        document.getElementById('ceoProfValMobile').textContent = emp.mobile || 'N/A';
+        document.getElementById('ceoProfValEmail').textContent = emp.email || 'N/A';
+        document.getElementById('ceoProfValEmpType').textContent = emp.employment_type || 'EMPLOYEE';
+        document.getElementById('ceoProfValGrade').textContent = emp.salary_grade || emp.grade || 'N/A';
+        document.getElementById('ceoProfValSalary').textContent = emp.monthly_salary_formatted || 'Not Configured';
+
+        // Populate Financial Year dropdowns (Projects filter + Timesheet FY filter)
+        const fys = data.financial_years || [];
+        const fySelect = document.getElementById('ceoProfFyFilter');
+        const tsFySelect = document.getElementById('ceoProfTsFySelect');
+        if (fySelect) {
+            fySelect.innerHTML = '<option value="">All Financial Years</option>' +
+                fys.map(fy => `<option value="${_esc(fy)}">FY ${_esc(fy)}</option>`).join('');
+        }
+        if (tsFySelect) {
+            tsFySelect.innerHTML = '<option value="">By Financial Year...</option>' +
+                fys.map(fy => `<option value="${_esc(fy)}">FY ${_esc(fy)}</option>`).join('');
+        }
+
+        window.renderCeoProfileProjects();
+        _renderCeoProfTimesheet(data.timesheet);
+    }
+
+    window.reloadCeoProfileTimesheet = async function(period, fyVal) {
+        if (!_ceoProfCurrentEmpId) return;
+        document.querySelectorAll('.ceo-ts-period-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-period') === period);
+        });
+        const tsFySel = document.getElementById('ceoProfTsFySelect');
+        if (period !== 'fy' && tsFySel) tsFySel.value = '';
+
+        const params = new URLSearchParams({ ts_period: period });
+        if (fyVal) params.set('ts_fy', fyVal);
+        try {
+            const resp = await fetch(`/api/ceo/employee-profile/${_ceoProfCurrentEmpId}?${params.toString()}`);
+            const data = await resp.json();
+            if (data.success && data.timesheet) {
+                _renderCeoProfTimesheet(data.timesheet);
+            }
+        } catch (err) {
+            console.error('Error updating profile timesheet stats:', err);
+        }
+    };
+
+    window.onCeoProfTsFyChange = function(fyVal) {
+        if (!fyVal) return;
+        window.reloadCeoProfileTimesheet('fy', fyVal);
+    };
+
+    window.openCeoEmployeeProfileModal = async function(empId) {
+        if (!empId) return;
+        _ceoProfCurrentEmpId = empId;
+
+        const modalEl = document.getElementById('ceoEmployeeProfileModal');
+        if (!modalEl) return;
+
+        // Reset tabs to Personal Profile on fresh open
+        const firstTab = document.getElementById('ceo-prof-overview-tab');
+        if (firstTab && typeof bootstrap !== 'undefined') {
+            bootstrap.Tab.getOrCreateInstance(firstTab).show();
+        }
+        document.querySelectorAll('.ceo-ts-period-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-period') === 'last_30_days');
+        });
+
+        const loadEl = document.getElementById('ceoProfLoadingState');
+        const errEl = document.getElementById('ceoProfErrorState');
+        const contentEl = document.getElementById('ceoProfTabContent');
+        loadEl.classList.remove('d-none');
+        errEl.classList.add('d-none');
+        contentEl.classList.add('d-none');
+
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+
+        // Keep backdrop stacked properly above any parent modal (e.g. Executive Timesheets)
+        setTimeout(() => {
+            const backdrops = document.querySelectorAll('.modal-backdrop');
+            if (backdrops.length > 1) {
+                backdrops[backdrops.length - 1].style.zIndex = '1085';
+            }
+        }, 30);
+
+        try {
+            const resp = await fetch(`/api/ceo/employee-profile/${empId}?ts_period=last_30_days`);
+            const data = await resp.json();
+            loadEl.classList.add('d-none');
+            if (!data.success) {
+                errEl.textContent = data.error || 'Unable to load employee profile.';
+                errEl.classList.remove('d-none');
+                return;
+            }
+            contentEl.classList.remove('d-none');
+            _populateProfile(data);
+        } catch (e) {
+            loadEl.classList.add('d-none');
+            errEl.textContent = 'Network error loading employee profile.';
+            errEl.classList.remove('d-none');
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const modalEl = document.getElementById('ceoEmployeeProfileModal');
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function() {
+                if (document.querySelectorAll('.modal.show').length > 0) {
+                    document.body.classList.add('modal-open');
+                }
+            });
+            // Render/animate Doughnut Chart crisply when switching to Timesheet tab
+            const tsTabBtn = document.getElementById('ceo-prof-timesheet-tab');
+            if (tsTabBtn) {
+                tsTabBtn.addEventListener('shown.bs.tab', function() {
+                    if (_ceoProfLastTsData) {
+                        _renderCeoProfTimesheet(_ceoProfLastTsData);
+                    } else if (_ceoProfChartInstance) {
+                        _ceoProfChartInstance.resize();
+                    }
+                });
+            }
+        }
+    });
+})();
+</script>

@@ -151,9 +151,15 @@
                                                 {{ emp.initials }}
                                             </div>
                                             <div>
+                                                {% if current_user.role == 'MD' %}
+                                                <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal({{ emp.id }})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Open Employee Profile">
+                                                    {{ emp.clean_name or emp.name }}
+                                                </a>
+                                                {% else %}
                                                 <a href="{{ url_for('employee_history', emp_id=emp.id) }}" class="fw-bold text-dark text-decoration-none hover-primary">
                                                     {{ emp.clean_name or emp.name }}
                                                 </a>
+                                                {% endif %}
                                                 <div class="text-muted small">{{ emp.email }}</div>
                                             </div>
                                         </div>
@@ -429,9 +435,15 @@
                                             {{ emp.initials }}
                                         </div>
                                         <div>
+                                            {% if current_user.role == 'MD' %}
+                                            <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal({{ emp.id }})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Open Employee Profile">
+                                                {{ emp.clean_name or emp.name }}
+                                            </a>
+                                            {% else %}
                                             <a href="{{ url_for('employee_history', emp_id=emp.id) }}" class="fw-bold text-dark text-decoration-none hover-primary">
                                                 {{ emp.clean_name or emp.name }}
                                             </a>
+                                            {% endif %}
                                             <div class="text-muted small">{{ emp.email }}</div>
                                         </div>
                                     </div>

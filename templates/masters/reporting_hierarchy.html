@@ -110,7 +110,11 @@
                                     {{ emp.initials }}
                                 </div>
                                 <div class="overflow-hidden">
+                                    {% if current_user.role == 'MD' %}
+                                    <h6 class="fw-bold mb-0 text-dark text-truncate ceo-clickable-emp-name" onclick="openCeoEmployeeProfileModal({{ emp.id }})" title="Open Employee Profile ({{ emp.clean_name or emp.name }})">{{ emp.clean_name or emp.name }}</h6>
+                                    {% else %}
                                     <h6 class="fw-bold mb-0 text-dark text-truncate" title="{{ emp.clean_name or emp.name }}">{{ emp.clean_name or emp.name }}</h6>
+                                    {% endif %}
                                     <div class="text-muted small text-truncate" style="font-size: 0.8rem;" title="{{ emp.designation or emp.role }}">{{ emp.designation or emp.role }}</div>
                                 </div>
                             </div>
@@ -176,6 +180,7 @@
 </div>
 
 <script>
+const IS_CEO = {{ (current_user.role == 'MD')|tojson }};
 let currentTreeData = [];
 let reassignModalInstance = null;
 
@@ -388,6 +393,14 @@ function createTreeNodeElement(node, level) {
     const nameSpan = document.createElement('span');
     nameSpan.className = (level === 0) ? 'fw-bold text-dark fs-6' : 'fw-bold text-dark';
     nameSpan.textContent = node.name;
+    if (IS_CEO && typeof window.openCeoEmployeeProfileModal === 'function') {
+        nameSpan.classList.add('ceo-clickable-emp-name');
+        nameSpan.title = 'Click to open Employee Profile';
+        nameSpan.addEventListener('click', function(e) {
+            e.stopPropagation();
+            window.openCeoEmployeeProfileModal(node.id);
+        });
+    }
     nameLine.appendChild(nameSpan);
 
     if (level === 0) {

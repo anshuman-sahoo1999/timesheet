@@ -1659,7 +1659,7 @@
                                         </div>
                                         <div>
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
-                                                <span class="fw-bold text-dark">{{ emp.clean_name or emp.name }}</span>
+                                                <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal({{ emp.id }})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Click to open Employee Profile">{{ emp.clean_name or emp.name }}</a>
                                                 {% if emp.emp_id %}
                                                 <span class="badge bg-light text-primary border border-primary-subtle px-2 py-0" style="font-size: 0.7rem;">{{ emp.emp_id }}</span>
                                                 {% endif %}
@@ -1793,7 +1793,11 @@
                                         </div>
                                         <div>
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
-                                                <strong class="text-dark">{{ ts.employee.clean_name if ts.employee else 'N/A' }}</strong>
+                                                {% if ts.employee %}
+                                                <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal({{ ts.employee.id }})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Click to open Employee Profile">{{ ts.employee.clean_name or ts.employee.name }}</a>
+                                                {% else %}
+                                                <strong class="text-dark">N/A</strong>
+                                                {% endif %}
                                                 {% if ts.employee and ts.employee.emp_id %}
                                                 <span class="badge bg-light text-primary border border-primary-subtle px-2 py-0" style="font-size: 0.74rem; font-weight: 600;">{{ ts.employee.emp_id }}</span>
                                                 {% endif %}
@@ -3247,7 +3251,7 @@
                                     ${initials}
                                 </div>
                                 <div>
-                                    <span class="fw-bold text-dark d-block">${emp.name}</span>
+                                    <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal(${emp.id})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name d-block" title="Click to open Personalized Employee Profile">${emp.name}</a>
                                     <small class="text-muted" style="font-size: 0.75rem;">${emp.designation} • ${emp.department}</small>
                                 </div>
                             </div>

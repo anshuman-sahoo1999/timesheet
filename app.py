@@ -11085,6 +11085,381 @@ def api_executive_employee_drilldown(emp_id):
         'timesheets': timesheet_items
     })
 
+
+def _count_unique_interval_days(intervals):
+    """Merge overlapping (start_date, end_date) spans and return (total_inclusive_days, min_start, max_end)."""
+    cleaned = []
+    for s, e in intervals:
+        if s and e:
+            cleaned.append((e, s) if e < s else (s, e))
+        elif s:
+            cleaned.append((s, s))
+        elif e:
+            cleaned.append((e, e))
+    if not cleaned:
+        return 0, None, None
+    cleaned.sort(key=lambda x: (x[0], x[1]))
+    merged = [cleaned[0]]
+    for s, e in cleaned[1:]:
+        last_s, last_e = merged[-1]
+        if s <= last_e + timedelta(days=1):
+            merged[-1] = (last_s, max(last_e, e))
+        else:
+            merged.append((s, e))
+    total_days = sum((e - s).days + 1 for s, e in merged)
+    return total_days, merged[0][0], merged[-1][1]
+
+
+def _current_indian_fy(ref_date=None):
+    ref_date = ref_date or date.today()
+    start_year = ref_date.year if ref_date.month >= 4 else ref_date.year - 1
+    return f"{start_year}-{str(start_year + 1)[-2:]}"
+
+
+def _fy_start_end(fy_str):
+    try:
+        start_y = int(str(fy_str).split('-')[0])
+        return date(start_y, 4, 1), date(start_y + 1, 3, 31)
+    except Exception:
+        ref = _current_indian_fy()
+        start_y = int(ref.split('-')[0])
+        return date(start_y, 4, 1), date(start_y + 1, 3, 31)
+
+
+@app.route('/api/ceo/employee-profile/<int:emp_id>', methods=['GET'])
+@login_required
+def api_ceo_employee_profile(emp_id):
+    """Comprehensive executive profile, FY-filterable On-going/Completed projects, and Timesheet analytics for CEO."""
+    if current_user.role != 'MD':
+        return jsonify({'success': False, 'error': 'Unauthorized access. CEO (MD) role required.'}), 403
+
+    emp = Employee.query.get_or_404(emp_id)
+
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    today_ist = now_ist.date()
+
+    # Determine Reporting Manager display cleanly
+    is_direct = (emp.manager_id == current_user.id) or (
+        emp.manager_id is None and (
+            emp.role in ['PM', 'BD', 'HR'] or
+            (emp.department and emp.department.name.upper() in ['MANAGEMENT', 'OPERATIONS']) or
+            (emp.designation and any(k in emp.designation.upper() for k in ['DIRECTOR', 'CTO', 'VICE PRESIDENT', 'GENERAL MANAGER', 'CHIEF MANAGER']))
+        )
+    )
+    if emp.manager:
+        reports_to_str = f"{emp.manager.clean_name or emp.manager.name} ({emp.manager.emp_id or emp.manager.id})"
+    elif emp.role == 'MD':
+        reports_to_str = 'Board / Apex Executive'
+    elif is_direct:
+        reports_to_str = f"CEO ({current_user.clean_name or current_user.name})"
+    elif emp.department:
+        reports_to_str = f"{emp.department.name} Head"
+    else:
+        reports_to_str = 'Not Assigned'
+
+    monthly_sal = float(emp.monthly_salary) if emp.monthly_salary is not None else None
+    profile_data = {
+        'id': emp.id,
+        'emp_id': emp.emp_id or f'EMP-{emp.id}',
+        'name': emp.clean_name or emp.name,
+        'full_name': emp.name,
+        'initials': emp.initials,
+        'designation': emp.designation or emp.role or 'Employee',
+        'role': emp.role or 'EMP',
+        'department': emp.department.name if emp.department else 'General',
+        'sub_department': emp.sub_department.name if emp.sub_department else '',
+        'mobile': emp.mobile or 'N/A',
+        'email': emp.email or 'N/A',
+        'reports_to': reports_to_str,
+        'is_direct_reportee': bool(is_direct),
+        'grade': emp.grade or 'N/A',
+        'salary_grade': emp.salary_grade or emp.grade or 'N/A',
+        'monthly_salary': monthly_sal,
+        'monthly_salary_formatted': f"₹ {monthly_sal:,.2f}" if monthly_sal is not None else 'Not Configured',
+        'employment_type': emp.employment_type or 'EMPLOYEE',
+        'status': emp.status or ('Active' if emp.is_active else 'Inactive'),
+        'date_of_joining': emp.date_of_joining.strftime('%d-%b-%Y') if emp.date_of_joining else 'N/A',
+    }
+
+    # --- Build Project Contribution Registry (As PM or Team Member) ---
+    all_indents = JobIndent.query.filter(JobIndent.status != 'Rejected').all()
+    all_emp_timesheets = Timesheet.query.filter(Timesheet.employee_id == emp.id).all()
+
+    # Map timesheet logged hours per indent id / project name
+    logged_hours_by_indent = defaultdict(float)
+    indent_by_name_lower = {}
+    task_to_indent_id = {}
+    for ind in all_indents:
+        if ind.project_name:
+            indent_by_name_lower[ind.project_name.strip().lower()] = ind.id
+        if ind.job_card and ind.job_card.tasks:
+            for t in ind.job_card.tasks:
+                task_to_indent_id[t.id] = ind.id
+
+    for ts in all_emp_timesheets:
+        target_ind_id = ts.project_id
+        if not target_ind_id and ts.task_id:
+            target_ind_id = task_to_indent_id.get(ts.task_id)
+        if not target_ind_id and ts.project_name:
+            target_ind_id = indent_by_name_lower.get(ts.project_name.strip().lower())
+        if target_ind_id:
+            logged_hours_by_indent[target_ind_id] += float(ts.hours_worked or 0.0)
+
+    assigned_task_ids_by_indent = defaultdict(list)
+    for t in (getattr(emp, 'tasks_assigned', None) or []):
+        if t.job_card and t.job_card.indent:
+            assigned_task_ids_by_indent[t.job_card.indent.id].append(t)
+
+    ongoing_projects = []
+    completed_projects = []
+    fy_set = set()
+
+    for ind in all_indents:
+        jc = ind.job_card
+        is_pm = (ind.project_manager_id == emp.id)
+        member_intervals = []
+        planned_hours_sum = 0.0
+        has_explicit_res_or_task = False
+
+        # Check resources_json allocations
+        if jc and jc.resources_json:
+            try:
+                res_list = json.loads(jc.resources_json)
+                for r in res_list:
+                    rid = r.get('employee_id')
+                    if rid is not None and str(rid).isdigit() and int(rid) == emp.id:
+                        has_explicit_res_or_task = True
+                        rs = _parse_iso_date_safe(r.get('start_date')) or jc.actual_start_date or jc.project_start_date or ind.contract_start_date
+                        re_d = _parse_iso_date_safe(r.get('end_date')) or jc.actual_end_date or jc.project_end_date or ind.contract_end_date
+                        if rs or re_d:
+                            member_intervals.append((rs or re_d, re_d or rs))
+                        try:
+                            d_val = float(r.get('days') or 0)
+                            if d_val > 0:
+                                planned_hours_sum += d_val * 8.0
+                        except (TypeError, ValueError):
+                            pass
+            except Exception:
+                pass
+
+        # Check Task assignments
+        emp_tasks = assigned_task_ids_by_indent.get(ind.id, [])
+        if emp_tasks:
+            has_explicit_res_or_task = True
+            for t in emp_tasks:
+                ts_d = t.timeline_start or (jc.actual_start_date if jc else None) or ind.contract_start_date
+                te_d = t.timeline_end or (jc.actual_end_date if jc else None) or ind.contract_end_date
+                if ts_d or te_d:
+                    member_intervals.append((ts_d or te_d, te_d or ts_d))
+                if t.man_hours:
+                    planned_hours_sum += float(t.man_hours)
+                elif t.man_days:
+                    planned_hours_sum += float(t.man_days) * 8.0
+
+        logged_hrs = round(logged_hours_by_indent.get(ind.id, 0.0), 1)
+        if not is_pm and not has_explicit_res_or_task and logged_hrs <= 0:
+            continue
+
+        # Fallback interval for PM or direct contributor without explicit row dates
+        if not member_intervals:
+            p_start = (jc.actual_start_date or jc.project_start_date) if jc else None
+            p_end = (jc.actual_end_date or jc.project_end_date) if jc else None
+            p_start = p_start or ind.contract_start_date
+            p_end = p_end or ind.contract_end_date
+            if p_start or p_end:
+                member_intervals.append((p_start or p_end, p_end or p_start))
+
+        contrib_days, span_start, span_end = _count_unique_interval_days(member_intervals)
+        if planned_hours_sum <= 0 and contrib_days > 0:
+            planned_hours_sum = contrib_days * 8.0
+
+        role_label = 'Project Manager' if is_pm else 'Team Member'
+        if is_pm and has_explicit_res_or_task:
+            role_label = 'Project Manager'
+
+        fy_val = (ind.financial_year or '').strip() or _current_indian_fy(ind.contract_start_date or today_ist)
+        fy_set.add(fy_val)
+
+        item = {
+            'indent_id': ind.id,
+            'project_name': ind.project_name,
+            'file_number': ind.file_number,
+            'client_name': ind.client_name,
+            'financial_year': fy_val,
+            'status': ind.status,
+            'role': role_label,
+            'from_date': span_start.strftime('%d-%b-%Y') if span_start else 'N/A',
+            'to_date': span_end.strftime('%d-%b-%Y') if span_end else 'N/A',
+            'assignment_days': contrib_days,
+            'hours_logged': logged_hrs,
+            'estimated_hours': round(planned_hours_sum, 1),
+        }
+
+        if ind.status in ['Completed', 'Closed']:
+            completed_projects.append(item)
+        else:
+            ongoing_projects.append(item)
+
+    available_fys = sorted(fy_set | {_current_indian_fy(today_ist)}, reverse=True)
+
+    # --- Build Timesheet Analytics (KPIs + Project/General/Missed-Leave Doughnut) ---
+    ts_period = (request.args.get('ts_period') or 'last_30_days').strip()
+    ts_fy = (request.args.get('ts_fy') or '').strip()
+
+    if ts_period == 'this_month':
+        p_start = today_ist.replace(day=1)
+        p_end = today_ist
+        period_title = f"This Month ({p_start.strftime('%d-%b-%Y')} to {p_end.strftime('%d-%b-%Y')})"
+    elif ts_period == 'fy':
+        fy_target = ts_fy or _current_indian_fy(today_ist)
+        fy_s, fy_e = _fy_start_end(fy_target)
+        p_start = fy_s
+        p_end = min(fy_e, today_ist)
+        period_title = f"FY {fy_target} ({p_start.strftime('%d-%b-%Y')} to {p_end.strftime('%d-%b-%Y')})"
+    else:  # default: last_30_days
+        p_start = today_ist - timedelta(days=29)
+        p_end = today_ist
+        period_title = f"Last 30 Days ({p_start.strftime('%d-%b-%Y')} to {p_end.strftime('%d-%b-%Y')})"
+
+    if emp.date_of_joining and emp.date_of_joining > p_start and emp.date_of_joining <= p_end:
+        p_start = emp.date_of_joining
+
+    period_entries = [
+        ts for ts in all_emp_timesheets
+        if ts.date and p_start <= ts.date <= p_end
+    ]
+
+    holidays_q = HolidayMaster.query.filter(
+        HolidayMaster.holiday_date >= p_start,
+        HolidayMaster.holiday_date <= p_end
+    ).all()
+    holiday_dates = {h.holiday_date for h in holidays_q}
+
+    def is_company_working_day(d_val):
+        if d_val.weekday() == 6:  # Sunday
+            return False
+        if d_val.weekday() == 5 and (8 <= d_val.day <= 14):  # 2nd Saturday
+            return False
+        if d_val in holiday_dates:
+            return False
+        return True
+
+    def classify_ts_entry(ts):
+        pname = (ts.project_name or '').strip()
+        p_lower = pname.lower()
+        desc_lower = (ts.progress_description or '').strip().lower()
+        if p_lower in ('leave', 'on leave', 'casual leave', 'sick leave', 'earned leave') or desc_lower in ('leave', 'on leave'):
+            return 'leave'
+        if ts.project_id or ts.task_id or (pname and p_lower not in ('others', 'other', 'general', 'general / non-project', 'non-project', 'n/a')):
+            return 'project'
+        return 'general'
+
+    entries_by_date = defaultdict(list)
+    total_hours_logged = 0.0
+    proj_hours = 0.0
+    gen_hours = 0.0
+    proj_entries_count = 0
+    gen_entries_count = 0
+    explicit_leave_dates = set()
+    active_submitted_dates = set()
+
+    for ts in period_entries:
+        cat = classify_ts_entry(ts)
+        hrs = float(ts.hours_worked or 0.0)
+        if cat == 'leave':
+            explicit_leave_dates.add(ts.date)
+        else:
+            entries_by_date[ts.date].append((cat, hrs))
+            active_submitted_dates.add(ts.date)
+            total_hours_logged += hrs
+            if cat == 'project':
+                proj_hours += hrs
+                proj_entries_count += 1
+            else:
+                gen_hours += hrs
+                gen_entries_count += 1
+
+    # Walk working days cleanly to compute expected working days, submitted vs missed/leave, and daily category splits
+    expected_working_days = 0
+    submitted_working_days = 0
+    missed_days = 0
+    leave_days = 0
+    proj_day_units = 0.0
+    gen_day_units = 0.0
+    now_after_430 = (now_ist.time() >= dt_time(16, 30))
+
+    if p_start <= p_end:
+        cur = p_start
+        while cur <= p_end:
+            if is_company_working_day(cur):
+                day_entries = entries_by_date.get(cur, [])
+                has_non_leave = len(day_entries) > 0
+                is_explicit_leave = (cur in explicit_leave_dates) and not has_non_leave
+                include_in_expected = (cur < today_ist) or has_non_leave or is_explicit_leave or now_after_430
+                if include_in_expected:
+                    expected_working_days += 1
+                    if has_non_leave:
+                        submitted_working_days += 1
+                    elif is_explicit_leave:
+                        leave_days += 1
+                    else:
+                        missed_days += 1
+            cur += timedelta(days=1)
+
+    # Distribute each submitted day cleanly between Project Based & General by hours
+    for d_val, day_entries in entries_by_date.items():
+        day_p_hrs = sum(h for c, h in day_entries if c == 'project')
+        day_g_hrs = sum(h for c, h in day_entries if c == 'general')
+        day_tot = day_p_hrs + day_g_hrs
+        if day_tot > 0:
+            proj_day_units += (day_p_hrs / day_tot)
+            gen_day_units += (day_g_hrs / day_tot)
+        else:
+            p_cnt = sum(1 for c, _ in day_entries if c == 'project')
+            g_cnt = sum(1 for c, _ in day_entries if c == 'general')
+            tot_cnt = p_cnt + g_cnt
+            if tot_cnt > 0:
+                proj_day_units += (p_cnt / tot_cnt)
+                gen_day_units += (g_cnt / tot_cnt)
+
+    missed_leave_days = missed_days + leave_days
+    days_logged = len(active_submitted_dates)
+    if expected_working_days > 0:
+        submission_pct = round(min(100.0, (submitted_working_days / expected_working_days) * 100.0), 1)
+    else:
+        submission_pct = 100.0 if days_logged > 0 else 0.0
+
+    return jsonify({
+        'success': True,
+        'employee': profile_data,
+        'financial_years': available_fys,
+        'projects': {
+            'ongoing': ongoing_projects,
+            'completed': completed_projects,
+            'total_count': len(ongoing_projects) + len(completed_projects),
+        },
+        'timesheet': {
+            'period': ts_period,
+            'period_title': period_title,
+            'expected_working_days': expected_working_days,
+            'submitted_working_days': submitted_working_days,
+            'days_logged': days_logged,
+            'hours_logged': round(total_hours_logged, 1),
+            'submission_percentage': submission_pct,
+            'breakdown': {
+                'project_days': round(proj_day_units, 1),
+                'project_hours': round(proj_hours, 1),
+                'project_entries': proj_entries_count,
+                'general_days': round(gen_day_units, 1),
+                'general_hours': round(gen_hours, 1),
+                'general_entries': gen_entries_count,
+                'missed_leave_days': missed_leave_days,
+                'missed_days': missed_days,
+                'leave_days': leave_days,
+            }
+        }
+    })
+
 @app.route('/api/executive/timesheets/verify-approve', methods=['POST'])
 @login_required
 @csrf.exempt

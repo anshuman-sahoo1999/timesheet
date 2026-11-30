@@ -22,8 +22,8 @@
                 </div>
                 <div class="row g-2 mb-2">
                     <div class="col-12 col-md-4"><strong>Client Name:</strong> {{ indent.client_name }}</div>
-                    <div class="col-12 col-md-4"><strong>Contract Start Date:</strong> {{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }}</div>
-                    <div class="col-12 col-md-4"><strong>Contract End Date:</strong> {{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }}</div>
+                    <div class="col-12 col-md-4"><strong>Contract Start Date:</strong> {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }}</div>
+                    <div class="col-12 col-md-4"><strong>Contract End Date:</strong> {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}</div>
                 </div>
             </div>
         </div>
@@ -49,27 +49,27 @@
                 <div class="alert alert-success py-2 px-3 small mb-3">
                     <i class="fas fa-calendar-check me-1"></i>
                     <strong>CEO-Approved Revised Deadline:</strong>
-                    {{ indent.effective_start_date.strftime('%d-%b-%Y') if indent.effective_start_date else 'N/A' }}
+                    {{ indent.effective_start_date.strftime('%d/%m/%Y') if indent.effective_start_date else 'N/A' }}
                     to
-                    {{ indent.effective_end_date.strftime('%d-%b-%Y') if indent.effective_end_date else 'N/A' }}
-                    <span class="text-muted ms-1">(As Per Contract: {{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }} to {{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }})</span>
+                    {{ indent.effective_end_date.strftime('%d/%m/%Y') if indent.effective_end_date else 'N/A' }}
+                    <span class="text-muted ms-1">(As Per Contract: {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }} to {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }})</span>
                 </div>
                 {% endif %}
                 <div class="row g-2 mb-2">
                     <div class="col-12 col-md-6">
                         <label for="project_start_date" class="form-label">Project Start Date <span class="text-danger">*</span></label>
-                        <input type="date" class="form-control" id="project_start_date" name="project_start_date"
+                        <input type="date" class="form-control jc-date-ddmmyyyy" id="project_start_date" name="project_start_date"
                                min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}"
                                max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}"
                                value="{{ (job_card.actual_start_date or indent.contract_start_date).strftime('%Y-%m-%d') if (job_card and job_card.actual_start_date) or indent.contract_start_date else '' }}"
                                required>
                         {% if indent.effective_start_date and indent.effective_end_date %}
-                        <small class="text-muted">Must be between {{ indent.effective_start_date.strftime('%d-%b-%Y') }} and {{ indent.effective_end_date.strftime('%d-%b-%Y') }}{% if indent.has_extended_deadline %} (CEO Extended){% endif %}.</small>
+                        <small class="text-muted">Must be between {{ indent.effective_start_date.strftime('%d/%m/%Y') }} and {{ indent.effective_end_date.strftime('%d/%m/%Y') }}{% if indent.has_extended_deadline %} (CEO Extended){% endif %}.</small>
                         {% endif %}
                     </div>
                     <div class="col-12 col-md-6">
                         <label for="project_end_date" class="form-label">Project End Date <span class="text-danger">*</span></label>
-                        <input type="date" class="form-control" id="project_end_date" name="project_end_date"
+                        <input type="date" class="form-control jc-date-ddmmyyyy" id="project_end_date" name="project_end_date"
                                min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}"
                                max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}"
                                value="{{ (job_card.actual_end_date or indent.contract_end_date).strftime('%Y-%m-%d') if (job_card and job_card.actual_end_date) or indent.contract_end_date else '' }}"
@@ -133,20 +133,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function syncProjectDateBounds() {
         if (!projectStartDateInput || !projectEndDateInput) return;
+        const fmt = (v) => (window.formatDateDDMMYYYY ? window.formatDateDDMMYYYY(v) : v);
         if (contractStartDateStr && projectStartDateInput.value && projectStartDateInput.value < contractStartDateStr) {
-            alert(`Project Start Date cannot be earlier than ${scheduleBoundLabel} Start Date (${contractStartDateStr}).`);
+            alert(`Project Start Date cannot be earlier than ${scheduleBoundLabel} Start Date (${fmt(contractStartDateStr)}).`);
             projectStartDateInput.value = contractStartDateStr;
         }
         if (contractEndDateStr && projectStartDateInput.value && projectStartDateInput.value > contractEndDateStr) {
-            alert(`Project Start Date cannot exceed ${scheduleBoundLabel} End Date (${contractEndDateStr}).`);
+            alert(`Project Start Date cannot exceed ${scheduleBoundLabel} End Date (${fmt(contractEndDateStr)}).`);
             projectStartDateInput.value = contractEndDateStr;
         }
         if (contractStartDateStr && projectEndDateInput.value && projectEndDateInput.value < contractStartDateStr) {
-            alert(`Project End Date cannot be earlier than ${scheduleBoundLabel} Start Date (${contractStartDateStr}).`);
+            alert(`Project End Date cannot be earlier than ${scheduleBoundLabel} Start Date (${fmt(contractStartDateStr)}).`);
             projectEndDateInput.value = contractStartDateStr;
         }
         if (contractEndDateStr && projectEndDateInput.value && projectEndDateInput.value > contractEndDateStr) {
-            alert(`Project End Date cannot exceed ${scheduleBoundLabel} End Date (${contractEndDateStr}).`);
+            alert(`Project End Date cannot exceed ${scheduleBoundLabel} End Date (${fmt(contractEndDateStr)}).`);
             projectEndDateInput.value = contractEndDateStr;
         }
         projectStartDateInput.min = contractStartDateStr;
@@ -155,6 +156,10 @@ document.addEventListener('DOMContentLoaded', function() {
         projectEndDateInput.min = projectStartDateInput.value || contractStartDateStr;
         if (projectStartDateInput.value && projectEndDateInput.value && projectEndDateInput.value < projectStartDateInput.value) {
             projectEndDateInput.value = projectStartDateInput.value;
+        }
+        if (window.syncDatePickerEl) {
+            window.syncDatePickerEl(projectStartDateInput);
+            window.syncDatePickerEl(projectEndDateInput);
         }
     }
     if (projectStartDateInput && projectEndDateInput) {
@@ -196,11 +201,11 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
             <div class="col-6 col-md-2">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Start Date</label>
-                <input type="date" name="timeline_start_${teamIdx}" class="form-control timeline-start" required min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}" max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}">
+                <input type="date" name="timeline_start_${teamIdx}" class="form-control timeline-start jc-date-ddmmyyyy" required min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}" max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}">
             </div>
             <div class="col-6 col-md-2">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">End Date</label>
-                <input type="date" name="timeline_end_${teamIdx}" class="form-control timeline-end" required min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}" max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}">
+                <input type="date" name="timeline_end_${teamIdx}" class="form-control timeline-end jc-date-ddmmyyyy" required min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}" max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}">
             </div>
             <div class="col-4 col-md-1 d-flex align-items-end">
                 <button type="button" class="btn btn-danger btn-sm w-100 remove-team-btn py-2">
@@ -209,6 +214,7 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
         `;
         teamContainer.appendChild(row);
+        if (window.initDdMmYyyyPickers) window.initDdMmYyyyPickers(row);
         // Man hours auto-calc
         const manDaysInput = row.querySelector('.man-days-input');
         const manHoursOutput = row.querySelector('.man-hours-output');

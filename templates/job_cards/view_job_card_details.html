@@ -264,7 +264,7 @@
                     Job Card Officially Approved by CEO / MD
                 </h5>
                 <div class="small text-muted">
-                    Approved on <strong>{{ job_card.approved_at.strftime('%d-%b-%Y at %I:%M %p') if job_card.approved_at else 'Active' }}</strong>. 
+                    Approved on <strong>{{ job_card.approved_at.strftime('%d/%m/%Y at %I:%M %p') if job_card.approved_at else 'Active' }}</strong>. 
                     All task assignments and timesheet logging are authorized and fully live.
                     {% if job_card.approval_remarks %}
                     <div class="mt-1 text-dark"><strong>CEO Remarks:</strong> <em>"{{ job_card.approval_remarks }}"</em></div>
@@ -285,7 +285,7 @@
                     Submitted by Project Manager — Awaiting Final CEO Approval
                 </h5>
                 <div class="small text-muted">
-                    Submitted on <strong>{{ job_card.submitted_at.strftime('%d-%b-%Y at %I:%M %p') if job_card.submitted_at else 'Recently' }}</strong> 
+                    Submitted on <strong>{{ job_card.submitted_at.strftime('%d/%m/%Y at %I:%M %p') if job_card.submitted_at else 'Recently' }}</strong> 
                     by <strong>{{ indent.project_manager.name if indent.project_manager else 'Project Manager' }}</strong>. 
                     Please review each estimation section below and grant approval or request revisions.
                 </div>
@@ -407,7 +407,7 @@
                     <div class="kpi-stat-label">{{ 'Execution Dates' if job_card.status == 'Approved' else 'Planned Execution Dates' }}</div>
                     <div class="fs-6 fw-bold text-dark font-monospace mt-1">
                         {% if job_card.actual_start_date and job_card.actual_end_date %}
-                            {{ job_card.actual_start_date.strftime('%d-%b-%Y') }} to {{ job_card.actual_end_date.strftime('%d-%b-%Y') }}
+                            {{ job_card.actual_start_date.strftime('%d/%m/%Y') }} to {{ job_card.actual_end_date.strftime('%d/%m/%Y') }}
                         {% else %}
                             <span class="text-muted">Not Specified</span>
                         {% endif %}
@@ -415,8 +415,8 @@
                 </div>
                 <div class="kpi-stat-subtext">
                     <i class="far fa-calendar-check text-info me-1"></i> As Per Contract: 
-                    {{ indent.contract_start_date.strftime('%d-%b-%y') if indent.contract_start_date else 'N/A' }} - 
-                    {{ indent.contract_end_date.strftime('%d-%b-%y') if indent.contract_end_date else 'N/A' }}
+                    {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }} - 
+                    {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}
                 </div>
             </div>
         </div>
@@ -463,11 +463,11 @@
                             <div class="row g-2 small font-monospace">
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">Start Date</span>
-                                    <strong class="text-dark fs-6">{{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }}</strong>
+                                    <strong class="text-dark fs-6">{{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }}</strong>
                                 </div>
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">End Date</span>
-                                    <strong class="text-dark fs-6">{{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }}</strong>
+                                    <strong class="text-dark fs-6">{{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}</strong>
                                 </div>
                             </div>
                             {% if indent.has_extended_deadline %}
@@ -476,9 +476,9 @@
                                     <i class="fas fa-calendar-plus me-1"></i>CEO-Approved Revised Deadline
                                 </span>
                                 <strong class="text-success font-monospace small">
-                                    {{ indent.effective_start_date.strftime('%d-%b-%Y') if indent.effective_start_date else 'N/A' }}
+                                    {{ indent.effective_start_date.strftime('%d/%m/%Y') if indent.effective_start_date else 'N/A' }}
                                     &rarr;
-                                    {{ indent.effective_end_date.strftime('%d-%b-%Y') if indent.effective_end_date else 'N/A' }}
+                                    {{ indent.effective_end_date.strftime('%d/%m/%Y') if indent.effective_end_date else 'N/A' }}
                                 </strong>
                             </div>
                             {% endif %}
@@ -493,11 +493,11 @@
                             <div class="row g-2 small font-monospace">
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">Start Date</span>
-                                    <strong class="text-dark fs-6">{{ job_card.actual_start_date.strftime('%d-%b-%Y') if job_card.actual_start_date else 'Not Specified' }}</strong>
+                                    <strong class="text-dark fs-6">{{ job_card.actual_start_date.strftime('%d/%m/%Y') if job_card.actual_start_date else 'Not Specified' }}</strong>
                                 </div>
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">End Date</span>
-                                    <strong class="text-dark fs-6">{{ job_card.actual_end_date.strftime('%d-%b-%Y') if job_card.actual_end_date else 'Not Specified' }}</strong>
+                                    <strong class="text-dark fs-6">{{ job_card.actual_end_date.strftime('%d/%m/%Y') if job_card.actual_end_date else 'Not Specified' }}</strong>
                                 </div>
                             </div>
                         </div>
@@ -541,8 +541,8 @@
                                         {% endif %}
                                     </td>
                                     <td class="text-secondary small">{{ m.description or '—' }}</td>
-                                    <td class="font-monospace">{{ m.start_date or '—' }}</td>
-                                    <td class="font-monospace">{{ m.end_date or '—' }}</td>
+                                    <td class="font-monospace">{{ (m.start_date | ddmmyyyy) if m.start_date else '—' }}</td>
+                                    <td class="font-monospace">{{ (m.end_date | ddmmyyyy) if m.end_date else '—' }}</td>
                                     <td class="text-center fw-semibold">{{ m.days or '—' }}</td>
                                     <td class="text-end fw-bold text-primary font-monospace">{{ m.percentage or 0 }}%</td>
                                 </tr>

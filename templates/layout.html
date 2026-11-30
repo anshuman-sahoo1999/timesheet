@@ -20,6 +20,14 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Flatpickr Datepicker (DD/MM/YYYY Calendar Support) -->
+    <link href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <style>
+        .flatpickr-calendar {
+            z-index: 2060 !important;
+        }
+    </style>
     
     <!-- Anti-caching & Session Invalidation Guards -->
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -2482,6 +2490,107 @@
                     });
                 });
                 bodyObs.observe(document.body, { childList: true, subtree: true });
+            });
+        })();
+    </script>
+    <script>
+        // ================= GLOBAL DD/MM/YYYY DATE PICKER & FORMATTER HELPERS =================
+        (function() {
+            window.formatDateDDMMYYYY = function(val) {
+                if (!val) return 'N/A';
+                const s = String(val).trim();
+                const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                if (isoMatch) return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+                const dmyMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+                if (dmyMatch) return s;
+                return s;
+            };
+
+            function _applyFlatpickrToInput(el) {
+                if (!el || el._flatpickr) return;
+                if (typeof window.flatpickr !== 'function') return;
+
+                const minAttr = el.getAttribute('min') || el.min || null;
+                const maxAttr = el.getAttribute('max') || el.max || null;
+                const initialVal = el.value || '';
+                const wasDisabled = el.disabled || el.hasAttribute('disabled');
+                const clsName = (el.className || 'form-control').replace(/\bflatpickr-input\b/g, '').trim();
+
+                if (el.type === 'date') {
+                    el.setAttribute('data-orig-date-type', '1');
+                    try { el.type = 'text'; } catch (e) {}
+                }
+
+                const fp = window.flatpickr(el, {
+                    dateFormat: 'Y-m-d',
+                    altInput: true,
+                    altFormat: 'd/m/Y',
+                    allowInput: true,
+                    disableMobile: true,
+                    defaultDate: initialVal || null,
+                    minDate: minAttr || undefined,
+                    maxDate: maxAttr || undefined,
+                    altInputClass: clsName + ' bg-white',
+                    onReady: function(selectedDates, dateStr, instance) {
+                        if (instance.altInput) {
+                            instance.altInput.placeholder = 'DD/MM/YYYY';
+                            if (wasDisabled) {
+                                instance.altInput.disabled = true;
+                                instance.altInput.classList.remove('bg-white');
+                                instance.altInput.classList.add('bg-light');
+                            }
+                            const group = el.closest('.input-group');
+                            if (group) {
+                                const iconAddon = group.querySelector('.input-group-text');
+                                if (iconAddon && !iconAddon._fpBound) {
+                                    iconAddon._fpBound = true;
+                                    iconAddon.style.cursor = 'pointer';
+                                    iconAddon.addEventListener('click', function() {
+                                        if (!el.disabled && el._flatpickr) el._flatpickr.open();
+                                    });
+                                }
+                            }
+                        }
+                    }
+                });
+
+                // Keep disabled attribute synchronized if parent script toggles disabled later
+                const disabledObs = new MutationObserver(function() {
+                    if (fp && fp.altInput) {
+                        const isDis = el.disabled || el.hasAttribute('disabled');
+                        fp.altInput.disabled = isDis;
+                        fp.altInput.classList.toggle('bg-white', !isDis);
+                        fp.altInput.classList.toggle('bg-light', isDis);
+                    }
+                });
+                disabledObs.observe(el, { attributes: true, attributeFilter: ['disabled'] });
+            }
+
+            window.initDdMmYyyyPickers = function(root) {
+                const container = root || document;
+                container.querySelectorAll('input.jc-date-ddmmyyyy').forEach(_applyFlatpickrToInput);
+            };
+
+            window.syncDatePickerEl = function(el) {
+                if (!el) return;
+                if (el._flatpickr) {
+                    const fp = el._flatpickr;
+                    const minVal = el.getAttribute('min') || el.min || undefined;
+                    const maxVal = el.getAttribute('max') || el.max || undefined;
+                    fp.set('minDate', minVal);
+                    fp.set('maxDate', maxVal);
+                    fp.setDate(el.value || null, false);
+                    if (fp.altInput) {
+                        const isDis = el.disabled || el.hasAttribute('disabled');
+                        fp.altInput.disabled = isDis;
+                        fp.altInput.classList.toggle('bg-white', !isDis);
+                        fp.altInput.classList.toggle('bg-light', isDis);
+                    }
+                }
+            };
+
+            document.addEventListener('DOMContentLoaded', function() {
+                window.initDdMmYyyyPickers(document);
             });
         })();
     </script>

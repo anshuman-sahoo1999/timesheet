@@ -177,6 +177,24 @@
         vertical-align: middle;
         font-size: 0.88rem;
     }
+    .custom-table input.res-days,
+    .custom-table input.ms-days {
+        min-width: 68px !important;
+        width: 100%;
+        padding: 4px 6px !important;
+        font-weight: 700 !important;
+        font-size: 0.88rem !important;
+        color: #0f172a !important;
+        background-color: #f1f5f9 !important;
+        text-align: center !important;
+        border: 1px solid #cbd5e1;
+    }
+    .custom-table .flatpickr-input.form-control-sm,
+    .custom-table input.jc-date-ddmmyyyy {
+        min-width: 112px;
+        font-size: 0.84rem;
+        padding: 4px 8px;
+    }
 
     /* Multi-Task Tag Input */
     .task-tag-container {
@@ -383,11 +401,11 @@
                             <div class="row g-2 small font-monospace">
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">Start Date</span>
-                                    <strong class="text-dark">{{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }}</strong>
+                                    <strong class="text-dark">{{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }}</strong>
                                 </div>
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">End Date</span>
-                                    <strong class="text-dark">{{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }}</strong>
+                                    <strong class="text-dark">{{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}</strong>
                                 </div>
                             </div>
                             {% if approved_timeline_cr or indent.has_extended_deadline %}
@@ -396,9 +414,9 @@
                                     <i class="fas fa-calendar-plus me-1"></i>CEO-Approved Revised Deadline
                                 </div>
                                 <div class="small font-monospace fw-bold text-success">
-                                    {{ effective_start_date.strftime('%d-%b-%Y') if effective_start_date else 'N/A' }}
+                                    {{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }}
                                     &rarr;
-                                    {{ effective_end_date.strftime('%d-%b-%Y') if effective_end_date else 'N/A' }}
+                                    {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}
                                 </div>
                             </div>
                             {% endif %}
@@ -414,11 +432,11 @@
                             <div class="row g-2 small font-monospace">
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">Start Date</span>
-                                    <strong class="text-dark">{{ jc.actual_start_date.strftime('%d-%b-%Y') if jc and jc.actual_start_date else 'Not Set' }}</strong>
+                                    <strong class="text-dark">{{ jc.actual_start_date.strftime('%d/%m/%Y') if jc and jc.actual_start_date else 'Not Set' }}</strong>
                                 </div>
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">End Date</span>
-                                    <strong class="text-dark">{{ jc.actual_end_date.strftime('%d-%b-%Y') if jc and jc.actual_end_date else 'Not Set' }}</strong>
+                                    <strong class="text-dark">{{ jc.actual_end_date.strftime('%d/%m/%Y') if jc and jc.actual_end_date else 'Not Set' }}</strong>
                                 </div>
                             </div>
                         </div>
@@ -500,9 +518,9 @@
                                     <div class="small mb-2 pb-2 border-bottom">
                                         <span class="text-muted fw-semibold d-block" style="font-size: 0.74rem;">As Per Contract:</span>
                                         <strong class="font-monospace text-dark">
-                                            {{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }}
+                                            {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }}
                                             to
-                                            {{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }}
+                                            {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}
                                         </strong>
                                     </div>
                                     {% if approved_timeline_cr or indent.has_extended_deadline %}
@@ -511,9 +529,9 @@
                                             <i class="fas fa-calendar-plus me-1"></i>CEO-Approved Revised Deadline:
                                         </span>
                                         <strong class="font-monospace text-success">
-                                            {{ effective_start_date.strftime('%d-%b-%Y') if effective_start_date else 'N/A' }}
+                                            {{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }}
                                             to
-                                            {{ effective_end_date.strftime('%d-%b-%Y') if effective_end_date else 'N/A' }}
+                                            {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}
                                         </strong>
                                     </div>
                                     {% endif %}
@@ -523,7 +541,7 @@
                                         </span>
                                         <strong class="font-monospace text-dark">
                                             {% if jc and jc.actual_start_date and jc.actual_end_date %}
-                                                {{ jc.actual_start_date.strftime('%d-%b-%Y') }} to {{ jc.actual_end_date.strftime('%d-%b-%Y') }}
+                                                {{ jc.actual_start_date.strftime('%d/%m/%Y') }} to {{ jc.actual_end_date.strftime('%d/%m/%Y') }}
                                             {% else %}
                                                 Not Set Yet
                                             {% endif %}
@@ -537,8 +555,8 @@
                                     <ul class="list-unstyled small mb-0">
                                         <li class="mb-1"><strong>Financial Year:</strong> {{ indent.financial_year }}</li>
                                         <li class="mb-1"><strong>Project Type:</strong> {{ indent.project_type or 'General Service' }}</li>
-                                        <li class="mb-1"><strong>Contract Start:</strong> {{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }}</li>
-                                        <li class="mb-1"><strong>Contract End:</strong> {{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }}</li>
+                                        <li class="mb-1"><strong>Contract Start:</strong> {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }}</li>
+                                        <li class="mb-1"><strong>Contract End:</strong> {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}</li>
                                     </ul>
                                 </div>
                             </div>
@@ -659,7 +677,7 @@
                             <i class="fas fa-paper-plane fa-2x me-3"></i>
                             <div>
                                 <h6 class="alert-heading mb-1 fw-bold">Submitted &amp; Pending CEO Approval</h6>
-                                <span>Submitted on {{ jc.submitted_at.strftime('%d-%b-%Y at %I:%M %p') if jc.submitted_at else 'recently' }}. Since CEO has not approved yet, you can still edit, preview, and re-submit.</span>
+                                <span>Submitted on {{ jc.submitted_at.strftime('%d/%m/%Y at %I:%M %p') if jc.submitted_at else 'recently' }}. Since CEO has not approved yet, you can still edit, preview, and re-submit.</span>
                             </div>
                         </div>
                         {% endif %}
@@ -715,17 +733,17 @@
                                 <strong>CEO-Approved Revised Deadline:</strong>
                                 <span class="font-monospace fw-bold text-dark ms-1">
                                     {% if approved_timeline_cr and (approved_timeline_cr.revised_start_date or approved_timeline_cr.revised_end_date) %}
-                                        {{ (approved_timeline_cr.revised_start_date or effective_start_date).strftime('%d-%b-%Y') if (approved_timeline_cr.revised_start_date or effective_start_date) else 'N/A' }}
+                                        {{ (approved_timeline_cr.revised_start_date or effective_start_date).strftime('%d/%m/%Y') if (approved_timeline_cr.revised_start_date or effective_start_date) else 'N/A' }}
                                         &rarr;
-                                        {{ (approved_timeline_cr.revised_end_date or effective_end_date).strftime('%d-%b-%Y') if (approved_timeline_cr.revised_end_date or effective_end_date) else 'N/A' }}
+                                        {{ (approved_timeline_cr.revised_end_date or effective_end_date).strftime('%d/%m/%Y') if (approved_timeline_cr.revised_end_date or effective_end_date) else 'N/A' }}
                                     {% else %}
-                                        {{ effective_start_date.strftime('%d-%b-%Y') if effective_start_date else 'N/A' }}
+                                        {{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }}
                                         &rarr;
-                                        {{ effective_end_date.strftime('%d-%b-%Y') if effective_end_date else 'N/A' }}
+                                        {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}
                                     {% endif %}
                                 </span>
                                 <span class="text-muted ms-2">
-                                    (As Per Contract remains {{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }} to {{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }} &bull; Manually pick execution dates up to {{ effective_end_date.strftime('%d-%b-%Y') if effective_end_date else 'N/A' }})
+                                    (As Per Contract remains {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }} to {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }} &bull; Manually pick execution dates up to {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }})
                                 </span>
                             </div>
                             {% if current_user.role in ['PM', 'MD', 'Admin'] %}
@@ -740,8 +758,8 @@
                                 <i class="fas fa-hourglass-half me-1"></i>
                                 <strong>Timeline Extension Pending CEO Approval:</strong>
                                 Requested
-                                {% if pending_timeline_cr.revised_start_date %}{{ pending_timeline_cr.revised_start_date.strftime('%d-%b-%Y') }} &rarr; {% endif %}
-                                {{ pending_timeline_cr.revised_end_date.strftime('%d-%b-%Y') if pending_timeline_cr.revised_end_date else 'Date Revision' }}.
+                                {% if pending_timeline_cr.revised_start_date %}{{ pending_timeline_cr.revised_start_date.strftime('%d/%m/%Y') }} &rarr; {% endif %}
+                                {{ pending_timeline_cr.revised_end_date.strftime('%d/%m/%Y') if pending_timeline_cr.revised_end_date else 'Date Revision' }}.
                                 Dates remain locked to Contract Period until CEO approves.
                             </div>
                         </div>
@@ -752,7 +770,7 @@
                                 <div class="input-group">
                                     <input type="date" 
                                            id="actualStartDate" 
-                                           class="form-control"
+                                           class="form-control jc-date-ddmmyyyy"
                                            min="{{ effective_start_date.isoformat() if effective_start_date else '' }}"
                                            max="{{ effective_end_date.isoformat() if effective_end_date else '' }}"
                                            value="{{ jc.actual_start_date.isoformat() if jc and jc.actual_start_date else (indent.contract_start_date.isoformat() if indent.contract_start_date else '') }}"
@@ -761,7 +779,7 @@
                                 </div>
                                 {% if effective_start_date and effective_end_date %}
                                 <small class="text-muted d-block mt-1">
-                                    <i class="fas fa-lock text-success me-1"></i>Selectable between {{ effective_start_date.strftime('%d-%b-%Y') }} and {{ effective_end_date.strftime('%d-%b-%Y') }}
+                                    <i class="fas fa-lock text-success me-1"></i>Selectable between {{ effective_start_date.strftime('%d/%m/%Y') }} and {{ effective_end_date.strftime('%d/%m/%Y') }}
                                     {% if indent.has_extended_deadline %}<span class="badge bg-success-subtle text-success border border-success-subtle ms-1">CEO Extended</span>{% endif %}
                                 </small>
                                 {% endif %}
@@ -778,7 +796,7 @@
                                 <div class="input-group">
                                     <input type="date" 
                                            id="actualEndDate" 
-                                           class="form-control"
+                                           class="form-control jc-date-ddmmyyyy"
                                            min="{{ jc.actual_start_date.isoformat() if jc and jc.actual_start_date else (effective_start_date.isoformat() if effective_start_date else '') }}"
                                            max="{{ effective_end_date.isoformat() if effective_end_date else '' }}"
                                            value="{{ jc.actual_end_date.isoformat() if jc and jc.actual_end_date else (indent.contract_end_date.isoformat() if indent.contract_end_date else '') }}"
@@ -789,7 +807,7 @@
                                 <small class="text-muted d-block mt-1">
                                     <i class="fas fa-lock text-success me-1"></i>
                                     {% if indent.has_extended_deadline %}
-                                    Dates outside CEO-Approved Period (until {{ effective_end_date.strftime('%d-%b-%Y') }}) are disabled
+                                    Dates outside CEO-Approved Period (until {{ effective_end_date.strftime('%d/%m/%Y') }}) are disabled
                                     {% else %}
                                     Dates outside Contract Period are disabled
                                     {% endif %}
@@ -808,13 +826,13 @@
                                 <table class="table custom-table align-middle" id="milestonesTable">
                                     <thead>
                                         <tr>
-                                            <th style="width: 20%;">Milestone Name</th>
-                                            <th style="width: 30%;">Description</th>
-                                            <th style="width: 15%;">Start Date</th>
-                                            <th style="width: 15%;">End Date</th>
-                                            <th style="width: 8%;">Days</th>
-                                            <th style="width: 8%;">Percentage</th>
-                                            <th style="width: 4%;">Action</th>
+                                            <th style="width: 19%; min-width: 160px;">Milestone Name</th>
+                                            <th style="width: 26%; min-width: 190px;">Description</th>
+                                            <th style="width: 15%; min-width: 128px;">Start Date</th>
+                                            <th style="width: 15%; min-width: 128px;">End Date</th>
+                                            <th style="width: 9%; min-width: 84px;">Days</th>
+                                            <th style="width: 10%; min-width: 90px;">Percentage</th>
+                                            <th style="width: 6%; min-width: 54px;">Action</th>
                                         </tr>
                                     </thead>
                                     <tbody id="milestonesTableBody">
@@ -862,14 +880,14 @@
                                     <table class="table custom-table align-middle" id="resourcesTable">
                                         <thead>
                                             <tr>
-                                                <th style="width: 5%;">Sl. No</th>
-                                                <th style="width: 22%;">Employee Name</th>
-                                                <th style="width: 28%;">Define Task</th>
-                                                <th style="width: 12%;">Salary Grade</th>
-                                                <th style="width: 13%;">Start Date</th>
-                                                <th style="width: 13%;">End Date</th>
-                                                <th style="width: 7%;">No. of days</th>
-                                                <th style="width: 5%;">Action</th>
+                                                <th style="width: 4%; min-width: 46px;">Sl. No</th>
+                                                <th style="width: 21%; min-width: 190px;">Employee Name</th>
+                                                <th style="width: 24%; min-width: 190px;">Define Task</th>
+                                                <th style="width: 9%; min-width: 74px;">Salary Grade</th>
+                                                <th style="width: 14%; min-width: 128px;">Start Date</th>
+                                                <th style="width: 14%; min-width: 128px;">End Date</th>
+                                                <th style="width: 9%; min-width: 88px;">No. of days</th>
+                                                <th style="width: 5%; min-width: 52px;">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody id="resourcesTableBody">
@@ -1078,7 +1096,7 @@
                                                 <div class="fw-bold text-dark">{{ ts.employee.name }}</div>
                                                 <small class="text-muted">{{ ts.employee.designation }}</small>
                                             </td>
-                                            <td>{{ ts.date.strftime('%d-%b-%Y') if ts.date else 'N/A' }}</td>
+                                            <td>{{ ts.date.strftime('%d/%m/%Y') if ts.date else 'N/A' }}</td>
                                             <td>{{ ts.task.description if ts.task else 'General Project Work' }}</td>
                                             <td class="fw-bold">{{ ts.hours_worked }} hrs</td>
                                             <td><small class="text-secondary">{{ ts.progress_description }}</small></td>
@@ -1159,7 +1177,7 @@
                                     {% if change_requests %}
                                         {% for cr in change_requests %}
                                         <tr>
-                                            <td class="small font-monospace">{{ cr.created_at.strftime('%d-%b-%Y, %I:%M %p') if cr.created_at else 'N/A' }}</td>
+                                            <td class="small font-monospace">{{ cr.created_at.strftime('%d/%m/%Y, %I:%M %p') if cr.created_at else 'N/A' }}</td>
                                             <td><span class="badge bg-secondary">{{ cr.change_type }}</span></td>
                                             <td>
                                                 <div class="fw-bold text-dark">{{ cr.title }}</div>
@@ -1167,7 +1185,7 @@
                                             </td>
                                             <td class="small">
                                                 {% if cr.revised_start_date or cr.revised_end_date %}
-                                                <div><i class="far fa-calendar-alt text-primary me-1"></i>Timeline: {{ cr.revised_start_date.strftime('%d-%b-%Y') if cr.revised_start_date else 'N/A' }} &rarr; {{ cr.revised_end_date.strftime('%d-%b-%Y') if cr.revised_end_date else 'N/A' }}</div>
+                                                <div><i class="far fa-calendar-alt text-primary me-1"></i>Timeline: {{ cr.revised_start_date.strftime('%d/%m/%Y') if cr.revised_start_date else 'N/A' }} &rarr; {{ cr.revised_end_date.strftime('%d/%m/%Y') if cr.revised_end_date else 'N/A' }}</div>
                                                 {% endif %}
                                                 {% if cr.revised_budget is not none %}
                                                 <div><i class="fas fa-rupee-sign text-success me-1"></i>Revised Total Budget: ₹ {{ '{:,.2f}'.format(cr.revised_budget) }}</div>
@@ -1239,9 +1257,9 @@
                     <div class="col-md-6">
                         <table class="table table-sm table-borderless">
                             <tr><td class="fw-bold text-muted" style="width: 160px;">Project Manager:</td><td class="fw-bold">{{ indent.project_manager.name if indent.project_manager else current_user.name }}</td></tr>
-                            <tr><td class="fw-bold text-muted">Contract Period:</td><td>{{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }} to {{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }}</td></tr>
+                            <tr><td class="fw-bold text-muted">Contract Period:</td><td>{{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }} to {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}</td></tr>
                             {% if approved_timeline_cr or indent.has_extended_deadline %}
-                            <tr><td class="fw-bold text-muted">Approved Ext. Limit:</td><td class="fw-bold text-success">{{ effective_start_date.strftime('%d-%b-%Y') if effective_start_date else 'N/A' }} to {{ effective_end_date.strftime('%d-%b-%Y') if effective_end_date else 'N/A' }}</td></tr>
+                            <tr><td class="fw-bold text-muted">Approved Ext. Limit:</td><td class="fw-bold text-success">{{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }} to {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}</td></tr>
                             {% endif %}
                             <tr><td class="fw-bold text-muted">Execution Window:</td><td id="previewExecutionWindow" class="fw-bold text-primary">-</td></tr>
                         </table>
@@ -1341,17 +1359,17 @@
                     <div id="crSectionDuration" class="p-3 bg-light rounded border mb-3">
                         <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
                             <div class="fw-bold small text-primary"><i class="far fa-calendar-alt me-1"></i> Duration / Timeline Adjustment</div>
-                            <span class="text-muted" style="font-size: 0.72rem;">Contract: {{ indent.contract_start_date.strftime('%d-%b-%Y') if indent.contract_start_date else 'N/A' }} &rarr; {{ indent.contract_end_date.strftime('%d-%b-%Y') if indent.contract_end_date else 'N/A' }}</span>
+                            <span class="text-muted" style="font-size: 0.72rem;">Contract: {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }} &rarr; {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}</span>
                         </div>
                         <div class="row g-2">
                             <div class="col-6">
                                 <label class="form-label small">Revised Start Date</label>
-                                <input type="date" name="revised_start_date" id="crRevisedStartDate" class="form-control form-control-sm"
+                                <input type="date" name="revised_start_date" id="crRevisedStartDate" class="form-control form-control-sm jc-date-ddmmyyyy"
                                        value="{{ jc.actual_start_date.isoformat() if jc and jc.actual_start_date else (indent.contract_start_date.isoformat() if indent.contract_start_date else '') }}">
                             </div>
                             <div class="col-6">
                                 <label class="form-label small">Revised End Date (Extended Deadline)</label>
-                                <input type="date" name="revised_end_date" id="crRevisedEndDate" class="form-control form-control-sm"
+                                <input type="date" name="revised_end_date" id="crRevisedEndDate" class="form-control form-control-sm jc-date-ddmmyyyy"
                                        value="{{ jc.actual_end_date.isoformat() if jc and jc.actual_end_date else (indent.contract_end_date.isoformat() if indent.contract_end_date else '') }}">
                             </div>
                         </div>
@@ -1599,6 +1617,9 @@
         }
 
         savedMilestones.forEach((m, idx) => {
+            if (m.start_date && m.end_date && (!m.days || Number(m.days) <= 0)) {
+                m.days = calculateDays(m.start_date, m.end_date);
+            }
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td>
@@ -1608,17 +1629,17 @@
                     <textarea class="form-control form-control-sm ms-desc" rows="2" placeholder="Enter description">${escapeHtml(m.description || '')}</textarea>
                 </td>
                 <td>
-                    <input type="date" class="form-control form-control-sm ms-start" 
+                    <input type="date" class="form-control form-control-sm ms-start jc-date-ddmmyyyy" 
                            min="${CONTRACT_START}" max="${CONTRACT_END}"
                            value="${m.start_date || ''}" onchange="onMilestoneDateChange(${idx})">
                 </td>
                 <td>
-                    <input type="date" class="form-control form-control-sm ms-end" 
+                    <input type="date" class="form-control form-control-sm ms-end jc-date-ddmmyyyy" 
                            min="${CONTRACT_START}" max="${CONTRACT_END}"
                            value="${m.end_date || ''}" onchange="onMilestoneDateChange(${idx})">
                 </td>
                 <td>
-                    <input type="number" readonly class="form-control form-control-sm text-center ms-days" value="${m.days || 0}">
+                    <input type="text" readonly class="form-control form-control-sm text-center fw-bold bg-light ms-days" value="${m.days || 0}">
                 </td>
                 <td>
                     <div class="input-group input-group-sm">
@@ -1636,16 +1657,25 @@
             tbody.appendChild(tr);
         });
         updateMilestoneTotal();
+        if (window.initDdMmYyyyPickers) window.initDdMmYyyyPickers(tbody);
+        if (!CAN_PM_EDIT) {
+            tbody.querySelectorAll('input, textarea').forEach(inp => {
+                inp.setAttribute('disabled', 'disabled');
+                if (window.syncDatePickerEl) window.syncDatePickerEl(inp);
+            });
+        }
     }
 
     function addMilestoneRow() {
         collectMilestonesFromDOM();
+        const s = document.getElementById('actualStartDate').value || CONTRACT_START;
+        const e = document.getElementById('actualEndDate').value || CONTRACT_END;
         savedMilestones.push({
             name: '',
             description: '',
-            start_date: document.getElementById('actualStartDate').value || CONTRACT_START,
-            end_date: document.getElementById('actualEndDate').value || CONTRACT_END,
-            days: 0,
+            start_date: s,
+            end_date: e,
+            days: calculateDays(s, e),
             percentage: 0
         });
         renderMilestones();
@@ -1668,25 +1698,29 @@
         return val;
     }
 
+    function fmtD(iso) {
+        return window.formatDateDDMMYYYY ? window.formatDateDDMMYYYY(iso) : (iso || '');
+    }
+
     function onActualProjectDateChange(which) {
         const sEl = document.getElementById('actualStartDate');
         const eEl = document.getElementById('actualEndDate');
         if (!sEl || !eEl) return;
 
         if (CONTRACT_START && sEl.value && sEl.value < CONTRACT_START) {
-            alert(`Start Date cannot be before ${SCHEDULE_BOUND_LABEL} Start Date (${CONTRACT_START}).`);
+            alert(`Start Date cannot be before ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
             sEl.value = CONTRACT_START;
         }
         if (CONTRACT_END && sEl.value && sEl.value > CONTRACT_END) {
-            alert(`Start Date cannot be after ${SCHEDULE_BOUND_LABEL} End Date (${CONTRACT_END}).`);
+            alert(`Start Date cannot be after ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
             sEl.value = CONTRACT_END;
         }
         if (CONTRACT_START && eEl.value && eEl.value < CONTRACT_START) {
-            alert(`End Date cannot be before ${SCHEDULE_BOUND_LABEL} Start Date (${CONTRACT_START}).`);
+            alert(`End Date cannot be before ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
             eEl.value = CONTRACT_START;
         }
         if (CONTRACT_END && eEl.value && eEl.value > CONTRACT_END) {
-            alert(`End Date cannot be after ${SCHEDULE_BOUND_LABEL} End Date (${CONTRACT_END}).`);
+            alert(`End Date cannot be after ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
             eEl.value = CONTRACT_END;
         }
 
@@ -1698,9 +1732,13 @@
 
         if (sEl.value && eEl.value && sEl.value > eEl.value) {
             if (which === 'end') {
-                alert(`End Date (${eEl.value}) cannot be earlier than Start Date (${sEl.value}).`);
+                alert(`End Date (${fmtD(eEl.value)}) cannot be earlier than Start Date (${fmtD(sEl.value)}).`);
             }
             eEl.value = sEl.value;
+        }
+        if (window.syncDatePickerEl) {
+            window.syncDatePickerEl(sEl);
+            window.syncDatePickerEl(eEl);
         }
     }
 
@@ -1710,28 +1748,35 @@
             const sInput = rows[idx].querySelector('.ms-start');
             const eInput = rows[idx].querySelector('.ms-end');
             if (CONTRACT_START && sInput.value && sInput.value < CONTRACT_START) {
-                alert(`Milestone Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${CONTRACT_START}).`);
+                alert(`Milestone Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 sInput.value = CONTRACT_START;
             }
             if (CONTRACT_END && sInput.value && sInput.value > CONTRACT_END) {
-                alert(`Milestone Start Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${CONTRACT_END}).`);
+                alert(`Milestone Start Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 sInput.value = CONTRACT_END;
             }
             if (CONTRACT_START && eInput.value && eInput.value < CONTRACT_START) {
-                alert(`Milestone End Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${CONTRACT_START}).`);
+                alert(`Milestone End Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 eInput.value = CONTRACT_START;
             }
             if (CONTRACT_END && eInput.value && eInput.value > CONTRACT_END) {
-                alert(`Milestone End Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${CONTRACT_END}).`);
+                alert(`Milestone End Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 eInput.value = CONTRACT_END;
             }
-            if (sInput.value) eInput.min = sInput.value;
+            sInput.min = CONTRACT_START || '';
+            sInput.max = CONTRACT_END || '';
+            eInput.max = CONTRACT_END || '';
+            eInput.min = sInput.value || CONTRACT_START || '';
             if (eInput.value && sInput.value && eInput.value < sInput.value) eInput.value = sInput.value;
+            if (window.syncDatePickerEl) {
+                window.syncDatePickerEl(sInput);
+                window.syncDatePickerEl(eInput);
+            }
             const s = sInput.value;
             const e = eInput.value;
             const daysInput = rows[idx].querySelector('.ms-days');
             const d = calculateDays(s, e);
-            daysInput.value = d;
+            if (daysInput) daysInput.value = d;
             if (savedMilestones[idx]) {
                 savedMilestones[idx].start_date = s;
                 savedMilestones[idx].end_date = e;
@@ -1790,6 +1835,9 @@
         }
 
         savedResources.forEach((res, idx) => {
+            if (res.start_date && res.end_date && (!res.days || Number(res.days) <= 0)) {
+                res.days = calculateDays(res.start_date, res.end_date);
+            }
             const tr = document.createElement('tr');
             
             // Build options for employee dropdown
@@ -1828,17 +1876,17 @@
                     <input type="text" readonly class="form-control form-control-sm text-center bg-light res-grade" value="${escapeHtml(res.grade || '')}">
                 </td>
                 <td>
-                    <input type="date" class="form-control form-control-sm res-start" 
+                    <input type="date" class="form-control form-control-sm res-start jc-date-ddmmyyyy" 
                            min="${CONTRACT_START}" max="${CONTRACT_END}"
                            value="${res.start_date || ''}" onchange="onResourceDateChange(${idx})">
                 </td>
                 <td>
-                    <input type="date" class="form-control form-control-sm res-end" 
+                    <input type="date" class="form-control form-control-sm res-end jc-date-ddmmyyyy" 
                            min="${CONTRACT_START}" max="${CONTRACT_END}"
                            value="${res.end_date || ''}" onchange="onResourceDateChange(${idx})">
                 </td>
                 <td class="text-center">
-                    <input type="number" readonly class="form-control form-control-sm text-center res-days" value="${res.days || 0}">
+                    <input type="text" readonly class="form-control form-control-sm text-center fw-bold bg-light res-days" value="${res.days || 0}">
                 </td>
                 <td class="text-center">
                     <button type="button" class="btn-circle-action btn-circle-minus" onclick="removeResourceRow(${idx})" title="Remove Resource">
@@ -1849,6 +1897,14 @@
             tbody.appendChild(tr);
         });
 
+        if (window.initDdMmYyyyPickers) window.initDdMmYyyyPickers(tbody);
+        if (!CAN_PM_EDIT) {
+            tbody.querySelectorAll('input, select').forEach(inp => {
+                inp.setAttribute('disabled', 'disabled');
+                if (window.syncDatePickerEl) window.syncDatePickerEl(inp);
+            });
+        }
+
         // Trigger confidential budget recalculation
         recalculateBudget();
         renderTeamTab();
@@ -1856,14 +1912,16 @@
 
     function addResourceRow() {
         collectResourcesFromDOM();
+        const s = document.getElementById('actualStartDate').value || CONTRACT_START;
+        const e = document.getElementById('actualEndDate').value || CONTRACT_END;
         savedResources.push({
             employee_id: '',
             employee_name: '',
             tasks: [],
             grade: '',
-            start_date: document.getElementById('actualStartDate').value || CONTRACT_START,
-            end_date: document.getElementById('actualEndDate').value || CONTRACT_END,
-            days: 0
+            start_date: s,
+            end_date: e,
+            days: calculateDays(s, e)
         });
         renderResources();
     }
@@ -1924,27 +1982,38 @@
             const sInput = rows[idx].querySelector('.res-start');
             const eInput = rows[idx].querySelector('.res-end');
             if (CONTRACT_START && sInput.value && sInput.value < CONTRACT_START) {
-                alert(`Resource Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${CONTRACT_START}).`);
+                alert(`Resource Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 sInput.value = CONTRACT_START;
             }
             if (CONTRACT_END && sInput.value && sInput.value > CONTRACT_END) {
-                alert(`Resource Start Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${CONTRACT_END}).`);
+                alert(`Resource Start Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 sInput.value = CONTRACT_END;
             }
             if (CONTRACT_START && eInput.value && eInput.value < CONTRACT_START) {
-                alert(`Resource End Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${CONTRACT_START}).`);
+                alert(`Resource End Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 eInput.value = CONTRACT_START;
             }
             if (CONTRACT_END && eInput.value && eInput.value > CONTRACT_END) {
-                alert(`Resource End Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${CONTRACT_END}).`);
+                alert(`Resource End Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 eInput.value = CONTRACT_END;
             }
-            if (sInput.value) eInput.min = sInput.value;
+            sInput.min = CONTRACT_START || '';
+            sInput.max = CONTRACT_END || '';
+            eInput.max = CONTRACT_END || '';
+            eInput.min = sInput.value || CONTRACT_START || '';
             if (eInput.value && sInput.value && eInput.value < sInput.value) eInput.value = sInput.value;
+            if (window.syncDatePickerEl) {
+                window.syncDatePickerEl(sInput);
+                window.syncDatePickerEl(eInput);
+            }
             const s = sInput.value;
             const e = eInput.value;
             const d = calculateDays(s, e);
-            rows[idx].querySelector('.res-days').value = d;
+            const daysEl = rows[idx].querySelector('.res-days');
+            if (daysEl) {
+                daysEl.value = d;
+                daysEl.setAttribute('value', d);
+            }
             if (savedResources[idx]) {
                 savedResources[idx].start_date = s;
                 savedResources[idx].end_date = e;
@@ -1952,6 +2021,7 @@
             }
         }
         recalculateBudget();
+        renderTeamTab();
     }
 
     function collectResourcesFromDOM() {
@@ -2156,15 +2226,15 @@
 
         // Bounded date validation check
         if (actualStart && actualEnd && actualStart > actualEnd) {
-            alert(`Actual Start Date (${actualStart}) cannot be after Actual End Date (${actualEnd})!`);
+            alert(`Actual Start Date (${fmtD(actualStart)}) cannot be after Actual End Date (${fmtD(actualEnd)})!`);
             return;
         }
         if (CONTRACT_START && actualStart && actualStart < CONTRACT_START) {
-            alert(`Actual Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${CONTRACT_START})!`);
+            alert(`Actual Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)})!`);
             return;
         }
         if (CONTRACT_END && actualEnd && actualEnd > CONTRACT_END) {
-            alert(`Actual End Date cannot be later than ${SCHEDULE_BOUND_LABEL} End Date (${CONTRACT_END})!`);
+            alert(`Actual End Date cannot be later than ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)})!`);
             return;
         }
 
@@ -2215,10 +2285,10 @@
         const actualStart = document.getElementById('actualStartDate').value;
         const actualEnd = document.getElementById('actualEndDate').value;
         if ((CONTRACT_START && actualStart && actualStart < CONTRACT_START) || (CONTRACT_END && actualEnd && actualEnd > CONTRACT_END) || (actualStart && actualEnd && actualStart > actualEnd)) {
-            alert(`Project Actual Start and End dates must lie within ${SCHEDULE_BOUND_LABEL} Dates (${CONTRACT_START} to ${CONTRACT_END}).`);
+            alert(`Project Actual Start and End dates must lie within ${SCHEDULE_BOUND_LABEL} Dates (${fmtD(CONTRACT_START)} to ${fmtD(CONTRACT_END)}).`);
             return;
         }
-        document.getElementById('previewExecutionWindow').textContent = `${actualStart || 'N/A'} to ${actualEnd || 'N/A'}`;
+        document.getElementById('previewExecutionWindow').textContent = `${actualStart ? fmtD(actualStart) : 'N/A'} to ${actualEnd ? fmtD(actualEnd) : 'N/A'}`;
         document.getElementById('previewOverviewText').innerHTML = document.getElementById('projectOverviewEditor').innerHTML || '<i class="text-muted">No overview text entered.</i>';
 
         // Milestones
@@ -2229,7 +2299,7 @@
                 mBody.innerHTML += `<tr>
                     <td><strong>${escapeHtml(m.name)}</strong></td>
                     <td>${escapeHtml(m.description || '')}</td>
-                    <td>${m.start_date || ''} to ${m.end_date || ''}</td>
+                    <td>${m.start_date ? fmtD(m.start_date) : ''} to ${m.end_date ? fmtD(m.end_date) : ''}</td>
                     <td>${m.days || 0}</td>
                     <td>${m.percentage || 0}%</td>
                 </tr>`;
@@ -2247,7 +2317,7 @@
                     <td><strong>${escapeHtml(r.employee_name)}</strong></td>
                     <td>${(r.tasks || []).map(t => `<span class="badge bg-light text-dark border me-1">${escapeHtml(t)}</span>`).join('')}</td>
                     <td><span class="badge bg-secondary-subtle text-secondary">${escapeHtml(r.grade || 'S-1')}</span></td>
-                    <td>${r.start_date || ''} to ${r.end_date || ''}</td>
+                    <td>${r.start_date ? fmtD(r.start_date) : ''} to ${r.end_date ? fmtD(r.end_date) : ''}</td>
                     <td>${r.days || 0}</td>
                 </tr>`;
             }
@@ -2334,7 +2404,7 @@
                         </span>
                     </td>
                     <td>${tasksHtml || '<i class="text-muted">Tasks pending definition</i>'}</td>
-                    <td>${res.start_date || 'N/A'} to ${res.end_date || 'N/A'}</td>
+                    <td>${res.start_date ? fmtD(res.start_date) : 'N/A'} to ${res.end_date ? fmtD(res.end_date) : 'N/A'}</td>
                     <td class="fw-bold">${res.days || 0} days</td>
                 </tr>
             `;
@@ -2365,7 +2435,7 @@
                         </div>
                         <p class="text-secondary small mb-2">${escapeHtml(m.description || 'No description entered.')}</p>
                         <div class="d-flex justify-content-between text-muted small">
-                            <span><i class="far fa-calendar-alt me-1"></i>${m.start_date || 'N/A'} to ${m.end_date || 'N/A'}</span>
+                            <span><i class="far fa-calendar-alt me-1"></i>${m.start_date ? fmtD(m.start_date) : 'N/A'} to ${m.end_date ? fmtD(m.end_date) : 'N/A'}</span>
                             <span><strong>${m.days || 0}</strong> execution days</span>
                         </div>
                     </div>
@@ -2379,11 +2449,18 @@
     // -------------------------------------------------------------
     function calculateDays(startDateStr, endDateStr) {
         if (!startDateStr || !endDateStr) return 0;
-        const s = new Date(startDateStr);
-        const e = new Date(endDateStr);
-        if (isNaN(s) || isNaN(e) || e < s) return 0;
-        const diffTime = Math.abs(e - s);
-        return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+        const parseParts = (str) => {
+            const s = String(str).trim();
+            const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+            const dmy = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+            if (dmy) return Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+            return NaN;
+        };
+        const sMs = parseParts(startDateStr);
+        const eMs = parseParts(endDateStr);
+        if (isNaN(sMs) || isNaN(eMs) || eMs < sMs) return 0;
+        return Math.round((eMs - sMs) / (1000 * 60 * 60 * 24)) + 1;
     }
 
     function escapeHtml(text) {
@@ -2529,8 +2606,14 @@
         const eInput = document.getElementById('crRevisedEndDate');
         const curStart = document.getElementById('actualStartDate')?.value;
         const curEnd = document.getElementById('actualEndDate')?.value;
-        if (sInput && curStart) sInput.value = curStart;
-        if (eInput && curEnd) eInput.value = curEnd;
+        if (sInput && curStart) {
+            sInput.value = curStart;
+            if (window.syncDatePickerEl) window.syncDatePickerEl(sInput);
+        }
+        if (eInput && curEnd) {
+            eInput.value = curEnd;
+            if (window.syncDatePickerEl) window.syncDatePickerEl(eInput);
+        }
         openChangeRequestTabAndModal();
     }
 
@@ -2542,6 +2625,10 @@
         renderTeamTab();
         renderMilestoneStatusTab();
         toggleCrSections();
+
+        if (window.initDdMmYyyyPickers) {
+            window.initDdMmYyyyPickers(document);
+        }
 
         // Format Change Request details JSON badges in Change Request tab
         document.querySelectorAll('.cr-json-preview').forEach(el => {
@@ -2562,6 +2649,7 @@
             if (estPane) {
                 estPane.querySelectorAll('input, select, textarea').forEach(inp => {
                     inp.setAttribute('disabled', 'disabled');
+                    if (window.syncDatePickerEl) window.syncDatePickerEl(inp);
                 });
                 estPane.querySelectorAll('.btn-square-plus, .btn-circle-minus, .editor-toolbar button, .task-tag-input').forEach(btn => {
                     btn.style.pointerEvents = 'none';

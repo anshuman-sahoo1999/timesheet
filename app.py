@@ -323,6 +323,15 @@ def _parse_iso_date_safe(date_val):
     return None
 
 
+@app.template_filter('ddmmyyyy')
+def format_ddmmyyyy(value):
+    """Format date/datetime/ISO string cleanly as DD/MM/YYYY."""
+    if not value:
+        return 'N/A'
+    parsed = _parse_iso_date_safe(value)
+    return parsed.strftime('%d/%m/%Y') if parsed else str(value)
+
+
 def _validate_dates_within_contract(indent, start_date, end_date, label='Project Dates'):
     """Ensure PM-selected dates fall within Contract dates (extended by any CEO-approved Timeline Change Requests)."""
     if not indent:
@@ -331,15 +340,15 @@ def _validate_dates_within_contract(indent, start_date, end_date, label='Project
     start_label = "Approved Schedule Start Date" if (cs and indent.contract_start_date and cs != indent.contract_start_date) else "Contract Start Date"
     end_label = "Approved Extended End Date" if (ce and indent.contract_end_date and ce != indent.contract_end_date) else "Contract End Date"
     if start_date and end_date and start_date > end_date:
-        return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot be after End Date ({end_date.strftime('%d-%b-%Y')})."
+        return f"{label}: Start Date ({start_date.strftime('%d/%m/%Y')}) cannot be after End Date ({end_date.strftime('%d/%m/%Y')})."
     if cs and start_date and start_date < cs:
-        return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot be earlier than {start_label} ({cs.strftime('%d-%b-%Y')})."
+        return f"{label}: Start Date ({start_date.strftime('%d/%m/%Y')}) cannot be earlier than {start_label} ({cs.strftime('%d/%m/%Y')})."
     if ce and start_date and start_date > ce:
-        return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot exceed {end_label} ({ce.strftime('%d-%b-%Y')})."
+        return f"{label}: Start Date ({start_date.strftime('%d/%m/%Y')}) cannot exceed {end_label} ({ce.strftime('%d/%m/%Y')})."
     if cs and end_date and end_date < cs:
-        return f"{label}: End Date ({end_date.strftime('%d-%b-%Y')}) cannot be earlier than {start_label} ({cs.strftime('%d-%b-%Y')})."
+        return f"{label}: End Date ({end_date.strftime('%d/%m/%Y')}) cannot be earlier than {start_label} ({cs.strftime('%d/%m/%Y')})."
     if ce and end_date and end_date > ce:
-        return f"{label}: End Date ({end_date.strftime('%d-%b-%Y')}) cannot exceed {end_label} ({ce.strftime('%d-%b-%Y')})."
+        return f"{label}: End Date ({end_date.strftime('%d/%m/%Y')}) cannot exceed {end_label} ({ce.strftime('%d/%m/%Y')})."
     return None
 
 # Optimized database queries

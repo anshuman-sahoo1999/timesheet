@@ -211,24 +211,24 @@
                                 <small class="text-muted d-block">{{ creator.clean_name or creator.name }}</small>
                                 {% endif %}
                                 <small class="text-muted d-block font-monospace" style="font-size: 0.74rem;">
-                                    <i class="far fa-clock me-1"></i>{{ created_dt.strftime('%d-%b-%Y, %I:%M %p') if created_dt else 'N/A' }}
+                                    <i class="far fa-clock me-1"></i>{{ created_dt.strftime('%d/%m/%Y, %I:%M %p') if created_dt else 'N/A' }}
                                 </small>
                             </td>
                             <td class="text-center font-monospace small">
-                                {{ project.contract_start_date.strftime('%d-%m-%y') if project.contract_start_date else 'N/A' }}
+                                {{ project.contract_start_date.strftime('%d/%m/%Y') if project.contract_start_date else 'N/A' }}
                             </td>
                             <td class="text-center font-monospace small">
-                                {{ project.contract_end_date.strftime('%d-%m-%y') if project.contract_end_date else 'N/A' }}
+                                {{ project.contract_end_date.strftime('%d/%m/%Y') if project.contract_end_date else 'N/A' }}
                                 {% if project.has_extended_deadline and project.effective_end_date %}
                                 <span class="badge bg-success-subtle text-success border border-success-subtle d-block mt-1" style="font-size: 0.65rem;" title="CEO-Approved Extended Deadline Limit">
-                                    Ext: {{ project.effective_end_date.strftime('%d-%m-%y') }}
+                                    Ext: {{ project.effective_end_date.strftime('%d/%m/%Y') }}
                                 </span>
                                 {% endif %}
                             </td>
                             <td class="text-center font-monospace small">
                                 {% if jc and jc.actual_start_date %}
                                     <span class="{{ 'text-success fw-semibold' if jc.status == 'Approved' else 'text-primary' }}">
-                                        {{ jc.actual_start_date.strftime('%d-%m-%y') }}
+                                        {{ jc.actual_start_date.strftime('%d/%m/%Y') }}
                                     </span>
                                 {% else %}
                                     <span class="text-muted">—</span>
@@ -237,7 +237,7 @@
                             <td class="text-center font-monospace small">
                                 {% if jc and jc.actual_end_date %}
                                     <span class="{{ 'text-success fw-semibold' if jc.status == 'Approved' else 'text-primary' }}">
-                                        {{ jc.actual_end_date.strftime('%d-%m-%y') }}
+                                        {{ jc.actual_end_date.strftime('%d/%m/%Y') }}
                                     </span>
                                 {% else %}
                                     <span class="text-muted">—</span>

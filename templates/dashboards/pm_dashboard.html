@@ -766,7 +766,7 @@
                                 <select class="form-control" id="taskProject" required onchange="applyCreateTaskDateBounds()">
                                     <option value="">Select Project</option>
                                     {% for project in pm_projects %}
-                                    <option value="{{ project.id }}" data-contract-start="{{ project.contract_start_date.isoformat() if project.contract_start_date else '' }}" data-contract-end="{{ project.contract_end_date.isoformat() if project.contract_end_date else '' }}">{{ project.project_name }}</option>
+                                    <option value="{{ project.id }}" data-contract-start="{{ project.effective_start_date.isoformat() if project.effective_start_date else '' }}" data-contract-end="{{ project.effective_end_date.isoformat() if project.effective_end_date else '' }}">{{ project.project_name }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -1150,10 +1150,12 @@ function editTask(taskId) {
                 const editStartEl = document.getElementById('editTaskStartDate');
                 const editEndEl = document.getElementById('editTaskEndDate');
                 if (editStartEl && editEndEl) {
-                    editStartEl.min = task.contract_start_date || '';
-                    editStartEl.max = task.contract_end_date || '';
-                    editEndEl.min = task.timeline_start || task.contract_start_date || '';
-                    editEndEl.max = task.contract_end_date || '';
+                    const effStart = task.effective_start_date || task.contract_start_date || '';
+                    const effEnd = task.effective_end_date || task.contract_end_date || '';
+                    editStartEl.min = effStart;
+                    editStartEl.max = effEnd;
+                    editEndEl.min = task.timeline_start || effStart;
+                    editEndEl.max = effEnd;
                 }
                 document.getElementById('editTaskStatus').value = task.status;
                 

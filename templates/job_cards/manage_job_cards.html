@@ -219,6 +219,11 @@
                             </td>
                             <td class="text-center font-monospace small">
                                 {{ project.contract_end_date.strftime('%d-%m-%y') if project.contract_end_date else 'N/A' }}
+                                {% if project.has_extended_deadline and project.effective_end_date %}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle d-block mt-1" style="font-size: 0.65rem;" title="CEO-Approved Extended Deadline Limit">
+                                    Ext: {{ project.effective_end_date.strftime('%d-%m-%y') }}
+                                </span>
+                                {% endif %}
                             </td>
                             <td class="text-center font-monospace small">
                                 {% if jc and jc.actual_start_date %}

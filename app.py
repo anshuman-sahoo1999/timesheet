@@ -324,21 +324,22 @@ def _parse_iso_date_safe(date_val):
 
 
 def _validate_dates_within_contract(indent, start_date, end_date, label='Project Dates'):
-    """Ensure PM-selected start and end dates fall strictly within BD's Contract Start & End dates."""
+    """Ensure PM-selected dates fall within Contract dates (extended by any CEO-approved Timeline Change Requests)."""
     if not indent:
         return None
-    cs = indent.contract_start_date
-    ce = indent.contract_end_date
+    cs, ce = indent.effective_contract_bounds() if hasattr(indent, 'effective_contract_bounds') else (indent.contract_start_date, indent.contract_end_date)
+    start_label = "Approved Schedule Start Date" if (cs and indent.contract_start_date and cs != indent.contract_start_date) else "Contract Start Date"
+    end_label = "Approved Extended End Date" if (ce and indent.contract_end_date and ce != indent.contract_end_date) else "Contract End Date"
     if start_date and end_date and start_date > end_date:
         return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot be after End Date ({end_date.strftime('%d-%b-%Y')})."
     if cs and start_date and start_date < cs:
-        return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot be earlier than Contract Start Date ({cs.strftime('%d-%b-%Y')})."
+        return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot be earlier than {start_label} ({cs.strftime('%d-%b-%Y')})."
     if ce and start_date and start_date > ce:
-        return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot exceed Contract End Date ({ce.strftime('%d-%b-%Y')})."
+        return f"{label}: Start Date ({start_date.strftime('%d-%b-%Y')}) cannot exceed {end_label} ({ce.strftime('%d-%b-%Y')})."
     if cs and end_date and end_date < cs:
-        return f"{label}: End Date ({end_date.strftime('%d-%b-%Y')}) cannot be earlier than Contract Start Date ({cs.strftime('%d-%b-%Y')})."
+        return f"{label}: End Date ({end_date.strftime('%d-%b-%Y')}) cannot be earlier than {start_label} ({cs.strftime('%d-%b-%Y')})."
     if ce and end_date and end_date > ce:
-        return f"{label}: End Date ({end_date.strftime('%d-%b-%Y')}) cannot exceed Contract End Date ({ce.strftime('%d-%b-%Y')})."
+        return f"{label}: End Date ({end_date.strftime('%d-%b-%Y')}) cannot exceed {end_label} ({ce.strftime('%d-%b-%Y')})."
     return None
 
 # Optimized database queries
@@ -770,6 +771,67 @@ class JobIndent(db.Model):
             for a in getattr(t, 'assignees', []):
                 assignee_ids.add(a.id)
         return len(assignee_ids)
+
+    def _approved_timeline_crs(self):
+        """Return CEO-approved change requests carrying revised start/end dates in chronological order."""
+        crs = [
+            cr for cr in (getattr(self, 'change_requests', None) or [])
+            if cr.status == 'Approved' and (cr.revised_start_date is not None or cr.revised_end_date is not None)
+        ]
+        crs.sort(key=lambda cr: (cr.reviewed_at or cr.created_at or datetime.min, cr.id or 0))
+        return crs
+
+    @property
+    def latest_approved_timeline_cr(self):
+        approved = self._approved_timeline_crs()
+        return approved[-1] if approved else None
+
+    @property
+    def pending_timeline_cr(self):
+        pending = [
+            cr for cr in (getattr(self, 'change_requests', None) or [])
+            if cr.status == 'Pending' and (
+                cr.revised_start_date is not None or
+                cr.revised_end_date is not None or
+                'Duration' in (cr.change_type or '') or
+                'Timeline' in (cr.change_type or '')
+            )
+        ]
+        pending.sort(key=lambda cr: (cr.created_at or datetime.min, cr.id or 0))
+        return pending[-1] if pending else None
+
+    def effective_contract_bounds(self):
+        """Return (min_start_date, max_end_date) preserving contract dates while expanding to CEO-approved revisions."""
+        approved = self._approved_timeline_crs()
+        start_candidates = [self.contract_start_date] if self.contract_start_date else []
+        end_candidates = [self.contract_end_date] if self.contract_end_date else []
+        for cr in approved:
+            if cr.revised_start_date:
+                start_candidates.append(cr.revised_start_date)
+            if cr.revised_end_date:
+                end_candidates.append(cr.revised_end_date)
+        eff_start = min(start_candidates) if start_candidates else None
+        eff_end = max(end_candidates) if end_candidates else None
+        return eff_start, eff_end
+
+    @property
+    def effective_start_date(self):
+        return self.effective_contract_bounds()[0]
+
+    @property
+    def effective_end_date(self):
+        return self.effective_contract_bounds()[1]
+
+    @property
+    def has_extended_deadline(self):
+        eff_start, eff_end = self.effective_contract_bounds()
+        if self.latest_approved_timeline_cr is not None:
+            return True
+        if eff_start and self.contract_start_date and eff_start < self.contract_start_date:
+            return True
+        if eff_end and self.contract_end_date and eff_end > self.contract_end_date:
+            return True
+        return False
 
 class JobCard(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -3627,7 +3689,11 @@ def pm_project_details(indent_id):
         change_requests=change_requests,
         can_pm_edit=can_pm_edit,
         pending_cr_count=pending_cr_count,
-        approved_cr_count=approved_cr_count
+        approved_cr_count=approved_cr_count,
+        effective_start_date=indent.effective_start_date,
+        effective_end_date=indent.effective_end_date,
+        approved_timeline_cr=indent.latest_approved_timeline_cr,
+        pending_timeline_cr=indent.pending_timeline_cr
     )
 
 @app.route('/api/job-card/<int:indent_id>/calculate-budget', methods=['POST'])
@@ -4416,6 +4482,24 @@ def submit_change_request(indent_id):
 
     revised_start_date = _parse_iso_date_safe(payload.get('revised_start_date'))
     revised_end_date = _parse_iso_date_safe(payload.get('revised_end_date'))
+    if ('Duration' in (change_type or '') or 'Timeline' in (change_type or '')) and not revised_start_date and not revised_end_date:
+        msg = 'Please provide at least a Revised Start Date or Revised End Date for a Timeline Change Request.'
+        if is_json:
+            return jsonify({'success': False, 'error': msg}), 400
+        flash(msg, 'danger')
+        return redirect(url_for('pm_project_details', indent_id=indent.id) + '?tab=change-request')
+    if revised_start_date and revised_end_date and revised_start_date > revised_end_date:
+        msg = f"Revised Start Date ({revised_start_date.strftime('%d-%b-%Y')}) cannot be after Revised End Date ({revised_end_date.strftime('%d-%b-%Y')})."
+        if is_json:
+            return jsonify({'success': False, 'error': msg}), 400
+        flash(msg, 'danger')
+        return redirect(url_for('pm_project_details', indent_id=indent.id) + '?tab=change-request')
+    if not revised_start_date and revised_end_date and indent.contract_start_date and revised_end_date < indent.contract_start_date:
+        msg = f"Revised End Date ({revised_end_date.strftime('%d-%b-%Y')}) cannot be before Contract Start Date ({indent.contract_start_date.strftime('%d-%b-%Y')}) unless Revised Start Date is also adjusted."
+        if is_json:
+            return jsonify({'success': False, 'error': msg}), 400
+        flash(msg, 'danger')
+        return redirect(url_for('pm_project_details', indent_id=indent.id) + '?tab=change-request')
 
     # Collect structured details for Duration, Team Add/Delete, Financial Head-wise changes
     add_ids = request.form.getlist('team_add_ids') if not is_json else (payload.get('team_add_ids') or [])
@@ -10507,6 +10591,7 @@ def api_task_details(task_id):
     ).all()
     
     indent_ref = task.job_card.indent if task.job_card else None
+    eff_start, eff_end = indent_ref.effective_contract_bounds() if indent_ref else (None, None)
     task_data = {
         'id': task.id,
         'description': task.description,
@@ -10516,6 +10601,8 @@ def api_task_details(task_id):
         'timeline_end': task.timeline_end.strftime('%Y-%m-%d') if task.timeline_end else '',
         'contract_start_date': indent_ref.contract_start_date.strftime('%Y-%m-%d') if (indent_ref and indent_ref.contract_start_date) else '',
         'contract_end_date': indent_ref.contract_end_date.strftime('%Y-%m-%d') if (indent_ref and indent_ref.contract_end_date) else '',
+        'effective_start_date': eff_start.strftime('%Y-%m-%d') if eff_start else '',
+        'effective_end_date': eff_end.strftime('%Y-%m-%d') if eff_end else '',
         'status': task.status,
         'assignees': [{'id': a.id, 'name': a.clean_name or a.name, 'emp_id': a.emp_id or '', 'department': a.department.name if a.department else 'General', 'designation': a.designation or a.role} for a in task.assignees],
         'available_assignees': [{'id': a.id, 'name': a.clean_name or a.name, 'emp_id': a.emp_id or '', 'department': a.department.name if a.department else 'General', 'designation': a.designation or a.role} for a in available_assignees]

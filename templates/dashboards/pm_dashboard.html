@@ -332,11 +332,15 @@
                                             </span>
                                         </div>
                                         <div class="text-muted small">
+                                            {% set disp_s, disp_e = item.project.display_execution_dates %}
                                             <i class="far fa-building me-1"></i>{{ item.project.client_name }} • 
-                                            <i class="far fa-calendar-alt ms-1 me-1"></i>Contract: 
-                                            <strong>{{ item.project.contract_start_date.strftime('%d-%b-%Y') if item.project.contract_start_date else 'N/A' }}</strong> to 
-                                            <strong>{{ item.project.contract_end_date.strftime('%d-%b-%Y') if item.project.contract_end_date else 'N/A' }}</strong> 
+                                            <i class="far fa-calendar-alt ms-1 me-1"></i>Timeline: 
+                                            <strong>{{ disp_s.strftime('%d/%m/%Y') if disp_s else 'N/A' }}</strong> to 
+                                            <strong>{{ disp_e.strftime('%d/%m/%Y') if disp_e else 'N/A' }}</strong> 
                                             ({{ item.total_days }} days)
+                                            {% if item.project.contract_end_date and disp_e and disp_e != item.project.contract_end_date %}
+                                            <span class="text-muted ms-1">(Contract: {{ item.project.contract_start_date.strftime('%d/%m/%Y') if item.project.contract_start_date else 'N/A' }}–{{ item.project.contract_end_date.strftime('%d/%m/%Y') }})</span>
+                                            {% endif %}
                                         </div>
                                     </div>
                                 </div>
@@ -537,7 +541,13 @@
                                                 </div>
                                                 <small class="text-muted fw-semibold">{{ (project.progress|default(0)|float)|round(1) }}%</small>
                                             </td>
-                                            <td>{{ project.contract_end_date.strftime('%d-%b-%Y') if project.contract_end_date else 'N/A' }}</td>
+                                            <td>
+                                                {% set p_disp_s, p_disp_e = project.display_execution_dates %}
+                                                <span>{{ p_disp_e.strftime('%d/%m/%Y') if p_disp_e else (project.contract_end_date.strftime('%d/%m/%Y') if project.contract_end_date else 'N/A') }}</span>
+                                                {% if project.contract_end_date and p_disp_e and p_disp_e != project.contract_end_date %}
+                                                <br><small class="text-muted" style="font-size: 0.72rem;">Contract: {{ project.contract_end_date.strftime('%d/%m/%Y') }}</small>
+                                                {% endif %}
+                                            </td>
                                             <td>
                                                 <span class="badge bg-light text-dark border">{{ project.team_size|default(0) }}</span>
                                             </td>

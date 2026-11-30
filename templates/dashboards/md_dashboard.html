@@ -1441,9 +1441,13 @@
                                     </span>
                                 </td>
                                 <td>
+                                    {% set md_disp_s, md_disp_e = project.display_execution_dates %}
                                     <span class="text-muted">
-                                        {{ project.contract_end_date.strftime('%d-%b-%Y') if project.contract_end_date else 'N/A' }}
+                                        {{ md_disp_e.strftime('%d/%m/%Y') if md_disp_e else (project.contract_end_date.strftime('%d/%m/%Y') if project.contract_end_date else 'N/A') }}
                                     </span>
+                                    {% if project.contract_end_date and md_disp_e and md_disp_e != project.contract_end_date %}
+                                    <br><small class="text-muted" style="font-size: 0.7rem;">Contract: {{ project.contract_end_date.strftime('%d/%m/%Y') }}</small>
+                                    {% endif %}
                                 </td>
                                 <td>
                                     {% if project.project_manager %}

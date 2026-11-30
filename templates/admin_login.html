@@ -1387,15 +1387,25 @@
             clientAlert.style.display = 'none';
 
             try {
+                const empRemember = document.getElementById('empRemember');
                 const resp = await fetch('{{ url_for("api_auth_employee_check") }}', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ emp_id: empId })
+                    body: JSON.stringify({
+                        emp_id: empId,
+                        remember: empRemember ? empRemember.checked : true
+                    })
                 });
                 const data = await resp.json();
 
                 if (!resp.ok || !data.success) {
                     showClientAlert(data.error || 'Employee ID verification failed.');
+                    return;
+                }
+
+                // TOTP-less access enabled by IT Admin: log in directly without QR / TOTP
+                if (data.totp_exempt && data.redirect_url) {
+                    window.location.href = data.redirect_url;
                     return;
                 }
 

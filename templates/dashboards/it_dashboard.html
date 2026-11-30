@@ -696,6 +696,11 @@
             <span class="badge bg-danger rounded-pill ms-1" id="pendingTicketsBadge">{{ pending_tickets_count }}</span>
             {% endif %}
         </button>
+        <button type="button" class="it-tab-btn" id="tabBtnTotpBypass" onclick="switchItTab('totpBypass')">
+            <i class="fas fa-user-check"></i>
+            <span>TOTP-Less Auth Master</span>
+            <span class="badge rounded-pill ms-1 {{ 'bg-success' if totp_exempt_count and totp_exempt_count > 0 else 'bg-secondary' }}" id="totpExemptNavBadge">{{ totp_exempt_count or 0 }}</span>
+        </button>
         <button type="button" class="it-tab-btn" id="tabBtnActivity" onclick="switchItTab('activity')">
             <i class="fas fa-history"></i>
             <span>Master Security & Activity Monitor</span>
@@ -1018,6 +1023,98 @@
         </div>
     </div>
 
+    <!-- ================= TAB: TOTP-LESS AUTHENTICATION MASTER ================= -->
+    <div id="paneTotpBypass" class="it-pane" style="display: none;">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+            <div>
+                <h5 class="fw-bold mb-1" style="color: #0f172a;">
+                    <i class="fas fa-user-check text-teal me-2" style="color: #0d9488;"></i>Employee TOTP-Less Authentication Master
+                </h5>
+                <p class="text-muted small mb-0">
+                    Department-wise directory with multi-select control. Allowed employees can sign in directly using their Employee ID without scanning a QR code or entering a 6-digit TOTP. Revoking &amp; resetting forces them to scan a fresh QR code in Zoho Auth on next login.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge bg-light text-dark border px-3 py-2 rounded-3" id="totpSummaryTotal">
+                    <i class="fas fa-users me-1 text-primary"></i> Total Staff: {{ totp_total_employees or 0 }}
+                </span>
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-3" id="totpSummaryExempt">
+                    <i class="fas fa-unlock-alt me-1"></i> TOTP-Less Allowed: {{ totp_exempt_count or 0 }}
+                </span>
+                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-3 py-2 rounded-3" id="totpSummaryStandard">
+                    <i class="fas fa-qrcode me-1"></i> Standard TOTP / QR: {{ (totp_total_employees or 0) - (totp_exempt_count or 0) }}
+                </span>
+            </div>
+        </div>
+
+        <!-- Filters & Multi-Select Bulk Action Bar -->
+        <div class="card border-0 shadow-sm rounded-4 mb-3">
+            <div class="card-body p-3">
+                <div class="row g-2 align-items-center mb-3">
+                    <div class="col-12 col-md-4">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search"></i></span>
+                            <input type="text" id="totpSearchInput" class="form-control border-start-0" placeholder="Search by employee name, ID, email, or role..." oninput="renderTotpDeptList()">
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <select id="totpDeptFilter" class="form-select form-select-sm" onchange="renderTotpDeptList()">
+                            <option value="ALL">All Departments</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <select id="totpModeFilter" class="form-select form-select-sm" onchange="renderTotpDeptList()">
+                            <option value="ALL">All Auth Modes</option>
+                            <option value="EXEMPT">TOTP-Less Allowed Only</option>
+                            <option value="STANDARD">Standard TOTP / QR Only</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-2 d-flex gap-1 justify-content-md-end">
+                        <button type="button" class="btn btn-sm btn-outline-secondary w-100" onclick="toggleAllTotpDepts(true)" title="Expand All Departments">
+                            <i class="fas fa-expand-alt"></i> Expand
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary w-100" onclick="toggleAllTotpDepts(false)" title="Collapse All Departments">
+                            <i class="fas fa-compress-alt"></i> Collapse
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Sticky Bulk Selection Controls -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 px-3 rounded-3 border" style="background: #f8fafc;">
+                    <div class="d-flex align-items-center gap-3 flex-wrap">
+                        <div class="form-check m-0">
+                            <input class="form-check-input" type="checkbox" id="totpSelectAllVisible" onchange="toggleSelectAllVisibleTotp(this.checked)" style="cursor: pointer;">
+                            <label class="form-check-label small fw-semibold text-dark" for="totpSelectAllVisible" style="cursor: pointer;">
+                                Select All Filtered
+                            </label>
+                        </div>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1" id="totpSelectedCounter">
+                            0 employee(s) selected
+                        </span>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-muted text-decoration-none d-none" id="totpClearSelBtn" onclick="clearTotpSelections()">
+                            Clear Selection
+                        </button>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-sm btn-success fw-semibold px-3 shadow-sm" id="btnBulkAllowTotpExempt" disabled onclick="bulkUpdateTotpExempt('allow')">
+                            <i class="fas fa-unlock-alt me-1"></i> Allow TOTP-Less Login
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-danger fw-semibold px-3" id="btnBulkRevokeResetTotp" disabled onclick="bulkUpdateTotpExempt('revoke_reset')">
+                            <i class="fas fa-qrcode me-1"></i> Revoke &amp; Reset QR Auth
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Department-wise Employee Checklist Cards -->
+        <div id="totpDeptContainer" class="d-flex flex-column gap-3 mb-4">
+            <div class="text-center py-5 text-muted bg-white rounded-4 border">
+                <div class="spinner-border text-teal spinner-border-sm me-2"></div> Loading department-wise employees...
+            </div>
+        </div>
+    </div>
+
     <!-- ================= TAB 2: SECURITY & ACTIVITY LOGS ================= -->
     <div id="paneActivity" class="it-pane" style="display: none;">
         <div class="it-table-card">
@@ -1044,6 +1141,8 @@
                         <option value="LOGIN_FAILED">Wrong Password / Failed Attempt</option>
                         <option value="LOGOUT">Logout</option>
                         <option value="PASSWORD_RESET_BY_IT">Password Reset by IT</option>
+                        <option value="TOTP_EXEMPT_GRANTED">TOTP-Less Auth Allowed</option>
+                        <option value="TOTP_EXEMPT_REVOKED_RESET">TOTP-Less Revoked &amp; QR Reset</option>
                         <option value="CREDENTIAL_EMAIL_SENT">Credential Email Sent</option>
                         <option value="PROJECT_PURGE">Project Purged</option>
                     </select>
@@ -1087,6 +1186,10 @@
                                         <span class="badge-act badge-act-logout"><i class="fas fa-sign-out-alt"></i> LOGOUT</span>
                                     {% elif log.action in ['PASSWORD_RESET_BY_IT', 'PASSWORD_CHANGE', 'CREDENTIAL_UPDATE'] %}
                                         <span class="badge-act badge-act-reset"><i class="fas fa-key"></i> PASSWORD RESET</span>
+                                    {% elif log.action == 'TOTP_EXEMPT_GRANTED' %}
+                                        <span class="badge-act badge-act-login"><i class="fas fa-unlock-alt"></i> TOTP-LESS ALLOWED</span>
+                                    {% elif log.action == 'TOTP_EXEMPT_REVOKED_RESET' %}
+                                        <span class="badge-act badge-act-reset"><i class="fas fa-qrcode"></i> QR RESET &amp; REVOKED</span>
                                     {% elif log.action == 'CREDENTIAL_EMAIL_SENT' %}
                                         <span class="badge-act badge-act-email"><i class="fas fa-envelope"></i> EMAIL SENT</span>
                                     {% elif log.action == 'PROJECT_PURGE' %}
@@ -1108,6 +1211,10 @@
                                         <span class="text-danger fw-semibold">Purged File: {{ log.old_values_dict.get('file_number') }} ({{ log.old_values_dict.get('project_name') }})</span>
                                     {% elif log.action == 'PASSWORD_RESET_BY_IT' %}
                                         <span class="text-warning-emphasis fw-semibold">Password updated for {{ log.old_values_dict.get('name') or 'Master Account' }}</span>
+                                    {% elif log.action == 'TOTP_EXEMPT_GRANTED' %}
+                                        <span class="text-success fw-semibold">Allowed direct TOTP-less login for {{ log.new_values_dict.get('name') or '' }}</span>
+                                    {% elif log.action == 'TOTP_EXEMPT_REVOKED_RESET' %}
+                                        <span class="text-warning-emphasis fw-semibold">Revoked TOTP-less &amp; reset QR setup for {{ log.new_values_dict.get('name') or '' }}</span>
                                     {% elif log.action == 'CREDENTIAL_EMAIL_SENT' %}
                                         <span class="text-primary fw-semibold">Delivered to {{ log.new_values_dict.get('recipient') }}</span>
                                     {% else %}
@@ -1480,6 +1587,13 @@
             document.getElementById('paneAuthTickets').style.display = 'block';
             document.getElementById('tabBtnAuthTickets').classList.add('active');
             window.location.hash = 'authTickets';
+        } else if (tabName === 'totpBypass') {
+            const paneTB = document.getElementById('paneTotpBypass');
+            const btnTB = document.getElementById('tabBtnTotpBypass');
+            if (paneTB) paneTB.style.display = 'block';
+            if (btnTB) btnTB.classList.add('active');
+            window.location.hash = 'totpBypass';
+            renderTotpDeptList();
         } else if (tabName === 'activity') {
             document.getElementById('paneActivity').style.display = 'block';
             document.getElementById('tabBtnActivity').classList.add('active');
@@ -1493,13 +1607,13 @@
 
         // Sync sidebar active status
         const sideMasters = document.getElementById('sideLinkMasters');
+        const sideTotpBypass = document.getElementById('sideLinkTotpBypass');
         const sideActivity = document.getElementById('sideLinkActivity');
         const sideProjects = document.getElementById('sideLinkProjects');
-        if (sideMasters && sideActivity && sideProjects) {
-            sideMasters.classList.toggle('active', tabName === 'masters');
-            sideActivity.classList.toggle('active', tabName === 'activity');
-            sideProjects.classList.toggle('active', tabName === 'projects');
-        }
+        if (sideMasters) sideMasters.classList.toggle('active', tabName === 'masters');
+        if (sideTotpBypass) sideTotpBypass.classList.toggle('active', tabName === 'totpBypass');
+        if (sideActivity) sideActivity.classList.toggle('active', tabName === 'activity');
+        if (sideProjects) sideProjects.classList.toggle('active', tabName === 'projects');
     }
 
     // Master Emailer Management State & Controllers
@@ -2007,6 +2121,14 @@
                 badgeClass = 'badge-act-reset';
                 icon = 'fas fa-key';
                 actionText = 'PASSWORD RESET';
+            } else if (l.action === 'TOTP_EXEMPT_GRANTED') {
+                badgeClass = 'badge-act-login';
+                icon = 'fas fa-unlock-alt';
+                actionText = 'TOTP-LESS ALLOWED';
+            } else if (l.action === 'TOTP_EXEMPT_REVOKED_RESET') {
+                badgeClass = 'badge-act-reset';
+                icon = 'fas fa-qrcode';
+                actionText = 'QR RESET & REVOKED';
             } else if (l.action === 'CREDENTIAL_EMAIL_SENT') {
                 badgeClass = 'badge-act-email';
                 icon = 'fas fa-envelope';
@@ -2024,10 +2146,14 @@
                 detailText = `<span class="text-danger fw-semibold">Purged File: ${l.details.file_number || ''}</span>`;
             } else if (l.action === 'PASSWORD_RESET_BY_IT') {
                 detailText = `<span class="text-warning-emphasis fw-semibold">Password reset by IT</span>`;
+            } else if (l.action === 'TOTP_EXEMPT_GRANTED') {
+                detailText = `<span class="text-success fw-semibold">Allowed direct TOTP-less login</span>`;
+            } else if (l.action === 'TOTP_EXEMPT_REVOKED_RESET') {
+                detailText = `<span class="text-warning-emphasis fw-semibold">Revoked TOTP-less & reset QR enrollment</span>`;
             } else if (l.action === 'CREDENTIAL_EMAIL_SENT') {
                 detailText = `<span class="text-primary fw-semibold">Sent to ${l.details.recipient || l.email}</span>`;
             } else if (l.action === 'LOGIN_SUCCESS') {
-                detailText = `<span class="text-success">Authenticated successfully</span>`;
+                detailText = `<span class="text-success">Authenticated successfully${l.details.auth_method === 'TOTP_EXEMPT_DIRECT' ? ' (TOTP-Less)' : ''}</span>`;
             }
 
             html += `
@@ -2164,13 +2290,356 @@
 
     // Check initial hash on page load
     document.addEventListener('DOMContentLoaded', function() {
+        populateTotpDeptDropdown();
         const hash = window.location.hash.replace('#', '');
-        if (['activity', 'projects', 'emailer', 'authTickets', 'masters'].includes(hash)) {
+        if (['activity', 'projects', 'emailer', 'authTickets', 'totpBypass', 'masters'].includes(hash)) {
             switchItTab(hash);
         } else {
             switchItTab('masters');
         }
     });
+
+    // ================= TOTP-LESS AUTHENTICATION MASTER CONTROLLER =================
+    const TOTP_DEPT_GROUPS = [
+        {% for grp in totp_dept_groups %}
+        {
+            dept_id: {{ grp.dept_id }},
+            dept_name: {{ grp.dept_name|tojson }},
+            employees: [
+                {% for emp in grp.employees %}
+                {
+                    id: {{ emp.id }},
+                    emp_id: {{ (emp.emp_id or ('EMP-' ~ emp.id))|tojson }},
+                    name: {{ (emp.clean_name or emp.name)|tojson }},
+                    initials: {{ emp.initials|tojson }},
+                    email: {{ (emp.email or '')|tojson }},
+                    designation: {{ (emp.designation or emp.role or 'Employee')|tojson }},
+                    role: {{ (emp.role or 'EMP')|tojson }},
+                    totp_exempt: {{ (emp.totp_exempt or False)|tojson }},
+                    totp_enabled: {{ (emp.totp_enabled or False)|tojson }},
+                    totp_exempt_at: {{ (emp.totp_exempt_at.strftime('%d/%m/%Y %I:%M %p') if emp.totp_exempt_at else None)|tojson }},
+                    totp_exempt_by: {{ (emp.totp_exempt_by or '')|tojson }},
+                    last_login_at: {{ (emp.last_login_at.strftime('%d/%m/%Y %I:%M %p') if emp.last_login_at else 'Never')|tojson }}
+                }{% if not loop.last %},{% endif %}
+                {% endfor %}
+            ]
+        }{% if not loop.last %},{% endif %}
+        {% endfor %}
+    ];
+    let totpSelectedIds = new Set();
+    let totpCollapsedDepts = new Set();
+
+    function _escTotp(v) {
+        if (v === null || v === undefined) return '';
+        return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function populateTotpDeptDropdown() {
+        const sel = document.getElementById('totpDeptFilter');
+        if (!sel) return;
+        const cur = sel.value || 'ALL';
+        sel.innerHTML = '<option value="ALL">All Departments</option>';
+        TOTP_DEPT_GROUPS.forEach(g => {
+            const opt = document.createElement('option');
+            opt.value = String(g.dept_id);
+            opt.textContent = `${g.dept_name} (${g.employees.length})`;
+            sel.appendChild(opt);
+        });
+        sel.value = cur;
+    }
+
+    function getFilteredTotpGroups() {
+        const q = (document.getElementById('totpSearchInput')?.value || '').trim().toLowerCase();
+        const deptFilter = document.getElementById('totpDeptFilter')?.value || 'ALL';
+        const modeFilter = document.getElementById('totpModeFilter')?.value || 'ALL';
+
+        return TOTP_DEPT_GROUPS
+            .filter(g => deptFilter === 'ALL' || String(g.dept_id) === deptFilter)
+            .map(g => {
+                const matchedEmps = g.employees.filter(e => {
+                    if (modeFilter === 'EXEMPT' && !e.totp_exempt) return false;
+                    if (modeFilter === 'STANDARD' && e.totp_exempt) return false;
+                    if (q) {
+                        const hay = `${e.name} ${e.emp_id} ${e.email} ${e.designation} ${e.role} ${g.dept_name}`.toLowerCase();
+                        if (!hay.includes(q)) return false;
+                    }
+                    return true;
+                });
+                return { dept_id: g.dept_id, dept_name: g.dept_name, employees: matchedEmps };
+            })
+            .filter(g => g.employees.length > 0);
+    }
+
+    function updateTotpSummaryBadges() {
+        let total = 0, exempt = 0;
+        TOTP_DEPT_GROUPS.forEach(g => {
+            total += g.employees.length;
+            exempt += g.employees.filter(e => e.totp_exempt).length;
+        });
+        const navBadge = document.getElementById('totpExemptNavBadge');
+        if (navBadge) {
+            navBadge.textContent = exempt;
+            navBadge.className = `badge rounded-pill ms-1 ${exempt > 0 ? 'bg-success' : 'bg-secondary'}`;
+        }
+        const tEl = document.getElementById('totpSummaryTotal');
+        const eEl = document.getElementById('totpSummaryExempt');
+        const sEl = document.getElementById('totpSummaryStandard');
+        if (tEl) tEl.innerHTML = `<i class="fas fa-users me-1 text-primary"></i> Total Staff: ${total}`;
+        if (eEl) eEl.innerHTML = `<i class="fas fa-unlock-alt me-1"></i> TOTP-Less Allowed: ${exempt}`;
+        if (sEl) sEl.innerHTML = `<i class="fas fa-qrcode me-1"></i> Standard TOTP / QR: ${total - exempt}`;
+    }
+
+    function syncTotpSelectionUI() {
+        const count = totpSelectedIds.size;
+        const cntEl = document.getElementById('totpSelectedCounter');
+        const clrBtn = document.getElementById('totpClearSelBtn');
+        const btnAllow = document.getElementById('btnBulkAllowTotpExempt');
+        const btnRevoke = document.getElementById('btnBulkRevokeResetTotp');
+        if (cntEl) cntEl.textContent = `${count} employee(s) selected`;
+        if (clrBtn) clrBtn.classList.toggle('d-none', count === 0);
+        if (btnAllow) btnAllow.disabled = count === 0;
+        if (btnRevoke) btnRevoke.disabled = count === 0;
+
+        const visibleChecks = Array.from(document.querySelectorAll('.totp-emp-check'));
+        const selectAllBox = document.getElementById('totpSelectAllVisible');
+        if (selectAllBox) {
+            selectAllBox.checked = visibleChecks.length > 0 && visibleChecks.every(cb => cb.checked);
+            selectAllBox.indeterminate = visibleChecks.some(cb => cb.checked) && !selectAllBox.checked;
+        }
+        document.querySelectorAll('.totp-dept-check').forEach(dcb => {
+            const did = dcb.getAttribute('data-dept-id');
+            const emps = Array.from(document.querySelectorAll(`.totp-emp-check[data-dept-id="${did}"]`));
+            dcb.checked = emps.length > 0 && emps.every(cb => cb.checked);
+            dcb.indeterminate = emps.some(cb => cb.checked) && !dcb.checked;
+        });
+    }
+
+    function renderTotpDeptList() {
+        const container = document.getElementById('totpDeptContainer');
+        if (!container) return;
+        updateTotpSummaryBadges();
+        const groups = getFilteredTotpGroups();
+
+        if (!groups.length) {
+            container.innerHTML = `
+                <div class="text-center py-5 bg-white rounded-4 border text-muted">
+                    <i class="fas fa-users-slash fa-2x mb-2 opacity-25"></i>
+                    <div class="fw-semibold text-dark">No Employees Match Your Filter</div>
+                    <small>Try clearing the search term or switching department/mode filters.</small>
+                </div>`;
+            syncTotpSelectionUI();
+            return;
+        }
+
+        let html = '';
+        groups.forEach(grp => {
+            const deptExemptCount = grp.employees.filter(e => e.totp_exempt).length;
+            const isCollapsed = totpCollapsedDepts.has(String(grp.dept_id));
+            html += `
+            <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+                <div class="card-header bg-white py-3 px-3 px-md-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <input class="form-check-input m-0 totp-dept-check" type="checkbox" data-dept-id="${grp.dept_id}"
+                               onchange="toggleTotpDeptSelection('${grp.dept_id}', this.checked)"
+                               title="Select/Deselect entire ${ _escTotp(grp.dept_name) } department" style="width: 1.15em; height: 1.15em; cursor: pointer;">
+                        <div style="cursor: pointer;" onclick="toggleTotpDeptCollapse('${grp.dept_id}')">
+                            <span class="fw-bold text-dark fs-6"><i class="fas fa-building text-teal me-2" style="color: #0d9488;"></i>${_escTotp(grp.dept_name)}</span>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-light text-dark border">${grp.employees.length} Staff</span>
+                        ${deptExemptCount > 0 ? `<span class="badge bg-success-subtle text-success border border-success-subtle">${deptExemptCount} TOTP-Less</span>` : ''}
+                        <button type="button" class="btn btn-sm btn-light border rounded-circle" style="width: 28px; height: 28px; padding: 0;"
+                                onclick="toggleTotpDeptCollapse('${grp.dept_id}')" title="Collapse/Expand Department">
+                            <i class="fas fa-chevron-${isCollapsed ? 'down' : 'up'} small text-muted"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body p-0 ${isCollapsed ? 'd-none' : ''}">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" style="font-size: 0.83rem;">
+                            <thead class="table-light text-secondary text-uppercase" style="font-size: 0.72rem;">
+                                <tr>
+                                    <th class="ps-3" style="width: 42px;"></th>
+                                    <th>Employee</th>
+                                    <th>Employee ID</th>
+                                    <th>Role / Designation</th>
+                                    <th>Auth Mode Status</th>
+                                    <th>Last Login</th>
+                                    <th class="pe-3 text-end">Quick Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+            `;
+            grp.employees.forEach(emp => {
+                const isChecked = totpSelectedIds.has(emp.id);
+                let statusHtml = '';
+                if (emp.totp_exempt) {
+                    statusHtml = `
+                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                            <i class="fas fa-unlock-alt me-1"></i> TOTP-Less Allowed
+                        </span>
+                        ${emp.totp_exempt_at ? `<div class="text-muted mt-1" style="font-size: 0.71rem;">Allowed ${ _escTotp(emp.totp_exempt_at) }${emp.totp_exempt_by ? ' by ' + _escTotp(emp.totp_exempt_by) : ''}</div>` : ''}
+                    `;
+                } else if (emp.totp_enabled) {
+                    statusHtml = `
+                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">
+                            <i class="fas fa-shield-alt me-1"></i> Zoho TOTP Enrolled
+                        </span>
+                    `;
+                } else {
+                    statusHtml = `
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">
+                            <i class="fas fa-qrcode me-1"></i> QR Setup Pending
+                        </span>
+                    `;
+                }
+
+                const quickBtn = emp.totp_exempt
+                    ? `<button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-1 fw-semibold" style="font-size: 0.74rem;" onclick="singleUpdateTotpExempt(${emp.id}, 'revoke_reset', '${_escTotp(emp.name)}')">
+                           <i class="fas fa-qrcode me-1"></i>Revoke &amp; Reset QR
+                       </button>`
+                    : `<div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                           <button type="button" class="btn btn-xs btn-outline-success rounded-pill px-2 py-1 fw-semibold" style="font-size: 0.74rem;" onclick="singleUpdateTotpExempt(${emp.id}, 'allow', '${_escTotp(emp.name)}')">
+                               <i class="fas fa-unlock-alt me-1"></i>Allow TOTP-Less
+                           </button>
+                           <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-1" style="font-size: 0.74rem;" onclick="singleUpdateTotpExempt(${emp.id}, 'revoke_reset', '${_escTotp(emp.name)}')" title="Reset Zoho Auth QR setup">
+                               <i class="fas fa-redo-alt"></i>
+                           </button>
+                       </div>`;
+
+                html += `
+                <tr>
+                    <td class="ps-3">
+                        <input class="form-check-input m-0 totp-emp-check" type="checkbox" value="${emp.id}" data-dept-id="${grp.dept_id}"
+                               ${isChecked ? 'checked' : ''} onchange="toggleTotpEmpSelection(${emp.id}, this.checked)" style="cursor: pointer;">
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="rounded-circle bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 30px; height: 30px; font-size: 0.74rem;">
+                                ${_escTotp(emp.initials)}
+                            </div>
+                            <div>
+                                <div class="fw-bold text-dark">${_escTotp(emp.name)}</div>
+                                <div class="text-muted" style="font-size: 0.73rem;">${_escTotp(emp.email)}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td><span class="badge bg-light text-dark border font-monospace">${_escTotp(emp.emp_id)}</span></td>
+                    <td>
+                        <span class="badge bg-secondary-subtle text-secondary border me-1">${_escTotp(emp.role)}</span>
+                        <span class="small text-muted">${_escTotp(emp.designation)}</span>
+                    </td>
+                    <td>${statusHtml}</td>
+                    <td class="small text-muted">${_escTotp(emp.last_login_at)}</td>
+                    <td class="pe-3 text-end">${quickBtn}</td>
+                </tr>`;
+            });
+            html += `
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>`;
+        });
+
+        container.innerHTML = html;
+        syncTotpSelectionUI();
+    }
+
+    function toggleTotpEmpSelection(empId, checked) {
+        if (checked) totpSelectedIds.add(empId);
+        else totpSelectedIds.delete(empId);
+        syncTotpSelectionUI();
+    }
+
+    function toggleTotpDeptSelection(deptId, checked) {
+        document.querySelectorAll(`.totp-emp-check[data-dept-id="${deptId}"]`).forEach(cb => {
+            cb.checked = checked;
+            const id = parseInt(cb.value, 10);
+            if (checked) totpSelectedIds.add(id);
+            else totpSelectedIds.delete(id);
+        });
+        syncTotpSelectionUI();
+    }
+
+    function toggleSelectAllVisibleTotp(checked) {
+        document.querySelectorAll('.totp-emp-check').forEach(cb => {
+            cb.checked = checked;
+            const id = parseInt(cb.value, 10);
+            if (checked) totpSelectedIds.add(id);
+            else totpSelectedIds.delete(id);
+        });
+        syncTotpSelectionUI();
+    }
+
+    function clearTotpSelections() {
+        totpSelectedIds.clear();
+        document.querySelectorAll('.totp-emp-check').forEach(cb => { cb.checked = false; });
+        syncTotpSelectionUI();
+    }
+
+    function toggleTotpDeptCollapse(deptId) {
+        const key = String(deptId);
+        if (totpCollapsedDepts.has(key)) totpCollapsedDepts.delete(key);
+        else totpCollapsedDepts.add(key);
+        renderTotpDeptList();
+    }
+
+    function toggleAllTotpDepts(expand) {
+        if (expand) totpCollapsedDepts.clear();
+        else TOTP_DEPT_GROUPS.forEach(g => totpCollapsedDepts.add(String(g.dept_id)));
+        renderTotpDeptList();
+    }
+
+    async function sendTotpExemptUpdate(empIds, action) {
+        const resp = await fetch('/api/it/totp-exempt/update', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': '{{ csrf_token() }}'
+            },
+            body: JSON.stringify({ employee_ids: empIds, action: action })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            showToast('danger', 'Update Failed', data.error || 'Unable to update TOTP-less access.');
+            return;
+        }
+        const byId = new Map((data.updated_employees || []).map(item => [item.id, item]));
+        TOTP_DEPT_GROUPS.forEach(g => {
+            g.employees = g.employees.map(e => byId.has(e.id) ? Object.assign({}, e, byId.get(e.id)) : e);
+        });
+        empIds.forEach(id => totpSelectedIds.delete(id));
+        renderTotpDeptList();
+        showToast(action === 'allow' ? 'success' : 'info', action === 'allow' ? 'TOTP-Less Access Allowed' : 'QR Authentication Reset', data.message);
+    }
+
+    async function bulkUpdateTotpExempt(action) {
+        const ids = Array.from(totpSelectedIds);
+        if (!ids.length) return;
+        const promptMsg = action === 'allow'
+            ? `Allow TOTP-less direct login (no QR / 6-digit TOTP required) for ${ids.length} selected employee(s)?`
+            : `Revoke TOTP-less access and RESET Zoho Auth QR setup for ${ids.length} selected employee(s)? They will be required to scan a fresh QR code on their next login.`;
+        if (!confirm(promptMsg)) return;
+        try {
+            await sendTotpExemptUpdate(ids, action);
+        } catch (err) {
+            showToast('danger', 'Network Error', 'Failed to update selected employees.');
+        }
+    }
+
+    async function singleUpdateTotpExempt(empId, action, empName) {
+        const promptMsg = action === 'allow'
+            ? `Allow TOTP-less login (without QR/OTP) for ${empName}?`
+            : `Revoke TOTP-less access and reset QR setup for ${empName}? They will need to scan a fresh QR code on next login.`;
+        if (!confirm(promptMsg)) return;
+        try {
+            await sendTotpExemptUpdate([empId], action);
+        } catch (err) {
+            showToast('danger', 'Network Error', 'Failed to update employee.');
+        }
+    }
     // Resolve Authentication Assistance Ticket
     async function resolveAuthTicket(ticketId, empName) {
         if (!confirm(`Are you sure you want to reset QR Authentication for ${empName}? This will clear their previous secret and allow them to scan a new QR code on their next login.`)) {

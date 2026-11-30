@@ -414,9 +414,15 @@
                                     <i class="fas fa-calendar-plus me-1"></i>CEO-Approved Revised Deadline
                                 </div>
                                 <div class="small font-monospace fw-bold text-success">
-                                    {{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }}
-                                    &rarr;
-                                    {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}
+                                    {% if approved_timeline_cr and (approved_timeline_cr.revised_start_date or approved_timeline_cr.revised_end_date) %}
+                                        {{ (approved_timeline_cr.revised_start_date or effective_start_date).strftime('%d/%m/%Y') if (approved_timeline_cr.revised_start_date or effective_start_date) else 'N/A' }}
+                                        &rarr;
+                                        {{ (approved_timeline_cr.revised_end_date or effective_end_date).strftime('%d/%m/%Y') if (approved_timeline_cr.revised_end_date or effective_end_date) else 'N/A' }}
+                                    {% else %}
+                                        {{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }}
+                                        &rarr;
+                                        {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}
+                                    {% endif %}
                                 </div>
                             </div>
                             {% endif %}
@@ -432,11 +438,11 @@
                             <div class="row g-2 small font-monospace">
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">Start Date</span>
-                                    <strong class="text-dark">{{ jc.actual_start_date.strftime('%d/%m/%Y') if jc and jc.actual_start_date else 'Not Set' }}</strong>
+                                    <strong class="text-dark" id="summaryActualStartText">{{ display_start_date.strftime('%d/%m/%Y') if display_start_date else (jc.actual_start_date.strftime('%d/%m/%Y') if jc and jc.actual_start_date else 'Not Set') }}</strong>
                                 </div>
                                 <div class="col-6">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">End Date</span>
-                                    <strong class="text-dark">{{ jc.actual_end_date.strftime('%d/%m/%Y') if jc and jc.actual_end_date else 'Not Set' }}</strong>
+                                    <strong class="text-dark" id="summaryActualEndText">{{ display_end_date.strftime('%d/%m/%Y') if display_end_date else (jc.actual_end_date.strftime('%d/%m/%Y') if jc and jc.actual_end_date else 'Not Set') }}</strong>
                                 </div>
                             </div>
                         </div>
@@ -529,9 +535,15 @@
                                             <i class="fas fa-calendar-plus me-1"></i>CEO-Approved Revised Deadline:
                                         </span>
                                         <strong class="font-monospace text-success">
-                                            {{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }}
-                                            to
-                                            {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}
+                                            {% if approved_timeline_cr and (approved_timeline_cr.revised_start_date or approved_timeline_cr.revised_end_date) %}
+                                                {{ (approved_timeline_cr.revised_start_date or effective_start_date).strftime('%d/%m/%Y') if (approved_timeline_cr.revised_start_date or effective_start_date) else 'N/A' }}
+                                                to
+                                                {{ (approved_timeline_cr.revised_end_date or effective_end_date).strftime('%d/%m/%Y') if (approved_timeline_cr.revised_end_date or effective_end_date) else 'N/A' }}
+                                            {% else %}
+                                                {{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }}
+                                                to
+                                                {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}
+                                            {% endif %}
                                         </strong>
                                     </div>
                                     {% endif %}
@@ -539,8 +551,10 @@
                                         <span class="{{ 'text-success' if jc and jc.status == 'Approved' else 'text-primary' }} fw-semibold d-block" style="font-size: 0.74rem;">
                                             {{ 'Execution Dates:' if jc and jc.status == 'Approved' else 'Planned Execution Dates:' }}
                                         </span>
-                                        <strong class="font-monospace text-dark">
-                                            {% if jc and jc.actual_start_date and jc.actual_end_date %}
+                                        <strong class="font-monospace text-dark" id="overviewExecutionText">
+                                            {% if display_start_date and display_end_date %}
+                                                {{ display_start_date.strftime('%d/%m/%Y') }} to {{ display_end_date.strftime('%d/%m/%Y') }}
+                                            {% elif jc and jc.actual_start_date and jc.actual_end_date %}
                                                 {{ jc.actual_start_date.strftime('%d/%m/%Y') }} to {{ jc.actual_end_date.strftime('%d/%m/%Y') }}
                                             {% else %}
                                                 Not Set Yet
@@ -747,9 +761,17 @@
                                 </span>
                             </div>
                             {% if current_user.role in ['PM', 'MD', 'Admin'] %}
-                            <button type="button" class="btn btn-xs btn-outline-success py-0 px-2 fw-semibold" style="font-size: 0.74rem;" onclick="openDurationChangeRequestModal()">
-                                <i class="fas fa-plus me-1"></i>Request Further Extension
-                            </button>
+                            <div class="d-flex flex-wrap gap-2">
+                                {% if approved_timeline_cr and (approved_timeline_cr.revised_start_date or approved_timeline_cr.revised_end_date) %}
+                                <button type="button" class="btn btn-xs btn-success py-0 px-2 fw-semibold" style="font-size: 0.74rem;"
+                                        onclick="applyApprovedTimelineDates('{{ (approved_timeline_cr.revised_start_date or effective_start_date).isoformat() if (approved_timeline_cr.revised_start_date or effective_start_date) else '' }}', '{{ (approved_timeline_cr.revised_end_date or effective_end_date).isoformat() if (approved_timeline_cr.revised_end_date or effective_end_date) else '' }}')">
+                                    <i class="fas fa-check me-1"></i>Apply Approved Dates
+                                </button>
+                                {% endif %}
+                                <button type="button" class="btn btn-xs btn-outline-success py-0 px-2 fw-semibold" style="font-size: 0.74rem;" onclick="openDurationChangeRequestModal()">
+                                    <i class="fas fa-plus me-1"></i>Request Further Extension
+                                </button>
+                            </div>
                             {% endif %}
                         </div>
                         {% elif pending_timeline_cr %}
@@ -773,7 +795,7 @@
                                            class="form-control jc-date-ddmmyyyy"
                                            min="{{ effective_start_date.isoformat() if effective_start_date else '' }}"
                                            max="{{ effective_end_date.isoformat() if effective_end_date else '' }}"
-                                           value="{{ jc.actual_start_date.isoformat() if jc and jc.actual_start_date else (indent.contract_start_date.isoformat() if indent.contract_start_date else '') }}"
+                                           value="{{ display_start_date.isoformat() if display_start_date else (jc.actual_start_date.isoformat() if jc and jc.actual_start_date else (indent.contract_start_date.isoformat() if indent.contract_start_date else '')) }}"
                                            onchange="onActualProjectDateChange('start')">
                                     <span class="input-group-text bg-white text-muted"><i class="far fa-calendar-alt"></i></span>
                                 </div>
@@ -797,9 +819,9 @@
                                     <input type="date" 
                                            id="actualEndDate" 
                                            class="form-control jc-date-ddmmyyyy"
-                                           min="{{ jc.actual_start_date.isoformat() if jc and jc.actual_start_date else (effective_start_date.isoformat() if effective_start_date else '') }}"
+                                           min="{{ effective_start_date.isoformat() if effective_start_date else '' }}"
                                            max="{{ effective_end_date.isoformat() if effective_end_date else '' }}"
-                                           value="{{ jc.actual_end_date.isoformat() if jc and jc.actual_end_date else (indent.contract_end_date.isoformat() if indent.contract_end_date else '') }}"
+                                           value="{{ display_end_date.isoformat() if display_end_date else (jc.actual_end_date.isoformat() if jc and jc.actual_end_date else (indent.contract_end_date.isoformat() if indent.contract_end_date else '')) }}"
                                            onchange="onActualProjectDateChange('end')">
                                     <span class="input-group-text bg-white text-muted"><i class="far fa-calendar-alt"></i></span>
                                 </div>
@@ -1259,7 +1281,7 @@
                             <tr><td class="fw-bold text-muted" style="width: 160px;">Project Manager:</td><td class="fw-bold">{{ indent.project_manager.name if indent.project_manager else current_user.name }}</td></tr>
                             <tr><td class="fw-bold text-muted">Contract Period:</td><td>{{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }} to {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}</td></tr>
                             {% if approved_timeline_cr or indent.has_extended_deadline %}
-                            <tr><td class="fw-bold text-muted">Approved Ext. Limit:</td><td class="fw-bold text-success">{{ effective_start_date.strftime('%d/%m/%Y') if effective_start_date else 'N/A' }} to {{ effective_end_date.strftime('%d/%m/%Y') if effective_end_date else 'N/A' }}</td></tr>
+                            <tr><td class="fw-bold text-muted">Approved Ext. Limit:</td><td class="fw-bold text-success">{{ (approved_timeline_cr.revised_start_date or effective_start_date).strftime('%d/%m/%Y') if (approved_timeline_cr and approved_timeline_cr.revised_start_date) or effective_start_date else 'N/A' }} to {{ (approved_timeline_cr.revised_end_date or effective_end_date).strftime('%d/%m/%Y') if (approved_timeline_cr and approved_timeline_cr.revised_end_date) or effective_end_date else 'N/A' }}</td></tr>
                             {% endif %}
                             <tr><td class="fw-bold text-muted">Execution Window:</td><td id="previewExecutionWindow" class="fw-bold text-primary">-</td></tr>
                         </table>
@@ -1327,7 +1349,7 @@
 <!-- ================= MODAL: RAISE CHANGE REQUEST ================= -->
 <div class="modal fade" id="newChangeRequestModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-        <form action="{{ url_for('submit_change_request', indent_id=indent.id) }}" method="POST" class="w-100">
+        <form action="{{ url_for('submit_change_request', indent_id=indent.id) }}" method="POST" class="w-100" onsubmit="return handleChangeRequestFormSubmit(this)">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
                 <div class="modal-header bg-danger text-white">
@@ -1605,13 +1627,15 @@
         const tbody = document.getElementById('milestonesTableBody');
         tbody.innerHTML = '';
         if (savedMilestones.length === 0) {
-            // Add initial default row matching Image 4
+            const defStart = document.getElementById('actualStartDate')?.value || CONTRACT_START;
+            const defEnd = document.getElementById('actualEndDate')?.value || CONTRACT_END;
+            // Add initial default row matching Execution/Contract dates
             savedMilestones.push({
                 name: '',
                 description: '',
-                start_date: CONTRACT_START,
-                end_date: CONTRACT_END,
-                days: calculateDays(CONTRACT_START, CONTRACT_END),
+                start_date: defStart,
+                end_date: defEnd,
+                days: calculateDays(defStart, defEnd),
                 percentage: 0
             });
         }
@@ -2261,8 +2285,14 @@
             if (res.success) {
                 // Flash success toast or alert
                 showFloatingAlert(res.message || "Draft saved successfully! You can resume editing anytime.", 'success');
-                // Update Overview text in tab 1
+                // Update Overview text in tab 1 & Summary Card Execution Dates live
                 document.getElementById('overviewDisplayContent').innerHTML = overview || '<i>Overview saved in draft.</i>';
+                const sumStart = document.getElementById('summaryActualStartText');
+                const sumEnd = document.getElementById('summaryActualEndText');
+                const ovExec = document.getElementById('overviewExecutionText');
+                if (sumStart) sumStart.textContent = actualStart ? fmtD(actualStart) : 'Not Set';
+                if (sumEnd) sumEnd.textContent = actualEnd ? fmtD(actualEnd) : 'Not Set';
+                if (ovExec) ovExec.textContent = (actualStart && actualEnd) ? `${fmtD(actualStart)} to ${fmtD(actualEnd)}` : 'Not Set Yet';
                 renderTeamTab();
                 renderMilestoneStatusTab();
             } else {
@@ -2597,6 +2627,47 @@
         }
     }
 
+    function applyApprovedTimelineDates(startIso, endIso) {
+        const sEl = document.getElementById('actualStartDate');
+        const eEl = document.getElementById('actualEndDate');
+        if (!sEl || !eEl) return;
+        if (startIso) sEl.value = startIso;
+        if (endIso) eEl.value = endIso;
+        onActualProjectDateChange('end');
+        if (window.showFloatingAlert) {
+            showFloatingAlert('Approved revised deadline applied! Click Save Section Draft or Preview & Submit to save.', 'success');
+        }
+    }
+
+    function handleChangeRequestFormSubmit(formEl) {
+        if (!formEl) return true;
+        // Flush any manually typed DD/MM/YYYY altInput values into hidden YYYY-MM-DD inputs before form POST
+        formEl.querySelectorAll('input.jc-date-ddmmyyyy').forEach(inp => {
+            const inst = inp._flatpickr;
+            if (inst && inst.altInput && window._parseDdMmYyyyToDate) {
+                const raw = (inst.altInput.value || '').trim();
+                const parsed = window._parseDdMmYyyyToDate(raw);
+                if (parsed) {
+                    inst.setDate(parsed, false);
+                }
+            }
+        });
+        const sel = document.getElementById('crChangeTypeSelect');
+        if (sel && (sel.value.includes('Duration') || sel.value.includes('Timeline'))) {
+            const rs = document.getElementById('crRevisedStartDate')?.value;
+            const re = document.getElementById('crRevisedEndDate')?.value;
+            if (!rs && !re) {
+                alert('Please choose a Revised Start Date or Revised End Date.');
+                return false;
+            }
+            if (rs && re && rs > re) {
+                alert(`Revised Start Date (${fmtD(rs)}) cannot be after Revised End Date (${fmtD(re)}).`);
+                return false;
+            }
+        }
+        return true;
+    }
+
     function openDurationChangeRequestModal() {
         const sel = document.getElementById('crChangeTypeSelect');
         if (sel) {
@@ -2606,12 +2677,16 @@
         const eInput = document.getElementById('crRevisedEndDate');
         const curStart = document.getElementById('actualStartDate')?.value;
         const curEnd = document.getElementById('actualEndDate')?.value;
-        if (sInput && curStart) {
-            sInput.value = curStart;
+        if (sInput) {
+            sInput.removeAttribute('min');
+            sInput.removeAttribute('max');
+            if (curStart) sInput.value = curStart;
             if (window.syncDatePickerEl) window.syncDatePickerEl(sInput);
         }
-        if (eInput && curEnd) {
-            eInput.value = curEnd;
+        if (eInput) {
+            eInput.removeAttribute('min');
+            eInput.removeAttribute('max');
+            if (curEnd) eInput.value = curEnd;
             if (window.syncDatePickerEl) window.syncDatePickerEl(eInput);
         }
         openChangeRequestTabAndModal();
@@ -2628,6 +2703,18 @@
 
         if (window.initDdMmYyyyPickers) {
             window.initDdMmYyyyPickers(document);
+        }
+
+        const newCrModalEl = document.getElementById('newChangeRequestModal');
+        if (newCrModalEl) {
+            newCrModalEl.addEventListener('shown.bs.modal', function() {
+                toggleCrSections();
+                if (window.initDdMmYyyyPickers) window.initDdMmYyyyPickers(newCrModalEl);
+                const sInput = document.getElementById('crRevisedStartDate');
+                const eInput = document.getElementById('crRevisedEndDate');
+                if (sInput && window.syncDatePickerEl) window.syncDatePickerEl(sInput);
+                if (eInput && window.syncDatePickerEl) window.syncDatePickerEl(eInput);
+            });
         }
 
         // Format Change Request details JSON badges in Change Request tab

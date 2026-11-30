@@ -225,19 +225,20 @@
                                 </span>
                                 {% endif %}
                             </td>
+                            {% set disp_exec_s, disp_exec_e = project.display_execution_dates %}
                             <td class="text-center font-monospace small">
-                                {% if jc and jc.actual_start_date %}
+                                {% if jc and disp_exec_s %}
                                     <span class="{{ 'text-success fw-semibold' if jc.status == 'Approved' else 'text-primary' }}">
-                                        {{ jc.actual_start_date.strftime('%d/%m/%Y') }}
+                                        {{ disp_exec_s.strftime('%d/%m/%Y') }}
                                     </span>
                                 {% else %}
                                     <span class="text-muted">—</span>
                                 {% endif %}
                             </td>
                             <td class="text-center font-monospace small">
-                                {% if jc and jc.actual_end_date %}
+                                {% if jc and disp_exec_e %}
                                     <span class="{{ 'text-success fw-semibold' if jc.status == 'Approved' else 'text-primary' }}">
-                                        {{ jc.actual_end_date.strftime('%d/%m/%Y') }}
+                                        {{ disp_exec_e.strftime('%d/%m/%Y') }}
                                     </span>
                                 {% else %}
                                     <span class="text-muted">—</span>

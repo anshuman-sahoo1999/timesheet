@@ -308,14 +308,14 @@ def clean_plain_text(value, default=''):
 
 
 def _parse_iso_date_safe(date_val):
-    """Parse YYYY-MM-DD (or date) safely to a datetime.date or None."""
+    """Parse YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, or DD-MMM-YYYY safely to a datetime.date or None."""
     if not date_val:
         return None
     if isinstance(date_val, datetime):
         return date_val.date()
     if isinstance(date_val, date):
         return date_val
-    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y'):
+    for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%d-%b-%Y', '%d/%b/%Y', '%d %b %Y'):
         try:
             return datetime.strptime(str(date_val).strip(), fmt).date()
         except ValueError:
@@ -489,6 +489,9 @@ class Employee(UserMixin, db.Model):
     # Passwordless TOTP authentication fields
     totp_secret = db.Column(db.String(64), nullable=True)
     totp_enabled = db.Column(db.Boolean, default=False)
+    totp_exempt = db.Column(db.Boolean, default=False)
+    totp_exempt_at = db.Column(db.DateTime, nullable=True)
+    totp_exempt_by = db.Column(db.String(120), nullable=True)
     last_login_at = db.Column(db.DateTime, nullable=True)
 
     @property
@@ -841,6 +844,36 @@ class JobIndent(db.Model):
         if eff_end and self.contract_end_date and eff_end > self.contract_end_date:
             return True
         return False
+
+    @property
+    def display_execution_dates(self):
+        """Return (exec_start, exec_end) reflecting JobCard actuals or newly CEO-approved Timeline CR."""
+        jc = getattr(self, 'job_card', None)
+        app_cr = self.latest_approved_timeline_cr
+        actual_s = jc.actual_start_date if jc else None
+        actual_e = jc.actual_end_date if jc else None
+
+        # If JobCard still carries unmodified contract defaults while a CEO-approved Timeline CR exists,
+        # surface the CEO-approved revised dates instead of falling back to old contract dates.
+        if app_cr and jc and (
+            (actual_s is None or actual_s == self.contract_start_date) and
+            (actual_e is None or actual_e == self.contract_end_date)
+        ):
+            return (
+                app_cr.revised_start_date or actual_s or self.contract_start_date,
+                app_cr.revised_end_date or actual_e or self.contract_end_date,
+            )
+        if actual_s or actual_e:
+            return (
+                actual_s or self.contract_start_date,
+                actual_e or self.contract_end_date,
+            )
+        if app_cr:
+            return (
+                app_cr.revised_start_date or self.contract_start_date,
+                app_cr.revised_end_date or self.contract_end_date,
+            )
+        return self.contract_start_date, self.contract_end_date
 
 class JobCard(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -1369,11 +1402,14 @@ def _ensure_text_column_migrations():
                     ), {'tbl': tbl, 'col': col}).fetchone()
                     if res and res[0] and res[0].lower() != 'text':
                         conn.execute(sa_text(f'ALTER TABLE "{tbl}" ALTER COLUMN "{col}" TYPE TEXT'))
-                # Ensure Change Request lock & structured CR columns exist
+                # Ensure Change Request lock & structured CR columns + TOTP-less columns exist
                 extra_cols = [
                     ("job_card", "change_request_unlocked", "BOOLEAN NOT NULL DEFAULT FALSE"),
                     ("project_change_request", "revised_start_date", "DATE"),
                     ("project_change_request", "change_details_json", "TEXT"),
+                    ("employee", "totp_exempt", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                    ("employee", "totp_exempt_at", "TIMESTAMP"),
+                    ("employee", "totp_exempt_by", "VARCHAR(120)"),
                 ]
                 for tbl, col, ddl in extra_cols:
                     conn.execute(sa_text(f'ALTER TABLE "{tbl}" ADD COLUMN IF NOT EXISTS "{col}" {ddl}'))
@@ -1399,6 +1435,21 @@ def _ensure_text_column_migrations():
                                 fixed = html.unescape(html.unescape(rval))
                                 if fixed != rval:
                                     conn.execute(sa_text(f'UPDATE "{tbl}" SET "{col}" = :v WHERE id = :id'), {'v': fixed, 'id': rid})
+        elif db.engine.dialect.name == 'sqlite':
+            extra_sqlite = [
+                ("job_card", "change_request_unlocked", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("project_change_request", "revised_start_date", "DATE"),
+                ("project_change_request", "change_details_json", "TEXT"),
+                ("employee", "totp_exempt", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("employee", "totp_exempt_at", "DATETIME"),
+                ("employee", "totp_exempt_by", "VARCHAR(120)"),
+            ]
+            with db.engine.begin() as conn:
+                for tbl, col, ddl in extra_sqlite:
+                    cols_info = conn.execute(sa_text(f'PRAGMA table_info("{tbl}")')).fetchall()
+                    existing_names = {c[1] for c in cols_info}
+                    if col not in existing_names:
+                        conn.execute(sa_text(f'ALTER TABLE "{tbl}" ADD COLUMN "{col}" {ddl}'))
         _TEXT_COLUMNS_MIGRATED = True
     except Exception as e:
         print(f"[WARN] Text column migration check skipped: {e}")
@@ -2322,8 +2373,9 @@ def login():
                 flash('Invalid admin credentials. Please verify your email and password.', 'danger')
                 return render_template('admin_login.html', selected_role='admin')
 
-        # --- EMPLOYEE PASSWORDLESS LOGIN FLOW (Employee ID + Zoho Auth TOTP) ---
+        # --- EMPLOYEE PASSWORDLESS LOGIN FLOW (Employee ID + Zoho Auth TOTP / TOTP-Less Exempt) ---
         else:
+            _ensure_text_column_migrations()
             emp_id = request.form.get('emp_id', '').strip()
             totp_token = request.form.get('totp_token', '').strip()
 
@@ -2346,6 +2398,16 @@ def login():
             if not emp.is_active:
                 flash("Your account is currently inactive. Please contact the HR Department.", 'danger')
                 return render_template('admin_login.html', selected_role='employee')
+
+            # IT Admin TOTP-less authentication override
+            if bool(getattr(emp, 'totp_exempt', False)):
+                emp.last_login_at = datetime.utcnow()
+                db.session.commit()
+                login_user(emp, remember=remember)
+                log_audit_trail('LOGIN_SUCCESS', table_name='employee', record_id=emp.id,
+                                new_values={'emp_id': emp.emp_id, 'name': emp.name, 'auth_method': 'TOTP_EXEMPT_DIRECT'},
+                                user_id=emp.id)
+                return redirect(url_for('dashboard'))
 
             # Ensure TOTP secret exists
             if not emp.totp_secret:
@@ -2383,9 +2445,11 @@ def login():
 @app.route('/api/auth/employee-check', methods=['POST'])
 @csrf.exempt
 def api_auth_employee_check():
-    """Verify employee ID and return authentication status (first time vs subsequent)"""
+    """Verify employee ID and return authentication status (TOTP-less direct vs QR vs TOTP)"""
+    _ensure_text_column_migrations()
     data = request.get_json(silent=True) or request.form
     emp_id = (data.get('emp_id') or '').strip()
+    remember = bool(data.get('remember', True))
     if not emp_id:
         return jsonify({'success': False, 'error': 'Please enter your Employee ID.'}), 400
 
@@ -2402,6 +2466,23 @@ def api_auth_employee_check():
                         'error': "This account is registered as Resigned and archived. Please reach out to HR Administration."}), 403
     if not emp.is_active:
         return jsonify({'success': False, 'error': "Your account is currently inactive. Please contact the HR Department."}), 403
+
+    # Direct login when IT Admin granted TOTP-less authentication
+    if bool(getattr(emp, 'totp_exempt', False)):
+        emp.last_login_at = datetime.utcnow()
+        db.session.commit()
+        login_user(emp, remember=remember)
+        log_audit_trail('LOGIN_SUCCESS', table_name='employee', record_id=emp.id,
+                        new_values={'emp_id': emp.emp_id, 'name': emp.name, 'auth_method': 'TOTP_EXEMPT_DIRECT'},
+                        user_id=emp.id)
+        return jsonify({
+            'success': True,
+            'totp_exempt': True,
+            'redirect_url': url_for('dashboard'),
+            'emp_id': emp.emp_id,
+            'employee_name': emp.clean_name,
+            'message': 'TOTP-less access enabled by IT Admin. Logging you in...'
+        })
 
     # Generate secret if not present
     if not emp.totp_secret:
@@ -3685,6 +3766,7 @@ def pm_project_details(indent_id):
     approved_cr_count = sum(1 for cr in change_requests if cr.status == 'Approved')
 
     uploaded_docs, docs_by_slot = build_indent_docs_context(indent)
+    display_start_date, display_end_date = indent.display_execution_dates
 
     return render_template(
         'job_cards/pm_project_details.html',
@@ -3701,6 +3783,8 @@ def pm_project_details(indent_id):
         approved_cr_count=approved_cr_count,
         effective_start_date=indent.effective_start_date,
         effective_end_date=indent.effective_end_date,
+        display_start_date=display_start_date,
+        display_end_date=display_end_date,
         approved_timeline_cr=indent.latest_approved_timeline_cr,
         pending_timeline_cr=indent.pending_timeline_cr
     )
@@ -6328,13 +6412,24 @@ def dashboard():
         }
 
         # Activity & Security Logs
+        _ensure_text_column_migrations()
         recent_logs = AuditLog.query.filter(
             AuditLog.action.in_([
                 'LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGOUT', 'LOGIN_BLOCKED',
                 'PASSWORD_RESET_BY_IT', 'PASSWORD_CHANGE',
-                'PROJECT_PURGE', 'CREDENTIAL_EMAIL_SENT', 'CREDENTIAL_UPDATE'
+                'PROJECT_PURGE', 'CREDENTIAL_EMAIL_SENT', 'CREDENTIAL_UPDATE',
+                'TOTP_EXEMPT_GRANTED', 'TOTP_EXEMPT_REVOKED_RESET'
             ])
         ).order_by(AuditLog.created_at.desc()).limit(150).all()
+
+        # Active employees grouped by department for TOTP-Less Auth Master
+        totp_employees = (
+            _totp_eligible_employees_query(active_only=True, load_relations=True)
+            .order_by(Employee.name.asc())
+            .all()
+        )
+        totp_exempt_count = sum(1 for e in totp_employees if bool(getattr(e, 'totp_exempt', False)))
+        totp_dept_groups = _group_totp_employees_by_dept(totp_employees, serialize=False)
 
         # All Projects for Purge Management
         projects = JobIndent.query.order_by(JobIndent.id.desc()).all()
@@ -6351,7 +6446,7 @@ def dashboard():
             AuditLog.created_at >= today_midnight
         ).count()
         resets_count = AuditLog.query.filter(
-            AuditLog.action.in_(['PASSWORD_RESET_BY_IT', 'CREDENTIAL_UPDATE'])
+            AuditLog.action.in_(['PASSWORD_RESET_BY_IT', 'CREDENTIAL_UPDATE', 'TOTP_EXEMPT_REVOKED_RESET'])
         ).count()
 
         auth_tickets = AuthTicket.query.order_by(AuthTicket.id.desc()).all()
@@ -6372,7 +6467,10 @@ def dashboard():
             auth_tickets=auth_tickets,
             pending_tickets_count=pending_tickets_count,
             email_config=email_config,
-            email_templates=email_templates
+            email_templates=email_templates,
+            totp_dept_groups=totp_dept_groups,
+            totp_total_employees=len(totp_employees),
+            totp_exempt_count=totp_exempt_count
         )
 
     elif current_user.role == 'MD':
@@ -6446,19 +6544,21 @@ def dashboard():
         for p in projects:
             risk_reason = None
             if p.job_card:
+                eff_end = p.display_execution_dates[1] or p.effective_end_date or p.contract_end_date
                 # Delayed
-                if p.contract_end_date and p.status != 'Completed' and p.contract_end_date < date.today():
+                if eff_end and p.status != 'Completed' and eff_end < date.today():
                     risk_reason = 'Delayed'
                 # Over budget
                 if p.contract_value and p.job_card.estimated_value and p.job_card.estimated_value > p.contract_value:
                     risk_reason = 'Over Budget'
             if risk_reason:
+                eff_end = p.display_execution_dates[1] or p.effective_end_date or p.contract_end_date
                 at_risk_projects.append({
                     'name': p.project_name,
                     'code': p.file_number,
                     'client': p.client_name,
                     'status': p.status,
-                    'end_date': p.contract_end_date.strftime('%d-%b-%Y') if p.contract_end_date else 'N/A',
+                    'end_date': eff_end.strftime('%d/%m/%Y') if eff_end else 'N/A',
                     'pm': p.project_manager.name if p.project_manager else 'N/A',
                     'reason': risk_reason
                 })
@@ -6592,8 +6692,9 @@ def dashboard():
             overdue_tasks = len([task for task in project_tasks 
                                if task.timeline_end and task.timeline_end < datetime.now().date() and task.status != 'Completed'])
             
-            # Check if project is at risk
-            if overdue_tasks > 0 or (project.contract_end_date and project.contract_end_date < datetime.now().date()):
+            # Check if project is at risk using execution/extended end date
+            eff_end = project.display_execution_dates[1] or project.effective_end_date or project.contract_end_date
+            if overdue_tasks > 0 or (eff_end and eff_end < datetime.now().date() and project.status != 'Completed'):
                 at_risk_projects.append({
                     'project': project,
                     'overdue_tasks': overdue_tasks,
@@ -6633,9 +6734,10 @@ def dashboard():
                     milestones = []
                     milestone_progress = 0.0
 
-            # Calculate contract timeline metrics
-            start_d = project.contract_start_date
-            end_d = project.contract_end_date
+            # Calculate effective execution/contract timeline metrics
+            disp_s, disp_e = project.display_execution_dates
+            start_d = disp_s or project.contract_start_date
+            end_d = disp_e or project.effective_end_date or project.contract_end_date
             total_days = 0
             days_remaining = 0
             timeline_pct = 0.0
@@ -11968,7 +12070,8 @@ def api_it_activity_logs():
         query = query.filter(AuditLog.action.in_([
             'LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGOUT', 'LOGIN_BLOCKED',
             'PASSWORD_RESET_BY_IT', 'PASSWORD_CHANGE',
-            'PROJECT_PURGE', 'CREDENTIAL_EMAIL_SENT', 'CREDENTIAL_UPDATE'
+            'PROJECT_PURGE', 'CREDENTIAL_EMAIL_SENT', 'CREDENTIAL_UPDATE',
+            'TOTP_EXEMPT_GRANTED', 'TOTP_EXEMPT_REVOKED_RESET'
         ]))
 
     logs = query.order_by(AuditLog.created_at.desc()).limit(200).all()
@@ -11986,7 +12089,7 @@ def api_it_activity_logs():
         if l.record_id and l.table_name == 'employee':
             target_emp = Employee.query.get(l.record_id)
 
-        if target_emp and l.action in ['PASSWORD_RESET_BY_IT', 'CREDENTIAL_UPDATE', 'CREDENTIAL_EMAIL_SENT']:
+        if target_emp and l.action in ['PASSWORD_RESET_BY_IT', 'CREDENTIAL_UPDATE', 'CREDENTIAL_EMAIL_SENT', 'TOTP_EXEMPT_GRANTED', 'TOTP_EXEMPT_REVOKED_RESET']:
             account_name = f"{target_emp.name} (by IT)"
             role_label = target_emp.role
             email = target_emp.email
@@ -12313,6 +12416,15 @@ def api_change_request_decision(cr_id):
         cr.ceo_remarks = ceo_remarks or 'Approved by CEO — Job Card unlocked for editing & re-submission.'
         if jc:
             jc.change_request_unlocked = True
+            # If CEO approved a Timeline CR and JobCard is still at initial contract defaults (or unset),
+            # adopt the approved revised schedule as initial draft dates while leaving PM free to pick manually inside bounds.
+            if indent and (cr.revised_start_date or cr.revised_end_date):
+                if jc.actual_start_date is None or jc.actual_start_date == indent.contract_start_date:
+                    if cr.revised_start_date:
+                        jc.actual_start_date = cr.revised_start_date
+                if jc.actual_end_date is None or jc.actual_end_date == indent.contract_end_date:
+                    if cr.revised_end_date:
+                        jc.actual_end_date = cr.revised_end_date
         db.session.commit()
 
         log_audit_trail(
@@ -12329,12 +12441,15 @@ def api_change_request_decision(cr_id):
                 f"CEO approved your Change Request '{cr.title}' for '{indent.project_name}' ({indent.file_number}). Edit access on this Job Card is now unlocked—please update and re-submit.",
                 'success'
             )
-            send_email(
-                pm.email,
-                f"Change Request Approved: {indent.project_name} ({indent.file_number})",
-                f"<p>Dear {pm.clean_name or pm.name},</p><p>Your Change Request (<b>{cr.change_type}: {cr.title}</b>) for project <b>{indent.project_name}</b> has been <b>APPROVED</b> by the CEO/MD.</p><p>You may now edit and re-submit the Job Card under <b>Manage Job Cards</b>.</p><p><b>CEO Remarks:</b> {cr.ceo_remarks}</p>",
-                step_key='job_card_change_request'
-            )
+            try:
+                send_email(
+                    pm.email,
+                    f"Change Request Approved: {indent.project_name} ({indent.file_number})",
+                    f"<p>Dear {pm.clean_name or pm.name},</p><p>Your Change Request (<b>{cr.change_type}: {cr.title}</b>) for project <b>{indent.project_name}</b> has been <b>APPROVED</b> by the CEO/MD.</p><p>You may now edit and re-submit the Job Card under <b>Manage Job Cards</b>.</p><p><b>CEO Remarks:</b> {cr.ceo_remarks}</p>",
+                    step_key='job_card_change_request'
+                )
+            except Exception as mail_err:
+                print(f"[WARN] CR approval email failed for {pm.email}: {mail_err}")
         return jsonify({
             'success': True,
             'status': 'Approved',
@@ -12361,16 +12476,176 @@ def api_change_request_decision(cr_id):
             f"CEO rejected your Change Request '{cr.title}' for '{indent.project_name}'. Remarks: {cr.ceo_remarks}",
             'warning'
         )
-        send_email(
-            pm.email,
-            f"Change Request Rejected: {indent.project_name} ({indent.file_number})",
-            f"<p>Dear {pm.clean_name or pm.name},</p><p>Your Change Request (<b>{cr.change_type}: {cr.title}</b>) for project <b>{indent.project_name}</b> was <b>not approved</b>.</p><p><b>CEO Remarks:</b> {cr.ceo_remarks}</p>",
-            step_key='job_card_change_request'
-        )
+        try:
+            send_email(
+                pm.email,
+                f"Change Request Rejected: {indent.project_name} ({indent.file_number})",
+                f"<p>Dear {pm.clean_name or pm.name},</p><p>Your Change Request (<b>{cr.change_type}: {cr.title}</b>) for project <b>{indent.project_name}</b> was <b>not approved</b>.</p><p><b>CEO Remarks:</b> {cr.ceo_remarks}</p>",
+                step_key='job_card_change_request'
+            )
+        except Exception as mail_err:
+            print(f"[WARN] CR rejection email failed for {pm.email}: {mail_err}")
     return jsonify({
         'success': True,
         'status': 'Rejected',
         'message': 'Change Request rejected.'
+    })
+
+
+def _totp_eligible_employees_query(active_only=True, load_relations=False):
+    """Canonical query for employee/PM accounts eligible for IT TOTP-less management (excludes department & master admin accounts)."""
+    query = Employee.query
+    if load_relations:
+        query = query.options(joinedload(Employee.department), joinedload(Employee.sub_department))
+    filters = [
+        func.coalesce(Employee.employment_type, 'EMPLOYEE') != 'DEPARTMENT',
+        ~Employee.emp_id.like('DEPT_%'),
+        func.coalesce(Employee.role, 'EMP').notin_(['MD', 'IT', 'IT_ADMIN']),
+        func.coalesce(Employee.emp_id, '') != '15M006',
+    ]
+    if active_only:
+        filters.extend([
+            Employee.is_active == True,
+            func.coalesce(Employee.status, 'Active') == 'Active',
+        ])
+    return query.filter(*filters)
+
+
+def _group_totp_employees_by_dept(employees, serialize=False):
+    """Group TOTP-eligible employees alphabetically by department name."""
+    grouped = {}
+    for emp in employees:
+        d_id = emp.department_id or 0
+        d_name = emp.department.name if emp.department else 'General Administration'
+        grp = grouped.setdefault(d_id, {
+            'dept_id': d_id,
+            'dept_name': d_name,
+            'employees': []
+        })
+        grp['employees'].append(_serialize_it_totp_employee(emp) if serialize else emp)
+    return sorted(grouped.values(), key=lambda g: g['dept_name'].lower())
+
+
+def _serialize_it_totp_employee(emp):
+    return {
+        'id': emp.id,
+        'emp_id': emp.emp_id or f'EMP-{emp.id}',
+        'name': emp.clean_name or emp.name,
+        'full_name': emp.name,
+        'initials': emp.initials,
+        'email': emp.email or '',
+        'designation': emp.designation or emp.role or 'Employee',
+        'role': emp.role or 'EMP',
+        'department_id': emp.department_id or 0,
+        'department_name': emp.department.name if emp.department else 'General Administration',
+        'sub_department_name': emp.sub_department.name if emp.sub_department else '',
+        'totp_exempt': bool(getattr(emp, 'totp_exempt', False)),
+        'totp_enabled': bool(getattr(emp, 'totp_enabled', False)),
+        'totp_exempt_at': emp.totp_exempt_at.strftime('%d/%m/%Y %I:%M %p') if getattr(emp, 'totp_exempt_at', None) else None,
+        'totp_exempt_by': getattr(emp, 'totp_exempt_by', None) or '',
+        'last_login_at': emp.last_login_at.strftime('%d/%m/%Y %I:%M %p') if emp.last_login_at else 'Never',
+    }
+
+
+@app.route('/api/it/totp-exempt/employees', methods=['GET'])
+@login_required
+def api_it_totp_exempt_employees():
+    """Return active non-department employees grouped by department for IT Admin TOTP-less Auth Master."""
+    if current_user.role not in ['IT', 'IT_ADMIN']:
+        return jsonify({'success': False, 'error': 'Access restricted to IT Administration.'}), 403
+
+    _ensure_text_column_migrations()
+    employees = (
+        _totp_eligible_employees_query(active_only=True, load_relations=True)
+        .order_by(Employee.name.asc())
+        .all()
+    )
+    dept_list = _group_totp_employees_by_dept(employees, serialize=True)
+    exempt_count = sum(1 for e in employees if bool(getattr(e, 'totp_exempt', False)))
+    return jsonify({
+        'success': True,
+        'departments': dept_list,
+        'total_employees': len(employees),
+        'totp_exempt_count': exempt_count
+    })
+
+
+@app.route('/api/it/totp-exempt/update', methods=['POST'])
+@login_required
+def api_it_totp_exempt_update():
+    """Grant TOTP-less login or Revoke & Reset QR TOTP setup for selected employees."""
+    if current_user.role not in ['IT', 'IT_ADMIN']:
+        return jsonify({'success': False, 'error': 'Access restricted to IT Administration.'}), 403
+
+    _ensure_text_column_migrations()
+    data = request.get_json(silent=True) or {}
+    action = (data.get('action') or '').strip().lower()
+    raw_ids = data.get('employee_ids') or []
+    try:
+        emp_ids = sorted({int(x) for x in raw_ids if str(x).isdigit()})
+    except Exception:
+        emp_ids = []
+
+    if action not in ('allow', 'revoke_reset'):
+        return jsonify({'success': False, 'error': 'Invalid action (expected allow or revoke_reset).'}), 400
+    if not emp_ids:
+        return jsonify({'success': False, 'error': 'Please select at least one employee.'}), 400
+
+    targets = (
+        _totp_eligible_employees_query(active_only=False)
+        .filter(Employee.id.in_(emp_ids))
+        .all()
+    )
+    if not targets:
+        return jsonify({'success': False, 'error': 'No matching eligible employees found.'}), 404
+
+    now_utc = datetime.utcnow()
+    actor = current_user.clean_name or current_user.name or 'IT Admin'
+    updated_items = []
+
+    for emp in targets:
+        if action == 'allow':
+            emp.totp_exempt = True
+            emp.totp_exempt_at = now_utc
+            emp.totp_exempt_by = actor
+            log_audit_trail(
+                'TOTP_EXEMPT_GRANTED',
+                table_name='employee',
+                record_id=emp.id,
+                new_values={'emp_id': emp.emp_id, 'name': emp.name, 'totp_exempt': True, 'granted_by': actor},
+                user_id=current_user.id
+            )
+        else:
+            emp.totp_exempt = False
+            emp.totp_exempt_at = None
+            emp.totp_exempt_by = None
+            emp.totp_secret = None
+            emp.totp_enabled = False
+            log_audit_trail(
+                'TOTP_EXEMPT_REVOKED_RESET',
+                table_name='employee',
+                record_id=emp.id,
+                new_values={'emp_id': emp.emp_id, 'name': emp.name, 'totp_exempt': False, 'totp_reset': True, 'revoked_by': actor},
+                user_id=current_user.id
+            )
+        updated_items.append(_serialize_it_totp_employee(emp))
+
+    db.session.commit()
+
+    total_exempt = _totp_eligible_employees_query(active_only=True).filter(Employee.totp_exempt == True).count()
+
+    msg = (
+        f"Enabled TOTP-less authentication for {len(updated_items)} employee(s). They can now log in directly using Employee ID without QR or OTP."
+        if action == 'allow'
+        else f"Revoked TOTP-less access and reset QR authentication for {len(updated_items)} employee(s). They must scan a new QR code in Zoho Auth on next login."
+    )
+    return jsonify({
+        'success': True,
+        'action': action,
+        'updated_count': len(updated_items),
+        'updated_employees': updated_items,
+        'totp_exempt_count': total_exempt,
+        'message': msg
     })
 
 

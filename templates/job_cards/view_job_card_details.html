@@ -471,14 +471,17 @@
                                 </div>
                             </div>
                             {% if indent.has_extended_deadline %}
+                            {% set app_cr = indent.latest_approved_timeline_cr %}
                             <div class="mt-2 pt-2 border-top">
                                 <span class="text-success fw-bold text-uppercase d-block" style="font-size: 0.68rem;">
                                     <i class="fas fa-calendar-plus me-1"></i>CEO-Approved Revised Deadline
                                 </span>
                                 <strong class="text-success font-monospace small">
-                                    {{ indent.effective_start_date.strftime('%d/%m/%Y') if indent.effective_start_date else 'N/A' }}
+                                    {% set r_s = (app_cr.revised_start_date if app_cr and app_cr.revised_start_date else indent.effective_start_date) %}
+                                    {% set r_e = (app_cr.revised_end_date if app_cr and app_cr.revised_end_date else indent.effective_end_date) %}
+                                    {{ r_s.strftime('%d/%m/%Y') if r_s else 'N/A' }}
                                     &rarr;
-                                    {{ indent.effective_end_date.strftime('%d/%m/%Y') if indent.effective_end_date else 'N/A' }}
+                                    {{ r_e.strftime('%d/%m/%Y') if r_e else 'N/A' }}
                                 </strong>
                             </div>
                             {% endif %}

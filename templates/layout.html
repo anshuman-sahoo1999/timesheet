@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
@@ -8,12 +9,14 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>{% block title %}PMS Ecometrix - Project Monitoring System{% endblock %}</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    
+
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    
+    <link
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Font Awesome 6 -->
@@ -28,17 +31,17 @@
             z-index: 2060 !important;
         }
     </style>
-    
+
     <!-- Anti-caching & Session Invalidation Guards -->
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <script>
         // Enforce session invalidation: if user logged out or navigated back after logout, kick to login immediately
-        (function() {
-            window.handleUserLogout = function(event, el) {
+        (function () {
+            window.handleUserLogout = function (event, el) {
                 if (event) event.preventDefault();
-                try { sessionStorage.setItem('is_logged_out', 'true'); } catch(e){}
+                try { sessionStorage.setItem('is_logged_out', 'true'); } catch (e) { }
                 var target = (el && el.getAttribute('href')) ? el.getAttribute('href') : "{{ url_for('logout') }}";
                 window.location.replace(target);
                 return false;
@@ -49,7 +52,7 @@
                     if (sessionStorage.getItem('is_logged_out') === 'true') {
                         window.location.replace("{{ url_for('login') }}");
                     }
-                } catch(e) {}
+                } catch (e) { }
             }
             verifyAuthOnNavigation();
             window.addEventListener('pageshow', function (event) {
@@ -62,40 +65,40 @@
                             window.location.reload();
                         }
                     }
-                } catch(e) {}
+                } catch (e) { }
             });
         })();
     </script>
-    
+
     <style>
         :root {
             --sidebar-width: 270px;
             --sidebar-collapsed-width: 80px;
             --topbar-height: 66px;
-            
+
             --primary-emerald: #059669;
             --primary-emerald-hover: #047857;
             --primary-emerald-light: #e6f4ea;
             --emerald-glow: rgba(16, 185, 129, 0.35);
-            
+
             --sidebar-bg: #071f28;
             --sidebar-bg-secondary: rgba(12, 38, 48, 0.7);
             --sidebar-border: rgba(45, 212, 191, 0.12);
             --sidebar-text: #8da4af;
             --sidebar-text-active: #ffffff;
-            
+
             --body-bg: #f0f4f9;
             --card-bg: #ffffff;
             --border-color: #e2e8f0;
             --text-dark: #0f172a;
             --text-muted: #64748b;
-            
+
             --radius-sm: 8px;
             --radius-md: 12px;
             --radius-lg: 16px;
             --radius-xl: 20px;
-            
-            --shadow-subtle: 0 1px 3px rgba(0,0,0,0.05);
+
+            --shadow-subtle: 0 1px 3px rgba(0, 0, 0, 0.05);
             --shadow-card: 0 4px 16px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
             --shadow-float: 0 12px 32px -4px rgba(0, 0, 0, 0.12);
             --transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -149,6 +152,7 @@
         .app-sidebar::-webkit-scrollbar {
             width: 4px;
         }
+
         .app-sidebar::-webkit-scrollbar-thumb {
             background: rgba(255, 255, 255, 0.12);
             border-radius: 4px;
@@ -182,7 +186,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
             flex-shrink: 0;
         }
 
@@ -284,11 +288,13 @@
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;
             scrollbar-width: thin;
-            scrollbar-color: rgba(255,255,255,0.12) transparent;
+            scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
         }
+
         .sidebar-nav::-webkit-scrollbar {
             width: 4px;
         }
+
         .sidebar-nav::-webkit-scrollbar-thumb {
             background: rgba(255, 255, 255, 0.15);
             border-radius: 4px;
@@ -462,6 +468,7 @@
         body.sidebar-collapsed .app-sidebar {
             transform: translateX(-100%);
         }
+
         body.sidebar-collapsed .app-main-wrapper {
             margin-left: 0 !important;
             width: 100% !important;
@@ -479,7 +486,7 @@
             position: sticky;
             top: 0;
             z-index: 1020;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
         }
 
         .topbar-left {
@@ -778,7 +785,8 @@
             color: #0f172a;
         }
 
-        .form-control, .form-select {
+        .form-control,
+        .form-select {
             border-radius: 10px;
             border: 1px solid #cbd5e1;
             padding: 8px 14px;
@@ -786,7 +794,8 @@
             transition: var(--transition);
         }
 
-        .form-control:focus, .form-select:focus {
+        .form-control:focus,
+        .form-select:focus {
             border-color: var(--primary-emerald);
             box-shadow: 0 0 0 3px var(--emerald-glow);
         }
@@ -871,6 +880,7 @@
             cursor: pointer;
             transition: all 0.2s ease;
         }
+
         .btn-close-sidebar:hover {
             color: #ffffff;
             background: rgba(255, 255, 255, 0.2);
@@ -1057,8 +1067,8 @@
             }
 
             /* Reclaim inner container padding wasted by desktop px-4 classes on narrow phones */
-            .app-content-body > .container-fluid,
-            .app-content-body > .container {
+            .app-content-body>.container-fluid,
+            .app-content-body>.container {
                 padding-left: 6px !important;
                 padding-right: 6px !important;
                 padding-top: 6px !important;
@@ -1130,6 +1140,7 @@
                 padding-bottom: 4px;
                 margin-bottom: 0;
             }
+
             .nav-tabs.card-header-tabs::-webkit-scrollbar,
             .nav.nav-tabs::-webkit-scrollbar,
             .nav-pills::-webkit-scrollbar,
@@ -1137,6 +1148,7 @@
             .pm-nav-tabs::-webkit-scrollbar {
                 display: none !important;
             }
+
             .nav-tabs.card-header-tabs .nav-item,
             .nav.nav-tabs .nav-item,
             .nav-pills .nav-item,
@@ -1144,6 +1156,7 @@
             .pm-nav-tabs .nav-item {
                 flex: 0 0 auto !important;
             }
+
             .nav-tabs.card-header-tabs .nav-link,
             .nav.nav-tabs .nav-link,
             .nav-pills .nav-link,
@@ -1179,14 +1192,18 @@
                 margin-bottom: 0.75rem;
                 border-radius: var(--radius-sm);
             }
+
             .table {
                 font-size: 0.82rem;
                 margin-bottom: 0;
             }
-            .table th, .table td {
+
+            .table th,
+            .table td {
                 white-space: nowrap;
                 padding: 9px 10px !important;
             }
+
             .table td p,
             .table td .td-wrap,
             .table td .text-wrap {
@@ -1195,13 +1212,16 @@
             }
 
             /* KPI cards on mobile */
-            .kpi-card, .stat-kpi-card {
+            .kpi-card,
+            .stat-kpi-card {
                 padding: 14px 12px !important;
                 border-radius: var(--radius-md) !important;
             }
+
             .kpi-value {
                 font-size: 1.38rem !important;
             }
+
             .kpi-label {
                 font-size: 0.70rem !important;
             }
@@ -1217,25 +1237,31 @@
                 max-width: calc(100vw - 16px) !important;
                 width: calc(100vw - 16px) !important;
             }
+
             .modal-content {
                 border-radius: 14px !important;
             }
+
             .modal-header {
                 padding: 12px 14px !important;
                 flex-wrap: wrap;
                 gap: 8px;
             }
+
             .modal-body {
                 padding: 14px !important;
             }
+
             .modal-body iframe#docViewerFrame {
                 height: 70dvh !important;
             }
+
             .modal-footer {
                 padding: 10px 14px !important;
                 flex-wrap: wrap;
                 gap: 8px;
             }
+
             .modal-footer .btn {
                 flex: 1 1 auto;
                 margin: 0 !important;
@@ -1251,6 +1277,7 @@
             .w-mobile-100 {
                 width: 100% !important;
             }
+
             .gap-mobile-2 {
                 gap: 0.5rem !important;
             }
@@ -1310,16 +1337,19 @@
             width: 100%;
             min-width: 0;
         }
-        .input-group > .emc-ss-wrap {
+
+        .input-group>.emc-ss-wrap {
             flex: 1 1 auto;
             width: 1%;
             min-width: 0;
         }
-        .input-group > .emc-ss-wrap .emc-ss-trigger {
+
+        .input-group>.emc-ss-wrap .emc-ss-trigger {
             border-top-left-radius: 0 !important;
             border-bottom-left-radius: 0 !important;
             border-left: 0 !important;
         }
+
         .emc-ss-native-hidden {
             position: absolute !important;
             inset: 0 !important;
@@ -1330,6 +1360,7 @@
             z-index: 0 !important;
             margin: 0 !important;
         }
+
         .emc-ss-trigger {
             position: relative;
             z-index: 1;
@@ -1350,19 +1381,25 @@
             transition: border-color 0.15s ease, box-shadow 0.15s ease;
             overflow: hidden;
         }
+
         .emc-ss-trigger.is-sm {
             min-height: 31px;
             padding: 0.25rem 2rem 0.25rem 0.6rem;
             font-size: 0.82rem;
             border-radius: 6px;
         }
-        .emc-ss-trigger:hover { border-color: #94a3b8; }
+
+        .emc-ss-trigger:hover {
+            border-color: #94a3b8;
+        }
+
         .emc-ss-trigger:focus,
         .emc-ss-wrap.is-open .emc-ss-trigger {
             outline: none;
             border-color: #10b981;
             box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
         }
+
         .emc-ss-trigger-label {
             flex: 1 1 auto;
             min-width: 0;
@@ -1370,7 +1407,11 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .emc-ss-trigger-label.is-placeholder { color: #64748b; }
+
+        .emc-ss-trigger-label.is-placeholder {
+            color: #64748b;
+        }
+
         .emc-ss-dropdown {
             position: fixed;
             z-index: 2055;
@@ -1382,7 +1423,11 @@
             flex-direction: column;
             overflow: hidden;
         }
-        .emc-ss-dropdown[hidden] { display: none !important; }
+
+        .emc-ss-dropdown[hidden] {
+            display: none !important;
+        }
+
         .emc-ss-search-box {
             padding: 8px 10px;
             border-bottom: 1px solid #e2e8f0;
@@ -1391,6 +1436,7 @@
             align-items: center;
             gap: 8px;
         }
+
         .emc-ss-search-input {
             width: 100%;
             border: 1px solid #cbd5e1;
@@ -1401,10 +1447,12 @@
             background: #ffffff;
             color: #0f172a;
         }
+
         .emc-ss-search-input:focus {
             border-color: #059669;
             box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.12);
         }
+
         .emc-ss-list {
             max-height: 240px;
             overflow-y: auto;
@@ -1412,6 +1460,7 @@
             margin: 0;
             list-style: none;
         }
+
         .emc-ss-option {
             padding: 7px 10px;
             border-radius: 7px;
@@ -1424,16 +1473,19 @@
             gap: 8px;
             transition: background 0.1s ease;
         }
+
         .emc-ss-option:hover,
         .emc-ss-option.is-active {
             background: #f0fdf4;
             color: #065f46;
         }
+
         .emc-ss-option.is-selected {
             background: #ecfdf5;
             font-weight: 600;
             color: #047857;
         }
+
         .emc-ss-group-header {
             padding: 7px 10px 5px;
             margin-top: 4px;
@@ -1453,26 +1505,32 @@
             justify-content: space-between;
             gap: 6px;
         }
+
         .emc-ss-group-header:first-child {
             margin-top: 0;
             border-top: none;
         }
+
         .emc-ss-option.is-grouped {
             padding-left: 16px;
         }
+
         .emc-ss-empty {
             padding: 14px 12px;
             text-align: center;
             color: #64748b;
             font-size: 0.82rem;
         }
+
         @media (max-width: 768px) {
             .emc-ss-dropdown {
                 max-width: calc(100vw - 16px) !important;
             }
+
             .emc-ss-list {
                 max-height: min(240px, 42vh);
             }
+
             .emc-ss-option {
                 padding: 9px 10px;
                 font-size: 0.86rem;
@@ -1481,6 +1539,7 @@
     </style>
     {% block extra_css %}{% endblock %}
 </head>
+
 <body>
     <!-- Sidebar Overlay for Mobile -->
     <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
@@ -1510,10 +1569,12 @@
                 {{ current_user.initials if current_user.initials is defined else (current_user.name|initials) }}
             </div>
             <div class="user-info-text">
-                <span class="user-full-name">{{ current_user.clean_name if current_user.clean_name is defined else (current_user.name|strip_title) }}</span>
+                <span class="user-full-name">{{ current_user.clean_name if current_user.clean_name is defined else
+                    (current_user.name|strip_title) }}</span>
                 <span class="user-role-badge">
                     <span class="online-dot"></span>
-                    {{ current_user.designation or ('CEO' if current_user.role == 'MD' else current_user.role) }} &bull; Active
+                    {{ current_user.designation or ('CEO' if current_user.role == 'MD' else current_user.role) }} &bull;
+                    Active
                 </span>
             </div>
         </div>
@@ -1522,10 +1583,11 @@
         <nav class="sidebar-nav">
             <!-- SECTION 1: CORE -->
             <div class="nav-section-label">Core Navigation</div>
-            
+
             <!-- Tab: Dashboard -->
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if request.endpoint == 'dashboard' }}" href="{{ url_for('dashboard') }}">
+                <a class="nav-tab-link {{ 'active' if request.endpoint == 'dashboard' }}"
+                    href="{{ url_for('dashboard') }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-th-large nav-icon"></i>
                         <span>Dashboard</span>
@@ -1537,7 +1599,8 @@
             <!-- SECTION: IT ADMINISTRATION -->
             <div class="nav-section-label">IT Control Hub</div>
             <div class="nav-item-tab">
-                <a class="nav-tab-link active" id="sideLinkMasters" href="{{ url_for('dashboard') }}#masters" onclick="if(window.switchItTab){switchItTab('masters');return false;}">
+                <a class="nav-tab-link active" id="sideLinkMasters" href="{{ url_for('dashboard') }}#masters"
+                    onclick="if(window.switchItTab){switchItTab('masters');return false;}">
                     <div class="nav-tab-left">
                         <i class="fas fa-user-shield nav-icon"></i>
                         <span>Master Accounts</span>
@@ -1545,7 +1608,17 @@
                 </a>
             </div>
             <div class="nav-item-tab">
-                <a class="nav-tab-link" id="sideLinkActivity" href="{{ url_for('dashboard') }}#activity" onclick="if(window.switchItTab){switchItTab('activity');return false;}">
+                <a class="nav-tab-link" id="sideLinkTotpBypass" href="{{ url_for('dashboard') }}#totpBypass"
+                    onclick="if(window.switchItTab){switchItTab('totpBypass');return false;}">
+                    <div class="nav-tab-left">
+                        <i class="fas fa-user-check nav-icon"></i>
+                        <span>TOTP-Less Auth Master</span>
+                    </div>
+                </a>
+            </div>
+            <div class="nav-item-tab">
+                <a class="nav-tab-link" id="sideLinkActivity" href="{{ url_for('dashboard') }}#activity"
+                    onclick="if(window.switchItTab){switchItTab('activity');return false;}">
                     <div class="nav-tab-left">
                         <i class="fas fa-history nav-icon"></i>
                         <span>Security & Activity</span>
@@ -1553,7 +1626,8 @@
                 </a>
             </div>
             <div class="nav-item-tab">
-                <a class="nav-tab-link" id="sideLinkProjects" href="{{ url_for('dashboard') }}#projects" onclick="if(window.switchItTab){switchItTab('projects');return false;}">
+                <a class="nav-tab-link" id="sideLinkProjects" href="{{ url_for('dashboard') }}#projects"
+                    onclick="if(window.switchItTab){switchItTab('projects');return false;}">
                     <div class="nav-tab-left">
                         <i class="fas fa-database nav-icon"></i>
                         <span>Project Database Purge</span>
@@ -1565,10 +1639,12 @@
             <!-- SECTION 2: PROJECTS & WORK ORDERS -->
             {% if current_user.role != 'HR' %}
             <div class="nav-section-label">Projects & Orders</div>
-            
+
             <!-- Tab: Job Indents (Accordion Sub-Tabs) -->
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'indent' in request.endpoint or 'project' in request.endpoint }}" data-bs-toggle="collapse" href="#subnavIndents" role="button" aria-expanded="{{ 'true' if 'indent' in request.endpoint else 'false' }}">
+                <a class="nav-tab-link {{ 'active' if 'indent' in request.endpoint or 'project' in request.endpoint }}"
+                    data-bs-toggle="collapse" href="#subnavIndents" role="button"
+                    aria-expanded="{{ 'true' if 'indent' in request.endpoint else 'false' }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-folder-open nav-icon"></i>
                         <span>Job Indents</span>
@@ -1577,14 +1653,16 @@
                 </a>
                 <div class="collapse {{ 'show' if 'indent' in request.endpoint else '' }}" id="subnavIndents">
                     <div class="sub-nav-menu">
-                        <a href="{{ url_for('manage_job_indents') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'manage_job_indents' }}">
+                        <a href="{{ url_for('manage_job_indents') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'manage_job_indents' }}">
                             <span>All Job Indents</span>
                             {% if pending_indent_count and pending_indent_count > 0 %}
                             <span class="count-badge">{{ pending_indent_count }}</span>
                             {% endif %}
                         </a>
                         {% if current_user.role in ['Admin', 'BD', 'MD'] %}
-                        <a href="{{ url_for('create_job_indent') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'create_job_indent' }}">
+                        <a href="{{ url_for('create_job_indent') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'create_job_indent' }}">
                             <span>+ Create Indent</span>
                         </a>
                         {% endif %}
@@ -1595,7 +1673,9 @@
             <!-- Tab: Job Cards (Accordion Sub-Tabs) -->
             {% if current_user.role not in ['BD', 'Finance', 'FINANCE', 'HR'] %}
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'card' in request.endpoint }}" data-bs-toggle="collapse" href="#subnavCards" role="button" aria-expanded="{{ 'true' if 'card' in request.endpoint else 'false' }}">
+                <a class="nav-tab-link {{ 'active' if 'card' in request.endpoint }}" data-bs-toggle="collapse"
+                    href="#subnavCards" role="button"
+                    aria-expanded="{{ 'true' if 'card' in request.endpoint else 'false' }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-clipboard-check nav-icon"></i>
                         <span>Job Cards</span>
@@ -1605,14 +1685,16 @@
                 <div class="collapse {{ 'show' if 'card' in request.endpoint else '' }}" id="subnavCards">
                     <div class="sub-nav-menu">
                         {% if current_user.role == 'MD' %}
-                        <a href="{{ url_for('ceo_job_cards') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'ceo_job_cards' }}">
+                        <a href="{{ url_for('ceo_job_cards') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'ceo_job_cards' }}">
                             <span>Executive Cards</span>
                             {% if submitted_card_count and submitted_card_count > 0 %}
                             <span class="count-badge">{{ submitted_card_count }}</span>
                             {% endif %}
                         </a>
                         {% endif %}
-                        <a href="{{ url_for('pm_manage_job_cards') }}" class="sub-nav-link {{ 'active' if request.endpoint in ['pm_manage_job_cards', 'pm_projects', 'pm_project_details'] }}">
+                        <a href="{{ url_for('pm_manage_job_cards') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint in ['pm_manage_job_cards', 'pm_projects', 'pm_project_details'] }}">
                             <span>Manage Job Cards</span>
                         </a>
                     </div>
@@ -1623,7 +1705,9 @@
             <!-- Tab: Client Master (Accordion Sub-Tabs for BD / MD / Admin) -->
             {% if current_user.role in ['BD', 'MD', 'Admin'] %}
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'client' in request.endpoint }}" data-bs-toggle="collapse" href="#subnavClients" role="button" aria-expanded="{{ 'true' if 'client' in request.endpoint else 'false' }}">
+                <a class="nav-tab-link {{ 'active' if 'client' in request.endpoint }}" data-bs-toggle="collapse"
+                    href="#subnavClients" role="button"
+                    aria-expanded="{{ 'true' if 'client' in request.endpoint else 'false' }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-building-user nav-icon"></i>
                         <span>Client Master</span>
@@ -1632,10 +1716,12 @@
                 </a>
                 <div class="collapse {{ 'show' if 'client' in request.endpoint else '' }}" id="subnavClients">
                     <div class="sub-nav-menu">
-                        <a href="{{ url_for('manage_clients') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'manage_clients' }}">
+                        <a href="{{ url_for('manage_clients') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'manage_clients' }}">
                             <span>Manage Clients</span>
                         </a>
-                        <a href="{{ url_for('create_client') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'create_client' }}">
+                        <a href="{{ url_for('create_client') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'create_client' }}">
                             <span>+ Add Client</span>
                         </a>
                     </div>
@@ -1647,10 +1733,12 @@
             <!-- SECTION 3: TIMESHEET PORTAL -->
             {% if current_user.role not in ['BD', 'Finance', 'FINANCE'] %}
             <div class="nav-section-label">Timesheet Portal</div>
-            
+
             <!-- Tab: Timesheets Hub (Accordion Sub-Tabs) -->
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'timesheet' in request.endpoint }}" data-bs-toggle="collapse" href="#subnavTimesheets" role="button" aria-expanded="{{ 'true' if 'timesheet' in request.endpoint else 'false' }}">
+                <a class="nav-tab-link {{ 'active' if 'timesheet' in request.endpoint }}" data-bs-toggle="collapse"
+                    href="#subnavTimesheets" role="button"
+                    aria-expanded="{{ 'true' if 'timesheet' in request.endpoint else 'false' }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-clock nav-icon"></i>
                         <span>Timesheets Hub</span>
@@ -1660,15 +1748,19 @@
                 <div class="collapse {{ 'show' if 'timesheet' in request.endpoint else '' }}" id="subnavTimesheets">
                     <div class="sub-nav-menu">
                         {% if current_user.role not in ['MD', 'HR', 'BD', 'Finance', 'FINANCE'] %}
-                        <a href="{{ url_for('log_timesheet') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'log_timesheet' }}">
+                        <a href="{{ url_for('log_timesheet') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'log_timesheet' }}">
                             <span>Log Weekly Hours</span>
                         </a>
-                        <a href="{{ url_for('my_timesheets') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'my_timesheets' }}">
+                        <a href="{{ url_for('my_timesheets') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'my_timesheets' }}">
                             <span>My Submissions</span>
                         </a>
                         {% endif %}
-                        {% if current_user.role in ['MD', 'PM', 'HR'] or current_user.has_hr_permission('timesheet_review') %}
-                        <a href="{{ url_for('verify_timesheets') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'verify_timesheets' }}">
+                        {% if current_user.role in ['MD', 'PM', 'HR'] or
+                        current_user.has_hr_permission('timesheet_review') %}
+                        <a href="{{ url_for('verify_timesheets') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'verify_timesheets' }}">
                             <span>Verify & Approvals</span>
                             {% if timesheets_to_verify_count and timesheets_to_verify_count > 0 %}
                             <span class="count-badge">{{ timesheets_to_verify_count }}</span>
@@ -1681,12 +1773,15 @@
             {% endif %}
 
             <!-- SECTION 4: ENTERPRISE & HR -->
-            {% if current_user.role in ['Admin', 'MD', 'HR'] or current_user.has_hr_permission('employee_create') or current_user.has_hr_permission('employee_edit') or current_user.has_hr_permission('employee_delete') or current_user.has_hr_permission('employee_block') or current_user.has_hr_permission('employee_archive') %}
+            {% if current_user.role in ['Admin', 'MD', 'HR'] or current_user.has_hr_permission('employee_create') or
+            current_user.has_hr_permission('employee_edit') or current_user.has_hr_permission('employee_delete') or
+            current_user.has_hr_permission('employee_block') or current_user.has_hr_permission('employee_archive') %}
             <div class="nav-section-label">Enterprise & HR</div>
-            
+
             <!-- Tab: Employees -->
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'employee' in request.endpoint }}" href="{{ url_for('manage_employees') }}">
+                <a class="nav-tab-link {{ 'active' if 'employee' in request.endpoint }}"
+                    href="{{ url_for('manage_employees') }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-users nav-icon"></i>
                         <span>Employees & HR</span>
@@ -1698,31 +1793,41 @@
             <!-- Tab: Master Management (Accordion Sub-Tabs) -->
             {% if current_user.role in ['Admin', 'MD', 'HR'] or current_user.has_hr_permission('master_management') %}
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'master' in request.endpoint or 'hierarchy' in request.endpoint }}" data-bs-toggle="collapse" href="#subnavMasters" role="button" aria-expanded="{{ 'true' if 'master' in request.endpoint or 'hierarchy' in request.endpoint else 'false' }}">
+                <a class="nav-tab-link {{ 'active' if 'master' in request.endpoint or 'hierarchy' in request.endpoint }}"
+                    data-bs-toggle="collapse" href="#subnavMasters" role="button"
+                    aria-expanded="{{ 'true' if 'master' in request.endpoint or 'hierarchy' in request.endpoint else 'false' }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-clipboard-list nav-icon text-warning"></i>
                         <span>Master Management</span>
                     </div>
                     <i class="fas fa-chevron-right nav-chevron"></i>
                 </a>
-                <div class="collapse {{ 'show' if 'master' in request.endpoint or 'hierarchy' in request.endpoint else '' }}" id="subnavMasters">
+                <div class="collapse {{ 'show' if 'master' in request.endpoint or 'hierarchy' in request.endpoint else '' }}"
+                    id="subnavMasters">
                     <div class="sub-nav-menu">
-                        <a href="{{ url_for('department_master') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'department_master' }}">
+                        <a href="{{ url_for('department_master') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'department_master' }}">
                             <i class="fas fa-building me-2 small opacity-75"></i><span>Department Master</span>
                         </a>
-                        <a href="{{ url_for('subdepartment_master') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'subdepartment_master' }}">
+                        <a href="{{ url_for('subdepartment_master') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'subdepartment_master' }}">
                             <i class="fas fa-network-wired me-2 small opacity-75"></i><span>Sub-department Master</span>
                         </a>
-                        <a href="{{ url_for('grade_salary_master') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'grade_salary_master' }}">
-                            <i class="fas fa-money-check-alt me-2 small opacity-75"></i><span>Grade & Salary Master</span>
+                        <a href="{{ url_for('grade_salary_master') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'grade_salary_master' }}">
+                            <i class="fas fa-money-check-alt me-2 small opacity-75"></i><span>Grade & Salary
+                                Master</span>
                         </a>
-                        <a href="{{ url_for('expenditure_categories') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'expenditure_categories' }}">
+                        <a href="{{ url_for('expenditure_categories') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'expenditure_categories' }}">
                             <i class="fas fa-tags me-2 small opacity-75"></i><span>Expenditure Categories</span>
                         </a>
-                        <a href="{{ url_for('reporting_hierarchy') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'reporting_hierarchy' }}">
+                        <a href="{{ url_for('reporting_hierarchy') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'reporting_hierarchy' }}">
                             <i class="fas fa-sitemap me-2 small opacity-75"></i><span>Reporting Hierarchy</span>
                         </a>
-                        <a href="{{ url_for('holiday_master') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'holiday_master' }}">
+                        <a href="{{ url_for('holiday_master') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'holiday_master' }}">
                             <i class="fas fa-calendar-alt me-2 small opacity-75"></i><span>Holiday Master</span>
                         </a>
                     </div>
@@ -1731,22 +1836,28 @@
             {% endif %}
 
             <!-- Tab: Reports & Intelligence -->
-            {% if current_user.role in ['Admin', 'MD', 'HR', 'FINANCE', 'PM'] or current_user.has_hr_permission('report_generation') %}
+            {% if current_user.role in ['Admin', 'MD', 'HR', 'FINANCE', 'PM'] or
+            current_user.has_hr_permission('report_generation') %}
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'report' in request.endpoint or 'audit' in request.endpoint }}" data-bs-toggle="collapse" href="#subnavReports" role="button" aria-expanded="{{ 'true' if 'report' in request.endpoint else 'false' }}">
+                <a class="nav-tab-link {{ 'active' if 'report' in request.endpoint or 'audit' in request.endpoint }}"
+                    data-bs-toggle="collapse" href="#subnavReports" role="button"
+                    aria-expanded="{{ 'true' if 'report' in request.endpoint else 'false' }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-chart-line nav-icon"></i>
                         <span>Reports & Audits</span>
                     </div>
                     <i class="fas fa-chevron-right nav-chevron"></i>
                 </a>
-                <div class="collapse {{ 'show' if 'report' in request.endpoint or 'audit' in request.endpoint else '' }}" id="subnavReports">
+                <div class="collapse {{ 'show' if 'report' in request.endpoint or 'audit' in request.endpoint else '' }}"
+                    id="subnavReports">
                     <div class="sub-nav-menu">
-                        <a href="{{ url_for('reports_page') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'reports_page' }}">
+                        <a href="{{ url_for('reports_page') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'reports_page' }}">
                             <span>Executive Reports</span>
                         </a>
                         {% if current_user.role in ['Admin', 'MD'] %}
-                        <a href="{{ url_for('audit_log') }}" class="sub-nav-link {{ 'active' if request.endpoint == 'audit_log' }}">
+                        <a href="{{ url_for('audit_log') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'audit_log' }}">
                             <span>System Audit Trail</span>
                         </a>
                         {% endif %}
@@ -1758,7 +1869,9 @@
             <!-- Tab: Delegation of Work -->
             {% if current_user.role in ['Admin', 'MD', 'HR'] %}
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if request.endpoint == 'hr_dashboard' and request.args.get('tab') == 'delegation' }}" href="{{ url_for('dashboard') }}#delegation" onclick="if(window.switchHrTab){switchHrTab('delegation');}">
+                <a class="nav-tab-link {{ 'active' if request.endpoint == 'hr_dashboard' and request.args.get('tab') == 'delegation' }}"
+                    href="{{ url_for('dashboard') }}#delegation"
+                    onclick="if(window.switchHrTab){switchHrTab('delegation');}">
                     <div class="nav-tab-left">
                         <i class="fas fa-sitemap nav-icon"></i>
                         <span>Delegation of Work</span>
@@ -1771,7 +1884,8 @@
 
             <!-- Tab: Notifications -->
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if request.endpoint == 'notifications' }}" href="{{ url_for('notifications') }}">
+                <a class="nav-tab-link {{ 'active' if request.endpoint == 'notifications' }}"
+                    href="{{ url_for('notifications') }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-bell nav-icon"></i>
                         <span>Notifications</span>
@@ -1782,27 +1896,37 @@
 
         <!-- Sidebar Bottom Footer -->
         <div class="sidebar-footer">
-            <a href="{{ url_for('logout') }}" onclick="return handleUserLogout(event, this);" class="btn-sidebar-logout">
+            <a href="{{ url_for('logout') }}" onclick="return handleUserLogout(event, this);"
+                class="btn-sidebar-logout">
                 <i class="fas fa-sign-out-alt"></i>
                 <span>Sign Out</span>
             </a>
             <div class="sidebar-skyline-wrap mt-2 px-1 text-center">
-                <svg viewBox="0 0 240 50" fill="none" xmlns="http://www.w3.org/2000/svg" class="sidebar-skyline-svg" style="width: 100%; height: auto; opacity: 0.45;">
-                    <path d="M4 48 L4 36 L8 32 L11 18 L14 10 L17 18 L20 32 L24 36 L24 48 Z" stroke="#2dd4bf" stroke-width="1.2" fill="rgba(45, 212, 191, 0.08)"/>
-                    <path d="M14 10 L14 6 M12 8 L16 8" stroke="#2dd4bf" stroke-width="1.2"/>
-                    <path d="M28 48 L28 40 L33 37 L36 28 L38 22 L40 28 L43 37 L48 40 L48 48 Z" stroke="#2dd4bf" stroke-width="1.2" fill="rgba(45, 212, 191, 0.05)"/>
-                    <path d="M65 48 L65 24 L78 14 L91 24 L91 48" stroke="#2dd4bf" stroke-width="1.2"/>
-                    <path d="M78 14 L78 48" stroke="#2dd4bf" stroke-width="1.2"/>
-                    <path d="M78 18 L70 32 M78 23 L68 40 M78 18 L86 32 M78 23 L88 40" stroke="#2dd4bf" stroke-width="0.8"/>
-                    <path d="M55 42 Q95 38 135 42" stroke="#2dd4bf" stroke-width="1.3"/>
-                    <path d="M125 48 L125 28 L133 20 L141 28 L141 48" stroke="#2dd4bf" stroke-width="1.2" fill="rgba(45, 212, 191, 0.05)"/>
-                    <path d="M133 20 L133 48" stroke="#2dd4bf" stroke-width="1.2"/>
-                    <path d="M133 23 L127 34 M133 28 L126 42 M133 23 L139 34 M133 28 L140 42" stroke="#2dd4bf" stroke-width="0.8"/>
-                    <path d="M150 48 L150 38 L156 34 L158 26 L160 34 L166 38 L166 48 Z" stroke="#2dd4bf" stroke-width="1.2" fill="rgba(45, 212, 191, 0.05)"/>
-                    <path d="M175 48 L175 39 L183 34 L191 39 L191 48 Z" stroke="#2dd4bf" stroke-width="1.2"/>
-                    <path d="M200 48 L200 32 L206 28 L212 32 L212 48 Z" stroke="#2dd4bf" stroke-width="1.2"/>
-                    <path d="M0 48 Q20 46 40 48 T80 48 T120 48 T160 48 T200 48 T240 48" stroke="#2dd4bf" stroke-width="1.2"/>
-                    <path d="M0 50 Q20 49 40 50 T80 50 T120 50 T160 50 T200 50 T240 50" stroke="#2dd4bf" stroke-width="0.8" opacity="0.6"/>
+                <svg viewBox="0 0 240 50" fill="none" xmlns="http://www.w3.org/2000/svg" class="sidebar-skyline-svg"
+                    style="width: 100%; height: auto; opacity: 0.45;">
+                    <path d="M4 48 L4 36 L8 32 L11 18 L14 10 L17 18 L20 32 L24 36 L24 48 Z" stroke="#2dd4bf"
+                        stroke-width="1.2" fill="rgba(45, 212, 191, 0.08)" />
+                    <path d="M14 10 L14 6 M12 8 L16 8" stroke="#2dd4bf" stroke-width="1.2" />
+                    <path d="M28 48 L28 40 L33 37 L36 28 L38 22 L40 28 L43 37 L48 40 L48 48 Z" stroke="#2dd4bf"
+                        stroke-width="1.2" fill="rgba(45, 212, 191, 0.05)" />
+                    <path d="M65 48 L65 24 L78 14 L91 24 L91 48" stroke="#2dd4bf" stroke-width="1.2" />
+                    <path d="M78 14 L78 48" stroke="#2dd4bf" stroke-width="1.2" />
+                    <path d="M78 18 L70 32 M78 23 L68 40 M78 18 L86 32 M78 23 L88 40" stroke="#2dd4bf"
+                        stroke-width="0.8" />
+                    <path d="M55 42 Q95 38 135 42" stroke="#2dd4bf" stroke-width="1.3" />
+                    <path d="M125 48 L125 28 L133 20 L141 28 L141 48" stroke="#2dd4bf" stroke-width="1.2"
+                        fill="rgba(45, 212, 191, 0.05)" />
+                    <path d="M133 20 L133 48" stroke="#2dd4bf" stroke-width="1.2" />
+                    <path d="M133 23 L127 34 M133 28 L126 42 M133 23 L139 34 M133 28 L140 42" stroke="#2dd4bf"
+                        stroke-width="0.8" />
+                    <path d="M150 48 L150 38 L156 34 L158 26 L160 34 L166 38 L166 48 Z" stroke="#2dd4bf"
+                        stroke-width="1.2" fill="rgba(45, 212, 191, 0.05)" />
+                    <path d="M175 48 L175 39 L183 34 L191 39 L191 48 Z" stroke="#2dd4bf" stroke-width="1.2" />
+                    <path d="M200 48 L200 32 L206 28 L212 32 L212 48 Z" stroke="#2dd4bf" stroke-width="1.2" />
+                    <path d="M0 48 Q20 46 40 48 T80 48 T120 48 T160 48 T200 48 T240 48" stroke="#2dd4bf"
+                        stroke-width="1.2" />
+                    <path d="M0 50 Q20 49 40 50 T80 50 T120 50 T160 50 T200 50 T240 50" stroke="#2dd4bf"
+                        stroke-width="0.8" opacity="0.6" />
                 </svg>
             </div>
         </div>
@@ -1819,13 +1943,15 @@
                 </button>
 
                 <a href="{{ url_for('dashboard') }}" class="topbar-mobile-brand d-lg-none">
-                    <img src="{{ url_for('static', filename='daylog_logo.png') }}" alt="DayLog" onerror="this.src='{{ url_for('static', filename='emc-logo.png') }}'">
+                    <img src="{{ url_for('static', filename='daylog_logo.png') }}" alt="DayLog"
+                        onerror="this.src='{{ url_for('static', filename='emc-logo.png') }}'">
                     <span class="topbar-mobile-brand-text">DayLog</span>
                 </a>
 
                 <div class="topbar-search-box">
                     <i class="fas fa-search search-icon-fixed"></i>
-                    <input type="text" class="topbar-search-input" id="globalSearchInput" placeholder="Search projects, indents, employees...">
+                    <input type="text" class="topbar-search-input" id="globalSearchInput"
+                        placeholder="Search projects, indents, employees...">
                     <span class="kbd-shortcut">Ctrl K</span>
                 </div>
             </div>
@@ -1849,24 +1975,40 @@
 
                 <!-- User Dropdown -->
                 <div class="dropdown">
-                    <button class="user-dropdown-btn" type="button" id="userMenuDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                    <button class="user-dropdown-btn" type="button" id="userMenuDropdown" data-bs-toggle="dropdown"
+                        aria-expanded="false">
                         <div class="topbar-avatar">
-                            {{ current_user.initials if current_user.initials is defined else (current_user.name|initials) }}
+                            {{ current_user.initials if current_user.initials is defined else
+                            (current_user.name|initials) }}
                         </div>
                         <div class="d-none d-md-flex flex-column text-start">
-                            <span style="font-size: 0.85rem; font-weight: 700; color: #1e293b;">{{ current_user.clean_name if current_user.clean_name is defined else (current_user.name|strip_title) }}</span>
-                            <span style="font-size: 0.72rem; color: #64748b;">{{ current_user.designation or ('CEO' if current_user.role == 'MD' else current_user.role) }}</span>
+                            <span style="font-size: 0.85rem; font-weight: 700; color: #1e293b;">{{
+                                current_user.clean_name if current_user.clean_name is defined else
+                                (current_user.name|strip_title) }}</span>
+                            <span style="font-size: 0.72rem; color: #64748b;">{{ current_user.designation or ('CEO' if
+                                current_user.role == 'MD' else current_user.role) }}</span>
                         </div>
-                        <i class="fas fa-chevron-down ms-1 d-none d-sm-inline" style="font-size: 0.7rem; color: #94a3b8;"></i>
+                        <i class="fas fa-chevron-down ms-1 d-none d-sm-inline"
+                            style="font-size: 0.7rem; color: #94a3b8;"></i>
                     </button>
-                    <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0" aria-labelledby="userMenuDropdown" style="border-radius: 12px; padding: 8px; max-width: calc(100vw - 24px);">
-                        <li><h6 class="dropdown-header text-truncate" style="max-width: 240px;">Signed in as {{ current_user.email }}</h6></li>
-                        <li><a class="dropdown-item py-2" href="{{ url_for('dashboard') }}"><i class="fas fa-home me-2 text-muted"></i>Dashboard</a></li>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0" aria-labelledby="userMenuDropdown"
+                        style="border-radius: 12px; padding: 8px; max-width: calc(100vw - 24px);">
+                        <li>
+                            <h6 class="dropdown-header text-truncate" style="max-width: 240px;">Signed in as {{
+                                current_user.email }}</h6>
+                        </li>
+                        <li><a class="dropdown-item py-2" href="{{ url_for('dashboard') }}"><i
+                                    class="fas fa-home me-2 text-muted"></i>Dashboard</a></li>
                         {% if current_user.role not in ['MD', 'HR', 'BD', 'Finance', 'FINANCE', 'IT', 'IT_ADMIN'] %}
-                        <li><a class="dropdown-item py-2" href="{{ url_for('log_timesheet') }}"><i class="fas fa-clock me-2 text-muted"></i>Log Timesheet</a></li>
+                        <li><a class="dropdown-item py-2" href="{{ url_for('log_timesheet') }}"><i
+                                    class="fas fa-clock me-2 text-muted"></i>Log Timesheet</a></li>
                         {% endif %}
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item py-2 text-danger" href="{{ url_for('logout') }}" onclick="return handleUserLogout(event, this);"><i class="fas fa-sign-out-alt me-2"></i>Sign Out</a></li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li><a class="dropdown-item py-2 text-danger" href="{{ url_for('logout') }}"
+                                onclick="return handleUserLogout(event, this);"><i
+                                    class="fas fa-sign-out-alt me-2"></i>Sign Out</a></li>
                     </ul>
                 </div>
             </div>
@@ -1876,15 +2018,16 @@
         <main class="app-content-body">
             <!-- Flash Notification Messages -->
             {% with messages = get_flashed_messages(with_categories=true) %}
-                {% if messages %}
-                    {% for category, message in messages %}
-                        <div class="alert alert-{{ 'danger' if category in ['error', 'danger'] else 'success' if category == 'success' else 'info' }} alert-dismissible fade show alert-enterprise" role="alert">
-                            <i class="fas fa-{{ 'check-circle' if category == 'success' else 'exclamation-circle' }}"></i>
-                            <span>{{ message }}</span>
-                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                        </div>
-                    {% endfor %}
-                {% endif %}
+            {% if messages %}
+            {% for category, message in messages %}
+            <div class="alert alert-{{ 'danger' if category in ['error', 'danger'] else 'success' if category == 'success' else 'info' }} alert-dismissible fade show alert-enterprise"
+                role="alert">
+                <i class="fas fa-{{ 'check-circle' if category == 'success' else 'exclamation-circle' }}"></i>
+                <span>{{ message }}</span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+            {% endfor %}
+            {% endif %}
             {% endwith %}
 
             <!-- Injected Page Content -->
@@ -1893,105 +2036,128 @@
     </div>
 
     <!-- Floating Help / Support Widget -->
-    <a href="mailto:admin@ecometrix.co.in" class="floating-help-btn" title="Contact System Support" aria-label="System Support">
+    <a href="mailto:admin@ecometrix.co.in" class="floating-help-btn" title="Contact System Support"
+        aria-label="System Support">
         <i class="fas fa-question"></i>
     </a>
 
     <!-- Mobile Bottom App Bar (Role-Aware Navigation) -->
     <nav class="mobile-bottom-nav" aria-label="Mobile Bottom Navigation">
-        <a href="{{ url_for('dashboard') }}" class="mobile-nav-item {% if request.endpoint == 'dashboard' %}active{% endif %}">
+        <a href="{{ url_for('dashboard') }}"
+            class="mobile-nav-item {% if request.endpoint == 'dashboard' %}active{% endif %}">
             <i class="fas fa-th-large"></i>
             <span>Home</span>
         </a>
 
         {% if current_user.role in ['IT', 'IT_ADMIN'] %}
-        <a href="{{ url_for('dashboard') }}#authTickets" onclick="if(window.switchItTab){switchItTab('authTickets');return false;}" class="mobile-nav-item">
+        <a href="{{ url_for('dashboard') }}#authTickets"
+            onclick="if(window.switchItTab){switchItTab('authTickets');return false;}" class="mobile-nav-item">
             <i class="fas fa-qrcode"></i>
             <span>Tickets</span>
         </a>
-        <a href="{{ url_for('dashboard') }}#activity" onclick="if(window.switchItTab){switchItTab('activity');return false;}" class="mobile-nav-item">
+        <a href="{{ url_for('dashboard') }}#activity"
+            onclick="if(window.switchItTab){switchItTab('activity');return false;}" class="mobile-nav-item">
             <i class="fas fa-history"></i>
             <span>Security</span>
         </a>
-        <a href="{{ url_for('notifications') }}" class="mobile-nav-item {% if request.endpoint == 'notifications' %}active{% endif %}">
+        <a href="{{ url_for('notifications') }}"
+            class="mobile-nav-item {% if request.endpoint == 'notifications' %}active{% endif %}">
             <i class="fas fa-bell"></i>
             <span>Alerts</span>
         </a>
         {% elif current_user.role == 'MD' %}
-        <a href="{{ url_for('manage_job_indents') }}" class="mobile-nav-item {% if 'indent' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('manage_job_indents') }}"
+            class="mobile-nav-item {% if 'indent' in request.endpoint %}active{% endif %}">
             <i class="fas fa-folder-open"></i>
             <span>Indents</span>
         </a>
-        <a href="{{ url_for('ceo_job_cards') }}" class="mobile-nav-item {% if 'card' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('ceo_job_cards') }}"
+            class="mobile-nav-item {% if 'card' in request.endpoint %}active{% endif %}">
             <i class="fas fa-clipboard-check"></i>
             <span>Job Cards</span>
         </a>
-        <a href="{{ url_for('reports_page') }}" class="mobile-nav-item {% if 'report' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('reports_page') }}"
+            class="mobile-nav-item {% if 'report' in request.endpoint %}active{% endif %}">
             <i class="fas fa-chart-line"></i>
             <span>Reports</span>
         </a>
         {% elif current_user.role == 'BD' %}
-        <a href="{{ url_for('create_job_indent') }}" class="mobile-nav-item {% if request.endpoint == 'create_job_indent' %}active{% endif %}">
+        <a href="{{ url_for('create_job_indent') }}"
+            class="mobile-nav-item {% if request.endpoint == 'create_job_indent' %}active{% endif %}">
             <i class="fas fa-plus-circle"></i>
             <span>New Indent</span>
         </a>
-        <a href="{{ url_for('manage_job_indents') }}" class="mobile-nav-item {% if request.endpoint == 'manage_job_indents' %}active{% endif %}">
+        <a href="{{ url_for('manage_job_indents') }}"
+            class="mobile-nav-item {% if request.endpoint == 'manage_job_indents' %}active{% endif %}">
             <i class="fas fa-folder-open"></i>
             <span>Indents</span>
         </a>
-        <a href="{{ url_for('manage_clients') }}" class="mobile-nav-item {% if 'client' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('manage_clients') }}"
+            class="mobile-nav-item {% if 'client' in request.endpoint %}active{% endif %}">
             <i class="fas fa-building-user"></i>
             <span>Clients</span>
         </a>
         {% elif current_user.role == 'HR' %}
-        <a href="{{ url_for('manage_employees') }}" class="mobile-nav-item {% if 'employee' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('manage_employees') }}"
+            class="mobile-nav-item {% if 'employee' in request.endpoint %}active{% endif %}">
             <i class="fas fa-users-cog"></i>
             <span>Staff</span>
         </a>
-        <a href="{{ url_for('verify_timesheets') }}" class="mobile-nav-item {% if request.endpoint == 'verify_timesheets' %}active{% endif %}">
+        <a href="{{ url_for('verify_timesheets') }}"
+            class="mobile-nav-item {% if request.endpoint == 'verify_timesheets' %}active{% endif %}">
             <i class="fas fa-clipboard-check"></i>
             <span>Review</span>
         </a>
-        <a href="{{ url_for('reports_page') }}" class="mobile-nav-item {% if 'report' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('reports_page') }}"
+            class="mobile-nav-item {% if 'report' in request.endpoint %}active{% endif %}">
             <i class="fas fa-chart-line"></i>
             <span>Reports</span>
         </a>
         {% elif current_user.role in ['Finance', 'FINANCE'] %}
-        <a href="{{ url_for('expenditure_categories') }}" class="mobile-nav-item {% if request.endpoint == 'expenditure_categories' %}active{% endif %}">
+        <a href="{{ url_for('expenditure_categories') }}"
+            class="mobile-nav-item {% if request.endpoint == 'expenditure_categories' %}active{% endif %}">
             <i class="fas fa-tags"></i>
             <span>Categories</span>
         </a>
-        <a href="{{ url_for('reports_page') }}" class="mobile-nav-item {% if 'report' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('reports_page') }}"
+            class="mobile-nav-item {% if 'report' in request.endpoint %}active{% endif %}">
             <i class="fas fa-chart-line"></i>
             <span>Reports</span>
         </a>
-        <a href="{{ url_for('notifications') }}" class="mobile-nav-item {% if request.endpoint == 'notifications' %}active{% endif %}">
+        <a href="{{ url_for('notifications') }}"
+            class="mobile-nav-item {% if request.endpoint == 'notifications' %}active{% endif %}">
             <i class="fas fa-bell"></i>
             <span>Alerts</span>
         </a>
         {% elif current_user.role == 'PM' %}
-        <a href="{{ url_for('pm_manage_job_cards') }}" class="mobile-nav-item {% if 'card' in request.endpoint or 'project' in request.endpoint %}active{% endif %}">
+        <a href="{{ url_for('pm_manage_job_cards') }}"
+            class="mobile-nav-item {% if 'card' in request.endpoint or 'project' in request.endpoint %}active{% endif %}">
             <i class="fas fa-project-diagram"></i>
             <span>Projects</span>
         </a>
-        <a href="{{ url_for('log_timesheet') }}" class="mobile-nav-item {% if request.endpoint == 'log_timesheet' %}active{% endif %}">
+        <a href="{{ url_for('log_timesheet') }}"
+            class="mobile-nav-item {% if request.endpoint == 'log_timesheet' %}active{% endif %}">
             <i class="fas fa-clock"></i>
             <span>Timesheet</span>
         </a>
-        <a href="{{ url_for('verify_timesheets') }}" class="mobile-nav-item {% if request.endpoint == 'verify_timesheets' %}active{% endif %}">
+        <a href="{{ url_for('verify_timesheets') }}"
+            class="mobile-nav-item {% if request.endpoint == 'verify_timesheets' %}active{% endif %}">
             <i class="fas fa-clipboard-check"></i>
             <span>Approve</span>
         </a>
         {% else %}
-        <a href="{{ url_for('my_timesheets') }}" class="mobile-nav-item {% if request.endpoint == 'my_timesheets' %}active{% endif %}">
+        <a href="{{ url_for('my_timesheets') }}"
+            class="mobile-nav-item {% if request.endpoint == 'my_timesheets' %}active{% endif %}">
             <i class="fas fa-history"></i>
             <span>History</span>
         </a>
-        <a href="{{ url_for('log_timesheet') }}" class="mobile-nav-item {% if request.endpoint == 'log_timesheet' %}active{% endif %}">
+        <a href="{{ url_for('log_timesheet') }}"
+            class="mobile-nav-item {% if request.endpoint == 'log_timesheet' %}active{% endif %}">
             <i class="fas fa-clock"></i>
             <span>Timesheet</span>
         </a>
-        <a href="{{ url_for('notifications') }}" class="mobile-nav-item {% if request.endpoint == 'notifications' %}active{% endif %}">
+        <a href="{{ url_for('notifications') }}"
+            class="mobile-nav-item {% if request.endpoint == 'notifications' %}active{% endif %}">
             <i class="fas fa-bell"></i>
             <span>Alerts</span>
         </a>
@@ -2019,7 +2185,7 @@
                 if (localStorage.getItem('sidebar_collapsed') === 'true') {
                     document.body.classList.add('sidebar-collapsed');
                 }
-            } catch(e) {}
+            } catch (e) { }
         }
 
         function openMobileSidebar() {
@@ -2042,7 +2208,7 @@
                 document.body.classList.toggle('sidebar-collapsed');
                 try {
                     localStorage.setItem('sidebar_collapsed', document.body.classList.contains('sidebar-collapsed'));
-                } catch(e) {}
+                } catch (e) { }
             } else {
                 // Mobile: drawer toggle
                 if (sidebar.classList.contains('show')) {
@@ -2072,7 +2238,7 @@
         }
 
         // Reset mobile drawer state when resizing back to desktop
-        window.addEventListener('resize', function() {
+        window.addEventListener('resize', function () {
             if (window.innerWidth > 992) {
                 sidebar.classList.remove('show');
                 sidebarBackdrop.classList.remove('show');
@@ -2082,8 +2248,8 @@
         });
 
         // Auto-close sidebar drawer on link click on mobile viewports
-        document.querySelectorAll('.app-sidebar a:not([data-bs-toggle])').forEach(function(link) {
-            link.addEventListener('click', function() {
+        document.querySelectorAll('.app-sidebar a:not([data-bs-toggle])').forEach(function (link) {
+            link.addEventListener('click', function () {
                 if (window.innerWidth <= 992) {
                     closeSidebarDrawer();
                 }
@@ -2094,13 +2260,13 @@
         let touchStartX = 0;
         let touchStartY = 0;
         let touchTargetInScrollable = false;
-        document.addEventListener('touchstart', function(e) {
+        document.addEventListener('touchstart', function (e) {
             touchStartX = e.changedTouches[0].screenX;
             touchStartY = e.changedTouches[0].screenY;
             touchTargetInScrollable = Boolean(e.target && e.target.closest('.table-responsive, .nav-tabs, .nav-pills, .hr-pill-tabs, .dashboard-landscape-nav, input, select, textarea'));
         }, { passive: true });
 
-        document.addEventListener('touchend', function(e) {
+        document.addEventListener('touchend', function (e) {
             if (window.innerWidth > 992) return;
             const touchEndX = e.changedTouches[0].screenX;
             const touchEndY = e.changedTouches[0].screenY;
@@ -2119,7 +2285,7 @@
         }, { passive: true });
 
         // Automatic responsive wrapper for any table not wrapped in table-responsive
-        document.querySelectorAll('main table, .app-content-body table').forEach(function(table) {
+        document.querySelectorAll('main table, .app-content-body table').forEach(function (table) {
             if (!table.closest('.table-responsive') && !table.closest('.no-responsive-wrap')) {
                 const wrapper = document.createElement('div');
                 wrapper.className = 'table-responsive';
@@ -2130,7 +2296,7 @@
 
         // Show visual swipe cue ONLY when a table actually overflows horizontally on mobile
         function refreshTableSwipeCues() {
-            document.querySelectorAll('.table-responsive').forEach(function(wrap) {
+            document.querySelectorAll('.table-responsive').forEach(function (wrap) {
                 const table = wrap.querySelector('table');
                 if (!table || table.classList.contains('mobile-stack-table') || wrap.classList.contains('no-swipe-cue')) return;
                 const existingCue = (wrap.previousElementSibling && wrap.previousElementSibling.classList.contains('table-swipe-cue')) ? wrap.previousElementSibling : null;
@@ -2149,7 +2315,7 @@
         setTimeout(refreshTableSwipeCues, 300);
 
         // Global Shortcut: Ctrl+K or Cmd+K focuses search
-        document.addEventListener('keydown', function(e) {
+        document.addEventListener('keydown', function (e) {
             if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
                 e.preventDefault();
                 const searchInput = document.getElementById('globalSearchInput');
@@ -2158,7 +2324,7 @@
         });
 
         // ================= GLOBAL SEARCHABLE EMPLOYEE DROPDOWN ENGINE =================
-        (function() {
+        (function () {
             let activeDropdown = null;
             let activeCleanup = null;
 
@@ -2174,13 +2340,13 @@
                 activeDropdown = null;
             }
 
-            document.addEventListener('click', function(e) {
+            document.addEventListener('click', function (e) {
                 if (activeDropdown && !activeDropdown.contains(e.target) && !(activeDropdown._trigger && activeDropdown._trigger.contains(e.target))) {
                     closeActive();
                 }
             });
 
-            document.addEventListener('keydown', function(e) {
+            document.addEventListener('keydown', function (e) {
                 if (e.key === 'Escape' && activeDropdown) {
                     const trig = activeDropdown._trigger;
                     closeActive();
@@ -2332,7 +2498,7 @@
                         }
                         li.appendChild(rightMeta);
 
-                        li.addEventListener('click', function(ev) {
+                        li.addEventListener('click', function (ev) {
                             ev.stopPropagation();
                             if (isMultiple) {
                                 opt.selected = !opt.selected;
@@ -2360,7 +2526,7 @@
                             );
                             const hdr = document.createElement('li');
                             hdr.className = 'emc-ss-group-header';
-                            hdr.innerHTML = `<span><i class="fas fa-building me-1"></i>${deptName.replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]))}</span><span class="badge bg-white border px-1" style="font-size:0.66rem;color:#0f766e;">${items.length}</span>`;
+                            hdr.innerHTML = `<span><i class="fas fa-building me-1"></i>${deptName.replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]))}</span><span class="badge bg-white border px-1" style="font-size:0.66rem;color:#0f766e;">${items.length}</span>`;
                             hdr.addEventListener('click', ev => ev.stopPropagation());
                             list.appendChild(hdr);
                             items.forEach(opt => list.appendChild(buildOptionLi(opt, true)));
@@ -2403,7 +2569,7 @@
                     return true;
                 }
 
-                trigger.addEventListener('click', function(e) {
+                trigger.addEventListener('click', function (e) {
                     e.preventDefault();
                     e.stopPropagation();
                     if (sel.disabled) return;
@@ -2435,11 +2601,11 @@
                     setTimeout(() => searchInput.focus({ preventScroll: true }), 10);
                 });
 
-                searchInput.addEventListener('input', function() {
+                searchInput.addEventListener('input', function () {
                     renderList(this.value);
                 });
-                searchInput.addEventListener('click', function(e) { e.stopPropagation(); });
-                searchInput.addEventListener('keydown', function(e) {
+                searchInput.addEventListener('click', function (e) { e.stopPropagation(); });
+                searchInput.addEventListener('keydown', function (e) {
                     if (e.key === 'Enter') {
                         e.preventDefault();
                         const firstOpt = list.querySelector('.emc-ss-option');
@@ -2447,18 +2613,18 @@
                     }
                 });
 
-                sel.addEventListener('change', function() {
+                sel.addEventListener('change', function () {
                     updateTriggerLabel();
                     if (!dropdown.hidden) renderList(searchInput.value);
                 });
 
-                const obs = new MutationObserver(function() {
+                const obs = new MutationObserver(function () {
                     updateTriggerLabel();
                     if (!dropdown.hidden) renderList(searchInput.value);
                 });
                 obs.observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
 
-                sel._emcSSRefresh = function() {
+                sel._emcSSRefresh = function () {
                     updateTriggerLabel();
                     if (!dropdown.hidden) renderList(searchInput.value);
                 };
@@ -2466,20 +2632,20 @@
                 updateTriggerLabel();
             }
 
-            window.initSearchableSelects = function(root) {
+            window.initSearchableSelects = function (root) {
                 const container = root || document;
                 container.querySelectorAll('select.searchable-emp-select, select[data-searchable="true"]').forEach(enhanceSelect);
             };
 
-            window.refreshSearchableSelect = function(sel) {
+            window.refreshSearchableSelect = function (sel) {
                 if (sel && sel._emcSSRefresh) sel._emcSSRefresh();
             };
 
-            document.addEventListener('DOMContentLoaded', function() {
+            document.addEventListener('DOMContentLoaded', function () {
                 window.initSearchableSelects(document);
-                const bodyObs = new MutationObserver(function(mutations) {
-                    mutations.forEach(function(m) {
-                        m.addedNodes.forEach(function(node) {
+                const bodyObs = new MutationObserver(function (mutations) {
+                    mutations.forEach(function (m) {
+                        m.addedNodes.forEach(function (node) {
                             if (node.nodeType !== 1) return;
                             if (node.matches && node.matches('select.searchable-emp-select, select[data-searchable="true"]')) {
                                 enhanceSelect(node);
@@ -2495,8 +2661,8 @@
     </script>
     <script>
         // ================= GLOBAL DD/MM/YYYY DATE PICKER & FORMATTER HELPERS =================
-        (function() {
-            window.formatDateDDMMYYYY = function(val) {
+        (function () {
+            window.formatDateDDMMYYYY = function (val) {
                 if (!val) return 'N/A';
                 const s = String(val).trim();
                 const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -2504,6 +2670,32 @@
                 const dmyMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
                 if (dmyMatch) return s;
                 return s;
+            };
+
+            window._parseDdMmYyyyToDate = function (val) {
+                if (!val) return null;
+                if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+                const s = String(val).trim();
+                const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                if (iso) {
+                    const y = parseInt(iso[1], 10), m = parseInt(iso[2], 10), d = parseInt(iso[3], 10);
+                    const dt = new Date(y, m - 1, d);
+                    return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+                }
+                const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+                if (dmy) {
+                    const d = parseInt(dmy[1], 10), m = parseInt(dmy[2], 10), y = parseInt(dmy[3], 10);
+                    const dt = new Date(y, m - 1, d);
+                    return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+                }
+                const monMap = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+                const dmony = s.match(/^(\d{1,2})[\s\-]([A-Za-z]{3})[\s\-](\d{4})$/);
+                if (dmony && monMap.hasOwnProperty(dmony[2].toLowerCase())) {
+                    const d = parseInt(dmony[1], 10), m = monMap[dmony[2].toLowerCase()], y = parseInt(dmony[3], 10);
+                    const dt = new Date(y, m, d);
+                    return (dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d) ? dt : null;
+                }
+                return null;
             };
 
             function _applyFlatpickrToInput(el) {
@@ -2515,23 +2707,29 @@
                 const initialVal = el.value || '';
                 const wasDisabled = el.disabled || el.hasAttribute('disabled');
                 const clsName = (el.className || 'form-control').replace(/\bflatpickr-input\b/g, '').trim();
+                const parentModal = el.closest('.modal');
 
                 if (el.type === 'date') {
                     el.setAttribute('data-orig-date-type', '1');
-                    try { el.type = 'text'; } catch (e) {}
+                    try { el.type = 'text'; } catch (e) { }
                 }
 
-                const fp = window.flatpickr(el, {
+                const fpOpts = {
                     dateFormat: 'Y-m-d',
                     altInput: true,
                     altFormat: 'd/m/Y',
                     allowInput: true,
                     disableMobile: true,
+                    parseDate: function (dateStr, format) {
+                        const parsed = window._parseDdMmYyyyToDate(dateStr);
+                        if (parsed) return parsed;
+                        return window.flatpickr.parseDate(dateStr, format || 'Y-m-d');
+                    },
                     defaultDate: initialVal || null,
                     minDate: minAttr || undefined,
                     maxDate: maxAttr || undefined,
                     altInputClass: clsName + ' bg-white',
-                    onReady: function(selectedDates, dateStr, instance) {
+                    onReady: function (selectedDates, dateStr, instance) {
                         if (instance.altInput) {
                             instance.altInput.placeholder = 'DD/MM/YYYY';
                             if (wasDisabled) {
@@ -2539,23 +2737,55 @@
                                 instance.altInput.classList.remove('bg-white');
                                 instance.altInput.classList.add('bg-light');
                             }
+                            const commitTypedAlt = function () {
+                                const raw = (instance.altInput.value || '').trim();
+                                if (!raw) return;
+                                const parsed = window._parseDdMmYyyyToDate(raw);
+                                if (parsed) {
+                                    instance.setDate(parsed, true);
+                                }
+                            };
+                            instance.altInput.addEventListener('blur', commitTypedAlt);
+                            instance.altInput.addEventListener('change', commitTypedAlt);
                             const group = el.closest('.input-group');
                             if (group) {
                                 const iconAddon = group.querySelector('.input-group-text');
                                 if (iconAddon && !iconAddon._fpBound) {
                                     iconAddon._fpBound = true;
                                     iconAddon.style.cursor = 'pointer';
-                                    iconAddon.addEventListener('click', function() {
+                                    iconAddon.addEventListener('click', function () {
                                         if (!el.disabled && el._flatpickr) el._flatpickr.open();
                                     });
                                 }
                             }
                         }
                     }
-                });
+                };
+                if (parentModal) {
+                    fpOpts.appendTo = parentModal;
+                }
+
+                const fp = window.flatpickr(el, fpOpts);
+
+                const parentForm = el.closest('form');
+                if (parentForm && !parentForm._fpSubmitBound) {
+                    parentForm._fpSubmitBound = true;
+                    parentForm.addEventListener('submit', function () {
+                        parentForm.querySelectorAll('input.jc-date-ddmmyyyy').forEach(function (inp) {
+                            const inst = inp._flatpickr;
+                            if (inst && inst.altInput) {
+                                const raw = (inst.altInput.value || '').trim();
+                                const parsed = window._parseDdMmYyyyToDate(raw);
+                                if (parsed) {
+                                    inst.setDate(parsed, false);
+                                }
+                            }
+                        });
+                    }, true);
+                }
 
                 // Keep disabled attribute synchronized if parent script toggles disabled later
-                const disabledObs = new MutationObserver(function() {
+                const disabledObs = new MutationObserver(function () {
                     if (fp && fp.altInput) {
                         const isDis = el.disabled || el.hasAttribute('disabled');
                         fp.altInput.disabled = isDis;
@@ -2566,17 +2796,17 @@
                 disabledObs.observe(el, { attributes: true, attributeFilter: ['disabled'] });
             }
 
-            window.initDdMmYyyyPickers = function(root) {
+            window.initDdMmYyyyPickers = function (root) {
                 const container = root || document;
                 container.querySelectorAll('input.jc-date-ddmmyyyy').forEach(_applyFlatpickrToInput);
             };
 
-            window.syncDatePickerEl = function(el) {
+            window.syncDatePickerEl = function (el) {
                 if (!el) return;
                 if (el._flatpickr) {
                     const fp = el._flatpickr;
-                    const minVal = el.getAttribute('min') || el.min || undefined;
-                    const maxVal = el.getAttribute('max') || el.max || undefined;
+                    const minVal = el.getAttribute('min') || el.min || null;
+                    const maxVal = el.getAttribute('max') || el.max || null;
                     fp.set('minDate', minVal);
                     fp.set('maxDate', maxVal);
                     fp.setDate(el.value || null, false);
@@ -2589,14 +2819,15 @@
                 }
             };
 
-            document.addEventListener('DOMContentLoaded', function() {
+            document.addEventListener('DOMContentLoaded', function () {
                 window.initDdMmYyyyPickers(document);
             });
         })();
     </script>
     {% if current_user.is_authenticated and current_user.role == 'MD' %}
-        {% include 'partials/ceo_employee_profile_modal.html' %}
+    {% include 'partials/ceo_employee_profile_modal.html' %}
     {% endif %}
     {% block scripts %}{% endblock %}
 </body>
+
 </html>

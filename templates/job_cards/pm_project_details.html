@@ -790,7 +790,10 @@
                         {% endif %}
                         <div class="row g-3 mb-4">
                             <div class="col-md-6">
-                                <label class="form-label fw-bold text-dark mb-1">Start Date</label>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-bold text-dark mb-0">Start Date</label>
+                                    <span id="actualDurationDaysBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">0 days</span>
+                                </div>
                                 <div class="input-group">
                                     <input type="date" 
                                            id="actualStartDate" 
@@ -1670,8 +1673,8 @@
         const tbody = document.getElementById('milestonesTableBody');
         tbody.innerHTML = '';
         if (savedMilestones.length === 0) {
-            const defStart = document.getElementById('actualStartDate')?.value || CONTRACT_START;
-            const defEnd = document.getElementById('actualEndDate')?.value || CONTRACT_END;
+            const defStart = toIsoStr(document.getElementById('actualStartDate')?.value) || CONTRACT_START;
+            const defEnd = toIsoStr(document.getElementById('actualEndDate')?.value) || CONTRACT_END;
             // Add initial default row matching Execution/Contract dates
             savedMilestones.push({
                 name: '',
@@ -1684,8 +1687,12 @@
         }
 
         savedMilestones.forEach((m, idx) => {
-            if (m.start_date && m.end_date && (!m.days || Number(m.days) <= 0)) {
+            if (m.start_date) m.start_date = toIsoStr(m.start_date) || m.start_date;
+            if (m.end_date) m.end_date = toIsoStr(m.end_date) || m.end_date;
+            if (m.start_date && m.end_date) {
                 m.days = calculateDays(m.start_date, m.end_date);
+            } else {
+                m.days = 0;
             }
             const tr = document.createElement('tr');
             tr.innerHTML = `
@@ -1769,44 +1776,125 @@
         return window.formatDateDDMMYYYY ? window.formatDateDDMMYYYY(iso) : (iso || '');
     }
 
+    let _prevActualStart = '';
+    let _prevActualEnd = '';
+
+    function updateActualDurationBadge() {
+        const sEl = document.getElementById('actualStartDate');
+        const eEl = document.getElementById('actualEndDate');
+        const badge = document.getElementById('actualDurationDaysBadge');
+        if (!badge || !sEl || !eEl) return;
+        const s = toIsoStr(sEl.value);
+        const e = toIsoStr(eEl.value);
+        const d = calculateDays(s, e);
+        badge.textContent = `${d} ${d === 1 ? 'day' : 'days'}`;
+    }
+
     function onActualProjectDateChange(which) {
         const sEl = document.getElementById('actualStartDate');
         const eEl = document.getElementById('actualEndDate');
         if (!sEl || !eEl) return;
 
-        if (CONTRACT_START && sEl.value && sEl.value < CONTRACT_START) {
+        let sVal = toIsoStr(sEl.value);
+        let eVal = toIsoStr(eEl.value);
+        if (sVal && sEl.value !== sVal) sEl.value = sVal;
+        if (eVal && eEl.value !== eVal) eEl.value = eVal;
+
+        if (CONTRACT_START && sVal && sVal < CONTRACT_START) {
             alert(`Start Date cannot be before ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
             sEl.value = CONTRACT_START;
+            sVal = CONTRACT_START;
         }
-        if (CONTRACT_END && sEl.value && sEl.value > CONTRACT_END) {
+        if (CONTRACT_END && sVal && sVal > CONTRACT_END) {
             alert(`Start Date cannot be after ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
             sEl.value = CONTRACT_END;
+            sVal = CONTRACT_END;
         }
-        if (CONTRACT_START && eEl.value && eEl.value < CONTRACT_START) {
+        if (CONTRACT_START && eVal && eVal < CONTRACT_START) {
             alert(`End Date cannot be before ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
             eEl.value = CONTRACT_START;
+            eVal = CONTRACT_START;
         }
-        if (CONTRACT_END && eEl.value && eEl.value > CONTRACT_END) {
+        if (CONTRACT_END && eVal && eVal > CONTRACT_END) {
             alert(`End Date cannot be after ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
             eEl.value = CONTRACT_END;
+            eVal = CONTRACT_END;
         }
 
         // Always keep Start Date selectable across the full allowed range; keep End Date >= Start Date up to allowed max
         sEl.min = CONTRACT_START || '';
         sEl.max = CONTRACT_END || '';
         eEl.max = CONTRACT_END || '';
-        eEl.min = sEl.value || CONTRACT_START || '';
+        eEl.min = sVal || CONTRACT_START || '';
 
-        if (sEl.value && eEl.value && sEl.value > eEl.value) {
+        if (sVal && eVal && sVal > eVal) {
             if (which === 'end') {
-                alert(`End Date (${fmtD(eEl.value)}) cannot be earlier than Start Date (${fmtD(sEl.value)}).`);
+                alert(`End Date (${fmtD(eVal)}) cannot be earlier than Start Date (${fmtD(sVal)}).`);
             }
-            eEl.value = sEl.value;
+            eEl.value = sVal;
+            eVal = sVal;
         }
         if (window.syncDatePickerEl) {
             window.syncDatePickerEl(sEl);
             window.syncDatePickerEl(eEl);
         }
+        updateActualDurationBadge();
+
+        // Sync untouched default Milestone/Resource rows that still track the previous project schedule range
+        if (sVal && eVal && (sVal !== _prevActualStart || eVal !== _prevActualEnd)) {
+            let msChanged = false;
+            savedMilestones.forEach((m, idx) => {
+                const ms = toIsoStr(m.start_date);
+                const me = toIsoStr(m.end_date);
+                if (!m.name && !m.description && (!ms || ms === _prevActualStart || ms === CONTRACT_START) && (!me || me === _prevActualEnd || me === CONTRACT_END)) {
+                    m.start_date = sVal;
+                    m.end_date = eVal;
+                    m.days = calculateDays(sVal, eVal);
+                    msChanged = true;
+                } else if (ms && me && (ms < sVal || me > eVal)) {
+                    // Only clamp if untouched blank row; keep explicit custom dates intact
+                }
+                const rowEl = document.querySelectorAll('#milestonesTableBody tr')[idx];
+                if (msChanged && rowEl) {
+                    const mStartInp = rowEl.querySelector('.ms-start');
+                    const mEndInp = rowEl.querySelector('.ms-end');
+                    const mDaysInp = rowEl.querySelector('.ms-days');
+                    if (mStartInp) { mStartInp.value = m.start_date; if (window.syncDatePickerEl) window.syncDatePickerEl(mStartInp); }
+                    if (mEndInp) { mEndInp.value = m.end_date; if (window.syncDatePickerEl) window.syncDatePickerEl(mEndInp); }
+                    if (mDaysInp) { mDaysInp.value = m.days; mDaysInp.setAttribute('value', m.days); }
+                }
+            });
+
+            let resChanged = false;
+            savedResources.forEach((res, idx) => {
+                const rs = toIsoStr(res.start_date);
+                const re = toIsoStr(res.end_date);
+                if ((!rs || rs === _prevActualStart || rs === CONTRACT_START) && (!re || re === _prevActualEnd || re === CONTRACT_END)) {
+                    res.start_date = sVal;
+                    res.end_date = eVal;
+                    res.days = calculateDays(sVal, eVal);
+                    resChanged = true;
+                    const rowEl = document.querySelectorAll('#resourcesTableBody tr')[idx];
+                    if (rowEl) {
+                        const rStartInp = rowEl.querySelector('.res-start');
+                        const rEndInp = rowEl.querySelector('.res-end');
+                        const rDaysInp = rowEl.querySelector('.res-days');
+                        if (rStartInp) { rStartInp.value = res.start_date; if (window.syncDatePickerEl) window.syncDatePickerEl(rStartInp); }
+                        if (rEndInp) { rEndInp.value = res.end_date; if (window.syncDatePickerEl) window.syncDatePickerEl(rEndInp); }
+                        if (rDaysInp) { rDaysInp.value = res.days; rDaysInp.setAttribute('value', res.days); }
+                    }
+                }
+            });
+            if (resChanged) {
+                recalculateBudget();
+                renderTeamTab();
+            }
+            if (msChanged) {
+                renderMilestoneStatusTab();
+            }
+        }
+        _prevActualStart = sVal;
+        _prevActualEnd = eVal;
     }
 
     function onMilestoneDateChange(idx) {
@@ -1814,36 +1902,51 @@
         if (rows[idx]) {
             const sInput = rows[idx].querySelector('.ms-start');
             const eInput = rows[idx].querySelector('.ms-end');
-            if (CONTRACT_START && sInput.value && sInput.value < CONTRACT_START) {
+            let sVal = toIsoStr(sInput.value);
+            let eVal = toIsoStr(eInput.value);
+            if (sVal && sInput.value !== sVal) sInput.value = sVal;
+            if (eVal && eInput.value !== eVal) eInput.value = eVal;
+
+            if (CONTRACT_START && sVal && sVal < CONTRACT_START) {
                 alert(`Milestone Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 sInput.value = CONTRACT_START;
+                sVal = CONTRACT_START;
             }
-            if (CONTRACT_END && sInput.value && sInput.value > CONTRACT_END) {
+            if (CONTRACT_END && sVal && sVal > CONTRACT_END) {
                 alert(`Milestone Start Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 sInput.value = CONTRACT_END;
+                sVal = CONTRACT_END;
             }
-            if (CONTRACT_START && eInput.value && eInput.value < CONTRACT_START) {
+            if (CONTRACT_START && eVal && eVal < CONTRACT_START) {
                 alert(`Milestone End Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 eInput.value = CONTRACT_START;
+                eVal = CONTRACT_START;
             }
-            if (CONTRACT_END && eInput.value && eInput.value > CONTRACT_END) {
+            if (CONTRACT_END && eVal && eVal > CONTRACT_END) {
                 alert(`Milestone End Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 eInput.value = CONTRACT_END;
+                eVal = CONTRACT_END;
             }
             sInput.min = CONTRACT_START || '';
             sInput.max = CONTRACT_END || '';
             eInput.max = CONTRACT_END || '';
-            eInput.min = sInput.value || CONTRACT_START || '';
-            if (eInput.value && sInput.value && eInput.value < sInput.value) eInput.value = sInput.value;
+            eInput.min = sVal || CONTRACT_START || '';
+            if (eVal && sVal && eVal < sVal) {
+                eInput.value = sVal;
+                eVal = sVal;
+            }
             if (window.syncDatePickerEl) {
                 window.syncDatePickerEl(sInput);
                 window.syncDatePickerEl(eInput);
             }
-            const s = sInput.value;
-            const e = eInput.value;
+            const s = toIsoStr(sInput.value);
+            const e = toIsoStr(eInput.value);
             const daysInput = rows[idx].querySelector('.ms-days');
             const d = calculateDays(s, e);
-            if (daysInput) daysInput.value = d;
+            if (daysInput) {
+                daysInput.value = d;
+                daysInput.setAttribute('value', d);
+            }
             if (savedMilestones[idx]) {
                 savedMilestones[idx].start_date = s;
                 savedMilestones[idx].end_date = e;
@@ -1868,12 +1971,20 @@
         const rows = document.querySelectorAll('#milestonesTableBody tr');
         const list = [];
         rows.forEach(r => {
+            const s = toIsoStr(r.querySelector('.ms-start').value);
+            const e = toIsoStr(r.querySelector('.ms-end').value);
+            const d = (s && e) ? calculateDays(s, e) : (parseInt(r.querySelector('.ms-days').value) || 0);
+            const daysEl = r.querySelector('.ms-days');
+            if (daysEl && s && e) {
+                daysEl.value = d;
+                daysEl.setAttribute('value', d);
+            }
             list.push({
                 name: r.querySelector('.ms-name').value.trim(),
                 description: r.querySelector('.ms-desc').value.trim(),
-                start_date: r.querySelector('.ms-start').value,
-                end_date: r.querySelector('.ms-end').value,
-                days: parseInt(r.querySelector('.ms-days').value) || 0,
+                start_date: s,
+                end_date: e,
+                days: d,
                 percentage: parseFloat(r.querySelector('.ms-pct').value) || 0
             });
         });
@@ -1890,20 +2001,26 @@
 
         // Rule: PM must auto-appear in top row by default!
         if (savedResources.length === 0) {
+            const defStart = toIsoStr(document.getElementById('actualStartDate')?.value) || CONTRACT_START;
+            const defEnd = toIsoStr(document.getElementById('actualEndDate')?.value) || CONTRACT_END;
             savedResources.push({
                 employee_id: CURRENT_USER_ID,
                 employee_name: CURRENT_USER_NAME,
                 tasks: ['Project Planning & Management'],
                 grade: CURRENT_USER_GRADE,
-                start_date: document.getElementById('actualStartDate').value || CONTRACT_START,
-                end_date: document.getElementById('actualEndDate').value || CONTRACT_END,
-                days: calculateDays(CONTRACT_START, CONTRACT_END)
+                start_date: defStart,
+                end_date: defEnd,
+                days: calculateDays(defStart, defEnd)
             });
         }
 
         savedResources.forEach((res, idx) => {
-            if (res.start_date && res.end_date && (!res.days || Number(res.days) <= 0)) {
+            if (res.start_date) res.start_date = toIsoStr(res.start_date) || res.start_date;
+            if (res.end_date) res.end_date = toIsoStr(res.end_date) || res.end_date;
+            if (res.start_date && res.end_date) {
                 res.days = calculateDays(res.start_date, res.end_date);
+            } else {
+                res.days = 0;
             }
             const tr = document.createElement('tr');
             
@@ -2026,6 +2143,7 @@
             event.preventDefault();
             const val = inputEl.value.trim().replace(/^,|,$/g, '');
             if (val) {
+                collectResourcesFromDOM();
                 if (!savedResources[resIdx].tasks) {
                     savedResources[resIdx].tasks = [];
                 }
@@ -2037,6 +2155,7 @@
     }
 
     function removeTaskPill(resIdx, taskIdx) {
+        collectResourcesFromDOM();
         if (savedResources[resIdx] && savedResources[resIdx].tasks) {
             savedResources[resIdx].tasks.splice(taskIdx, 1);
             renderResources();
@@ -2048,33 +2167,45 @@
         if (rows[idx]) {
             const sInput = rows[idx].querySelector('.res-start');
             const eInput = rows[idx].querySelector('.res-end');
-            if (CONTRACT_START && sInput.value && sInput.value < CONTRACT_START) {
+            let sVal = toIsoStr(sInput.value);
+            let eVal = toIsoStr(eInput.value);
+            if (sVal && sInput.value !== sVal) sInput.value = sVal;
+            if (eVal && eInput.value !== eVal) eInput.value = eVal;
+
+            if (CONTRACT_START && sVal && sVal < CONTRACT_START) {
                 alert(`Resource Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 sInput.value = CONTRACT_START;
+                sVal = CONTRACT_START;
             }
-            if (CONTRACT_END && sInput.value && sInput.value > CONTRACT_END) {
+            if (CONTRACT_END && sVal && sVal > CONTRACT_END) {
                 alert(`Resource Start Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 sInput.value = CONTRACT_END;
+                sVal = CONTRACT_END;
             }
-            if (CONTRACT_START && eInput.value && eInput.value < CONTRACT_START) {
+            if (CONTRACT_START && eVal && eVal < CONTRACT_START) {
                 alert(`Resource End Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
                 eInput.value = CONTRACT_START;
+                eVal = CONTRACT_START;
             }
-            if (CONTRACT_END && eInput.value && eInput.value > CONTRACT_END) {
+            if (CONTRACT_END && eVal && eVal > CONTRACT_END) {
                 alert(`Resource End Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
                 eInput.value = CONTRACT_END;
+                eVal = CONTRACT_END;
             }
             sInput.min = CONTRACT_START || '';
             sInput.max = CONTRACT_END || '';
             eInput.max = CONTRACT_END || '';
-            eInput.min = sInput.value || CONTRACT_START || '';
-            if (eInput.value && sInput.value && eInput.value < sInput.value) eInput.value = sInput.value;
+            eInput.min = sVal || CONTRACT_START || '';
+            if (eVal && sVal && eVal < sVal) {
+                eInput.value = sVal;
+                eVal = sVal;
+            }
             if (window.syncDatePickerEl) {
                 window.syncDatePickerEl(sInput);
                 window.syncDatePickerEl(eInput);
             }
-            const s = sInput.value;
-            const e = eInput.value;
+            const s = toIsoStr(sInput.value);
+            const e = toIsoStr(eInput.value);
             const d = calculateDays(s, e);
             const daysEl = rows[idx].querySelector('.res-days');
             if (daysEl) {
@@ -2095,10 +2226,18 @@
         const rows = document.querySelectorAll('#resourcesTableBody tr');
         rows.forEach((r, idx) => {
             if (savedResources[idx]) {
+                const s = toIsoStr(r.querySelector('.res-start').value);
+                const e = toIsoStr(r.querySelector('.res-end').value);
+                const d = (s && e) ? calculateDays(s, e) : (parseInt(r.querySelector('.res-days').value) || 0);
+                const daysEl = r.querySelector('.res-days');
+                if (daysEl && s && e) {
+                    daysEl.value = d;
+                    daysEl.setAttribute('value', d);
+                }
                 savedResources[idx].employee_id = r.querySelector('.res-emp-select').value;
-                savedResources[idx].start_date = r.querySelector('.res-start').value;
-                savedResources[idx].end_date = r.querySelector('.res-end').value;
-                savedResources[idx].days = parseInt(r.querySelector('.res-days').value) || 0;
+                savedResources[idx].start_date = s;
+                savedResources[idx].end_date = e;
+                savedResources[idx].days = d;
             }
         });
         return savedResources;
@@ -2288,8 +2427,8 @@
         collectExpendituresFromDOM();
 
         const overview = document.getElementById('projectOverviewEditor').innerHTML;
-        const actualStart = document.getElementById('actualStartDate').value;
-        const actualEnd = document.getElementById('actualEndDate').value;
+        const actualStart = toIsoStr(document.getElementById('actualStartDate').value);
+        const actualEnd = toIsoStr(document.getElementById('actualEndDate').value);
 
         // Bounded date validation check
         if (actualStart && actualEnd && actualStart > actualEnd) {
@@ -2355,8 +2494,8 @@
         collectResourcesFromDOM();
         collectExpendituresFromDOM();
 
-        const actualStart = document.getElementById('actualStartDate').value;
-        const actualEnd = document.getElementById('actualEndDate').value;
+        const actualStart = toIsoStr(document.getElementById('actualStartDate').value);
+        const actualEnd = toIsoStr(document.getElementById('actualEndDate').value);
         if ((CONTRACT_START && actualStart && actualStart < CONTRACT_START) || (CONTRACT_END && actualEnd && actualEnd > CONTRACT_END) || (actualStart && actualEnd && actualStart > actualEnd)) {
             alert(`Project Actual Start and End dates must lie within ${SCHEDULE_BOUND_LABEL} Dates (${fmtD(CONTRACT_START)} to ${fmtD(CONTRACT_END)}).`);
             return;
@@ -2520,13 +2659,27 @@
     // -------------------------------------------------------------
     // Utility functions
     // -------------------------------------------------------------
+    function toIsoStr(val) {
+        if (!val) return '';
+        if (window._toIsoDateStr) {
+            const iso = window._toIsoDateStr(val);
+            if (iso) return iso;
+        }
+        const s = String(val).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        return '';
+    }
+
     function calculateDays(startDateStr, endDateStr) {
+        if (window._calculateInclusiveDays) {
+            return window._calculateInclusiveDays(startDateStr, endDateStr);
+        }
         if (!startDateStr || !endDateStr) return 0;
         const parseParts = (str) => {
             const s = String(str).trim();
-            const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
             if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
-            const dmy = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+            const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
             if (dmy) return Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
             return NaN;
         };
@@ -2737,6 +2890,10 @@
 
     // Initialize everything on load
     document.addEventListener('DOMContentLoaded', function() {
+        _prevActualStart = toIsoStr(document.getElementById('actualStartDate')?.value) || CONTRACT_START;
+        _prevActualEnd = toIsoStr(document.getElementById('actualEndDate')?.value) || CONTRACT_END;
+        updateActualDurationBadge();
+
         renderMilestones();
         renderResources();
         renderExpenditures();

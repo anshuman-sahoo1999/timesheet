@@ -1548,10 +1548,18 @@ def load_user(user_id):
     return Employee.query.get(int(user_id))
 
 
+def _complete_login_session(user, remember=False):
+    """Sign user in and mint a unique auth_epoch so fresh logins break stale client logout flags."""
+    login_user(user, remember=remember)
+    session['auth_epoch'] = uuid.uuid4().hex[:16]
+
+
 @app.before_request
 def _run_one_time_schema_sync():
     if not _TEXT_COLUMNS_MIGRATED:
         _ensure_text_column_migrations()
+    if current_user and current_user.is_authenticated and not session.get('auth_epoch'):
+        session['auth_epoch'] = uuid.uuid4().hex[:16]
 
 # --- Database Initialization ---
 def init_db():
@@ -2354,7 +2362,7 @@ def login():
 
                 user.last_login_at = datetime.utcnow()
                 db.session.commit()
-                login_user(user, remember=remember)
+                _complete_login_session(user, remember=remember)
                 log_audit_trail('LOGIN_SUCCESS', table_name='employee', record_id=user.id,
                                 new_values={'email': user.email, 'name': user.name, 'role': user.role, 'login_type': 'admin_password'},
                                 user_id=user.id)
@@ -2396,7 +2404,7 @@ def login():
             if bool(getattr(emp, 'totp_exempt', False)):
                 emp.last_login_at = datetime.utcnow()
                 db.session.commit()
-                login_user(emp, remember=remember)
+                _complete_login_session(emp, remember=remember)
                 log_audit_trail('LOGIN_SUCCESS', table_name='employee', record_id=emp.id,
                                 new_values={'emp_id': emp.emp_id, 'name': emp.name, 'auth_method': 'TOTP_EXEMPT_DIRECT'},
                                 user_id=emp.id)
@@ -2416,7 +2424,7 @@ def login():
                     emp.totp_enabled = True
                     emp.last_login_at = datetime.utcnow()
                     db.session.commit()
-                    login_user(emp, remember=remember)
+                    _complete_login_session(emp, remember=remember)
                     log_audit_trail('LOGIN_SUCCESS', table_name='employee', record_id=emp.id,
                                     new_values={'emp_id': emp.emp_id, 'name': emp.name, 'auth_method': 'TOTP_ZOHO'},
                                     user_id=emp.id)
@@ -2464,7 +2472,7 @@ def api_auth_employee_check():
     if bool(getattr(emp, 'totp_exempt', False)):
         emp.last_login_at = datetime.utcnow()
         db.session.commit()
-        login_user(emp, remember=remember)
+        _complete_login_session(emp, remember=remember)
         log_audit_trail('LOGIN_SUCCESS', table_name='employee', record_id=emp.id,
                         new_values={'emp_id': emp.emp_id, 'name': emp.name, 'auth_method': 'TOTP_EXEMPT_DIRECT'},
                         user_id=emp.id)
@@ -2529,7 +2537,7 @@ def api_auth_employee_verify():
     emp.last_login_at = datetime.utcnow()
     db.session.commit()
 
-    login_user(emp, remember=remember)
+    _complete_login_session(emp, remember=remember)
     log_audit_trail('LOGIN_SUCCESS', table_name='employee', record_id=emp.id,
                     new_values={'emp_id': emp.emp_id, 'name': emp.name, 'auth_method': 'TOTP_ZOHO'},
                     user_id=emp.id)
@@ -3781,6 +3789,18 @@ def pm_project_details(indent_id):
         pending_timeline_cr=indent.pending_timeline_cr
     )
 
+def _resolve_resource_days(res):
+    """Resolve resource days from payload or fallback to inclusive date span (end - start + 1)."""
+    raw_days = float(res.get('days', 0) or 0)
+    if raw_days > 0:
+        return raw_days
+    s_dt = _parse_iso_date_safe(res.get('start_date'))
+    e_dt = _parse_iso_date_safe(res.get('end_date'))
+    if s_dt and e_dt and e_dt >= s_dt:
+        return float((e_dt - s_dt).days + 1)
+    return 0.0
+
+
 @app.route('/api/job-card/<int:indent_id>/calculate-budget', methods=['POST'])
 @login_required
 def api_calculate_job_card_budget(indent_id):
@@ -3799,7 +3819,7 @@ def api_calculate_job_card_budget(indent_id):
     resource_total = 0.0
     for res in resources:
         emp_id = res.get('employee_id')
-        days = float(res.get('days', 0) or 0)
+        days = _resolve_resource_days(res)
         if not emp_id or days <= 0:
             continue
         emp = Employee.query.get(int(emp_id))
@@ -3897,7 +3917,7 @@ def api_save_job_card_draft(indent_id):
     resource_total = 0.0
     for res in resources:
         emp_id = res.get('employee_id')
-        days = float(res.get('days', 0) or 0)
+        days = _resolve_resource_days(res)
         if emp_id and days > 0:
             emp = Employee.query.get(int(emp_id))
             if emp:
@@ -4007,7 +4027,7 @@ def api_submit_job_card(indent_id):
     resource_total = 0.0
     for res in resources:
         emp_id = res.get('employee_id')
-        days = float(res.get('days', 0) or 0)
+        days = _resolve_resource_days(res)
         if emp_id and days > 0:
             emp = Employee.query.get(int(emp_id))
             if emp:
@@ -4059,7 +4079,7 @@ def api_submit_job_card(indent_id):
                     description=t_desc,
                     timeline_start=jc.actual_start_date or indent.contract_start_date,
                     timeline_end=jc.actual_end_date or indent.contract_end_date,
-                    man_days=int(res.get('days', 0) or 0),
+                    man_days=int(_resolve_resource_days(res)),
                     status='To Do'
                 )
                 t.assignees.append(emp)
@@ -5157,7 +5177,7 @@ def process_job_card(card_id):
                                         description=t_desc,
                                         timeline_start=job_card.actual_start_date or job_card.indent.contract_start_date,
                                         timeline_end=job_card.actual_end_date or job_card.indent.contract_end_date,
-                                        man_days=int(res.get('days', 0) or 0),
+                                        man_days=int(_resolve_resource_days(res)),
                                         status='To Do'
                                     )
                                     t.assignees.append(emp)
@@ -5168,7 +5188,7 @@ def process_job_card(card_id):
                                     description=f"Project Execution - {emp.name}",
                                     timeline_start=job_card.actual_start_date or job_card.indent.contract_start_date,
                                     timeline_end=job_card.actual_end_date or job_card.indent.contract_end_date,
-                                    man_days=int(res.get('days', 0) or 0),
+                                    man_days=int(_resolve_resource_days(res)),
                                     status='To Do'
                                 )
                                 t.assignees.append(emp)

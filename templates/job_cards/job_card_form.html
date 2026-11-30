@@ -3,9 +3,22 @@
 {% block title %}Manage Job Card - PMS{% endblock %}
 
 {% block content %}
-<script type="text/javascript">
-  var INDENT_ID = {{ indent.id|int }};
-</script>
+<div id="jobCardFormBootstrap" hidden
+     data-cfg="{{ {
+         'indentId': indent.id|int,
+         'contractStart': indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '',
+         'contractEnd': indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '',
+         'scheduleBoundLabel': 'Approved Extended' if indent.has_extended_deadline else 'Contract'
+     }|tojson|forceescape }}">
+    <select id="jcEmployeeOptionsSeed">
+        <option value="">Select Employee</option>
+        {% for emp in all_employees %}
+        {% if emp.employment_type != 'DEPARTMENT' %}
+        <option value="{{ emp.id }}" data-salary="{{ emp.monthly_salary or 0 }}" data-emp-id="{{ emp.emp_id or '' }}" data-dept="{{ emp.department.name if emp.department else 'General' }}">{{ emp.clean_name or emp.name }} ({{ emp.emp_id or 'N/A' }}) - {{ emp.designation or emp.role }}</option>
+        {% endif %}
+        {% endfor %}
+    </select>
+</div>
 <div class="container-fluid">
     <h1 class="mt-4">Job Card: {{ indent.project_name }}</h1>
     <form method="POST" onsubmit="document.getElementById('estimated_value').value = document.getElementById('total-budget').textContent; return true;">
@@ -43,7 +56,10 @@
         </div>
         <!-- Scheduling Section -->
         <div class="card mb-4">
-            <div class="card-header">Scheduling</div>
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>Scheduling</span>
+                <span id="projectScheduleDaysBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">0 days</span>
+            </div>
             <div class="card-body">
                 {% if indent.has_extended_deadline %}
                 <div class="alert alert-success py-2 px-3 small mb-3">
@@ -124,43 +140,89 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // Scheduling validation (Contract bounds + any CEO-Approved Timeline Extension)
-    const contractStartDateStr = "{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}";
-    const contractEndDateStr = "{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}";
-    const scheduleBoundLabel = {{ ('Approved Extended' if indent.has_extended_deadline else 'Contract')|tojson }};
+    const _jcBoot = document.getElementById('jobCardFormBootstrap');
+    const _jcCfg = JSON.parse((_jcBoot && _jcBoot.dataset.cfg) || '{}');
+    const INDENT_ID = Number(_jcCfg.indentId || 0);
+    const contractStartDateStr = _jcCfg.contractStart || '';
+    const contractEndDateStr = _jcCfg.contractEnd || '';
+    const scheduleBoundLabel = _jcCfg.scheduleBoundLabel || 'Contract';
     const projectStartDateInput = document.getElementById('project_start_date');
     const projectEndDateInput = document.getElementById('project_end_date');
+    const empOptionsSeedHtml = document.getElementById('jcEmployeeOptionsSeed')?.innerHTML || '<option value="">Select Employee</option>';
+
+    function toIsoDate(val) {
+        if (window._toIsoDateStr) return window._toIsoDateStr(val);
+        const s = String(val || '').trim();
+        return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+    }
+
+    function calcInclusiveDays(startVal, endVal) {
+        if (window._calculateInclusiveDays) return window._calculateInclusiveDays(startVal, endVal);
+        const s = toIsoDate(startVal);
+        const e = toIsoDate(endVal);
+        if (!s || !e || e < s) return 0;
+        const sp = s.split('-').map(Number);
+        const ep = e.split('-').map(Number);
+        const diff = Date.UTC(ep[0], ep[1] - 1, ep[2]) - Date.UTC(sp[0], sp[1] - 1, sp[2]);
+        return Math.round(diff / 86400000) + 1;
+    }
 
     function syncProjectDateBounds() {
         if (!projectStartDateInput || !projectEndDateInput) return;
         const fmt = (v) => (window.formatDateDDMMYYYY ? window.formatDateDDMMYYYY(v) : v);
-        if (contractStartDateStr && projectStartDateInput.value && projectStartDateInput.value < contractStartDateStr) {
+        let ps = toIsoDate(projectStartDateInput.value);
+        let pe = toIsoDate(projectEndDateInput.value);
+        if (ps && projectStartDateInput.value !== ps) projectStartDateInput.value = ps;
+        if (pe && projectEndDateInput.value !== pe) projectEndDateInput.value = pe;
+
+        if (contractStartDateStr && ps && ps < contractStartDateStr) {
             alert(`Project Start Date cannot be earlier than ${scheduleBoundLabel} Start Date (${fmt(contractStartDateStr)}).`);
             projectStartDateInput.value = contractStartDateStr;
+            ps = contractStartDateStr;
         }
-        if (contractEndDateStr && projectStartDateInput.value && projectStartDateInput.value > contractEndDateStr) {
+        if (contractEndDateStr && ps && ps > contractEndDateStr) {
             alert(`Project Start Date cannot exceed ${scheduleBoundLabel} End Date (${fmt(contractEndDateStr)}).`);
             projectStartDateInput.value = contractEndDateStr;
+            ps = contractEndDateStr;
         }
-        if (contractStartDateStr && projectEndDateInput.value && projectEndDateInput.value < contractStartDateStr) {
+        if (contractStartDateStr && pe && pe < contractStartDateStr) {
             alert(`Project End Date cannot be earlier than ${scheduleBoundLabel} Start Date (${fmt(contractStartDateStr)}).`);
             projectEndDateInput.value = contractStartDateStr;
+            pe = contractStartDateStr;
         }
-        if (contractEndDateStr && projectEndDateInput.value && projectEndDateInput.value > contractEndDateStr) {
+        if (contractEndDateStr && pe && pe > contractEndDateStr) {
             alert(`Project End Date cannot exceed ${scheduleBoundLabel} End Date (${fmt(contractEndDateStr)}).`);
             projectEndDateInput.value = contractEndDateStr;
+            pe = contractEndDateStr;
         }
         projectStartDateInput.min = contractStartDateStr;
         projectStartDateInput.max = contractEndDateStr;
         projectEndDateInput.max = contractEndDateStr;
-        projectEndDateInput.min = projectStartDateInput.value || contractStartDateStr;
-        if (projectStartDateInput.value && projectEndDateInput.value && projectEndDateInput.value < projectStartDateInput.value) {
-            projectEndDateInput.value = projectStartDateInput.value;
+        projectEndDateInput.min = ps || contractStartDateStr;
+        if (ps && pe && pe < ps) {
+            projectEndDateInput.value = ps;
+            pe = ps;
         }
         if (window.syncDatePickerEl) {
             window.syncDatePickerEl(projectStartDateInput);
             window.syncDatePickerEl(projectEndDateInput);
         }
+        const daysBadge = document.getElementById('projectScheduleDaysBadge');
+        if (daysBadge) {
+            const pDays = calcInclusiveDays(ps, pe);
+            daysBadge.textContent = `${pDays} ${pDays === 1 ? 'day' : 'days'}`;
+        }
+        // Keep team assignment bounds updated with current project dates
+        document.querySelectorAll('.team-row').forEach(r => {
+            const ts = r.querySelector('.timeline-start');
+            const te = r.querySelector('.timeline-end');
+            if (ts) { ts.min = contractStartDateStr; ts.max = contractEndDateStr; }
+            if (te) { te.min = toIsoDate(ts?.value) || contractStartDateStr; te.max = contractEndDateStr; }
+            if (window.syncDatePickerEl) {
+                if (ts) window.syncDatePickerEl(ts);
+                if (te) window.syncDatePickerEl(te);
+            }
+        });
     }
     if (projectStartDateInput && projectEndDateInput) {
         projectStartDateInput.addEventListener('change', syncProjectDateBounds);
@@ -172,9 +234,69 @@ document.addEventListener('DOMContentLoaded', function() {
     let teamIdx = 0;
     const teamContainer = document.getElementById('team-container');
     const addTeamBtn = document.getElementById('add-team-btn');
+
+    function syncTeamRowDatesAndDays(row) {
+        if (!row) return;
+        const sInp = row.querySelector('.timeline-start');
+        const eInp = row.querySelector('.timeline-end');
+        const manDaysInp = row.querySelector('.man-days-input');
+        const manHoursOut = row.querySelector('.man-hours-output');
+        const empSel = row.querySelector('.team-member');
+        if (!sInp || !eInp) return;
+
+        let sVal = toIsoDate(sInp.value);
+        let eVal = toIsoDate(eInp.value);
+        if (sVal && sInp.value !== sVal) sInp.value = sVal;
+        if (eVal && eInp.value !== eVal) eInp.value = eVal;
+
+        if (contractStartDateStr && sVal && sVal < contractStartDateStr) {
+            sInp.value = contractStartDateStr;
+            sVal = contractStartDateStr;
+        }
+        if (contractEndDateStr && sVal && sVal > contractEndDateStr) {
+            sInp.value = contractEndDateStr;
+            sVal = contractEndDateStr;
+        }
+        if (contractStartDateStr && eVal && eVal < contractStartDateStr) {
+            eInp.value = contractStartDateStr;
+            eVal = contractStartDateStr;
+        }
+        if (contractEndDateStr && eVal && eVal > contractEndDateStr) {
+            eInp.value = contractEndDateStr;
+            eVal = contractEndDateStr;
+        }
+        if (sVal && eVal && eVal < sVal) {
+            eInp.value = sVal;
+            eVal = sVal;
+        }
+        sInp.min = contractStartDateStr;
+        sInp.max = contractEndDateStr;
+        eInp.min = sVal || contractStartDateStr;
+        eInp.max = contractEndDateStr;
+        if (window.syncDatePickerEl) {
+            window.syncDatePickerEl(sInp);
+            window.syncDatePickerEl(eInp);
+        }
+
+        if (sVal && eVal) {
+            const calcDays = calcInclusiveDays(sVal, eVal);
+            if (manDaysInp && calcDays > 0) manDaysInp.value = calcDays;
+            if (manHoursOut) manHoursOut.value = (calcDays > 0 ? calcDays : 0) * 8;
+        }
+        if (typeof updateManpowerRow === 'function') {
+            updateManpowerRow();
+        }
+        if (empSel && empSel.value && sVal && eVal) {
+            checkEmployeeOccupancy(empSel.value, sVal, eVal, empSel);
+        }
+    }
+
     function createTeamRow() {
         const row = document.createElement('div');
         row.classList.add('row', 'g-2', 'mb-3', 'p-2', 'p-md-3', 'border', 'rounded', 'bg-light', 'align-items-end', 'team-row');
+        const defS = toIsoDate(projectStartDateInput?.value) || contractStartDateStr;
+        const defE = toIsoDate(projectEndDateInput?.value) || contractEndDateStr;
+        const defDays = (defS && defE) ? Math.max(1, calcInclusiveDays(defS, defE)) : 1;
         row.innerHTML = `
             <div class="col-12 col-md-3">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Task Description</label>
@@ -183,29 +305,24 @@ document.addEventListener('DOMContentLoaded', function() {
             <div class="col-12 col-md-3">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Employee</label>
                 <select name="team_member_${teamIdx}" class="form-select team-member searchable-emp-select" data-search-placeholder="Search Employee or ID..." required>
-                    <option value="">Select Employee</option>
-                    {% for emp in all_employees %}
-                    {% if emp.employment_type != 'DEPARTMENT' %}
-                    <option value="{{ emp.id }}" data-salary="{{ emp.monthly_salary or 0 }}" data-emp-id="{{ emp.emp_id or '' }}" data-dept="{{ emp.department.name if emp.department else 'General' }}">{{ emp.clean_name or emp.name }} ({{ emp.emp_id or 'N/A' }}) - {{ emp.designation or emp.role }}</option>
-                    {% endif %}
-                    {% endfor %}
+                    ${empOptionsSeedHtml}
                 </select>
             </div>
             <div class="col-6 col-md-2">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Man Days</label>
-                <input type="number" name="man_days_${teamIdx}" class="form-control man-days-input" min="1" value="1" required>
+                <input type="number" name="man_days_${teamIdx}" class="form-control man-days-input" min="1" value="${defDays}" required>
             </div>
             <div class="col-6 col-md-1">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Hours</label>
-                <input type="number" name="man_hours_${teamIdx}" class="form-control man-hours-output" value="8" readonly>
+                <input type="number" name="man_hours_${teamIdx}" class="form-control man-hours-output" value="${defDays * 8}" readonly>
             </div>
             <div class="col-6 col-md-2">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Start Date</label>
-                <input type="date" name="timeline_start_${teamIdx}" class="form-control timeline-start jc-date-ddmmyyyy" required min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}" max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}">
+                <input type="date" name="timeline_start_${teamIdx}" class="form-control timeline-start jc-date-ddmmyyyy" required min="${contractStartDateStr}" max="${contractEndDateStr}" value="${defS}">
             </div>
             <div class="col-6 col-md-2">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">End Date</label>
-                <input type="date" name="timeline_end_${teamIdx}" class="form-control timeline-end jc-date-ddmmyyyy" required min="{{ indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '' }}" max="{{ indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '' }}">
+                <input type="date" name="timeline_end_${teamIdx}" class="form-control timeline-end jc-date-ddmmyyyy" required min="${defS || contractStartDateStr}" max="${contractEndDateStr}" value="${defE}">
             </div>
             <div class="col-4 col-md-1 d-flex align-items-end">
                 <button type="button" class="btn btn-danger btn-sm w-100 remove-team-btn py-2">
@@ -219,14 +336,15 @@ document.addEventListener('DOMContentLoaded', function() {
         const manDaysInput = row.querySelector('.man-days-input');
         const manHoursOutput = row.querySelector('.man-hours-output');
         manDaysInput.addEventListener('input', function() {
-            manHoursOutput.value = parseInt(this.value) * 8;
+            const md = parseInt(this.value) || 0;
+            manHoursOutput.value = md * 8;
         });
         // Prevent duplicate team assignments and check occupancy
         row.querySelector('.team-member').addEventListener('change', function() {
             const selectedEmp = this.value;
             const selectedTask = row.querySelector('.task-desc').value;
-            const startDate = row.querySelector('.timeline-start').value;
-            const endDate = row.querySelector('.timeline-end').value;
+            const startDate = toIsoDate(row.querySelector('.timeline-start').value);
+            const endDate = toIsoDate(row.querySelector('.timeline-end').value);
             
             // Check for duplicate assignments
             document.querySelectorAll('.team-row').forEach(r => {
@@ -237,31 +355,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
             
+            if (typeof updateManpowerRow === 'function') updateManpowerRow();
             // Check occupancy if employee and dates are selected
             if (selectedEmp && startDate && endDate) {
                 checkEmployeeOccupancy(selectedEmp, startDate, endDate, this);
             }
         });
         
-        // Check occupancy when dates change
+        // Auto-calculate Man Days, Hours, Bounds & Occupancy when Start or End date changes
         row.querySelector('.timeline-start').addEventListener('change', function() {
-            const selectedEmp = row.querySelector('.team-member').value;
-            const startDate = this.value;
-            const endDate = row.querySelector('.timeline-end').value;
-            
-            if (selectedEmp && startDate && endDate) {
-                checkEmployeeOccupancy(selectedEmp, startDate, endDate, row.querySelector('.team-member'));
-            }
+            syncTeamRowDatesAndDays(row);
         });
         
         row.querySelector('.timeline-end').addEventListener('change', function() {
-            const selectedEmp = row.querySelector('.team-member').value;
-            const startDate = row.querySelector('.timeline-start').value;
-            const endDate = this.value;
-            
-            if (selectedEmp && startDate && endDate) {
-                checkEmployeeOccupancy(selectedEmp, startDate, endDate, row.querySelector('.team-member'));
-            }
+            syncTeamRowDatesAndDays(row);
         });
         teamIdx++;
     }
@@ -325,6 +432,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
         teamContainer.addEventListener('input', function(e) {
+            if (!e.target.classList.contains('man-days-input')) return;
             const row = e.target.closest('.team-row');
             if (!row) return;
             const manDaysInput = row.querySelector('.man-days-input');
@@ -333,12 +441,15 @@ document.addEventListener('DOMContentLoaded', function() {
             const endDateInput = row.querySelector('.timeline-end');
             const manDays = parseInt(manDaysInput.value) || 1;
             manHoursInput.value = manDays * 8;
-            // Auto-calculate end date if start date is set
-            if (startDateInput.value) {
-                const startDate = new Date(startDateInput.value);
-                const endDate = new Date(startDate);
-                endDate.setDate(startDate.getDate() + manDays - 1);
-                endDateInput.value = endDate.toISOString().slice(0, 10);
+            // Auto-calculate end date via UTC arithmetic if start date is set
+            const startIso = toIsoDate(startDateInput.value);
+            if (startIso) {
+                const sp = startIso.split('-').map(Number);
+                const endDt = new Date(Date.UTC(sp[0], sp[1] - 1, sp[2] + manDays - 1));
+                let endIso = endDt.toISOString().slice(0, 10);
+                if (contractEndDateStr && endIso > contractEndDateStr) endIso = contractEndDateStr;
+                endDateInput.value = endIso;
+                if (window.syncDatePickerEl) window.syncDatePickerEl(endDateInput);
             }
         });
         // Add one team row by default

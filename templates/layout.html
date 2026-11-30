@@ -11,6 +11,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="app-login-url" content="{{ url_for('login') }}">
     <meta name="app-logout-url" content="{{ url_for('logout') }}">
+    <meta name="auth-epoch" content="{{ session.get('auth_epoch', '') }}">
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -47,7 +48,10 @@
             }
             window.handleUserLogout = function (event, el) {
                 if (event) event.preventDefault();
-                try { sessionStorage.setItem('is_logged_out', 'true'); } catch (e) { }
+                try {
+                    sessionStorage.setItem('is_logged_out', 'true');
+                    sessionStorage.setItem('logged_out_epoch', _metaUrl('auth-epoch', ''));
+                } catch (e) { }
                 var target = (el && el.getAttribute('href')) ? el.getAttribute('href') : _metaUrl('app-logout-url', '/logout');
                 window.location.replace(target);
                 return false;
@@ -56,20 +60,32 @@
             function verifyAuthOnNavigation() {
                 try {
                     if (sessionStorage.getItem('is_logged_out') === 'true') {
-                        window.location.replace(_metaUrl('app-login-url', '/login'));
+                        var serverEpoch = _metaUrl('auth-epoch', '');
+                        var loggedOutEpoch = sessionStorage.getItem('logged_out_epoch') || '';
+                        if (serverEpoch && loggedOutEpoch !== serverEpoch) {
+                            sessionStorage.removeItem('is_logged_out');
+                            sessionStorage.removeItem('logged_out_epoch');
+                        } else {
+                            window.location.replace(_metaUrl('app-login-url', '/login'));
+                        }
                     }
                 } catch (e) { }
             }
             verifyAuthOnNavigation();
             window.addEventListener('pageshow', function (event) {
                 try {
-                    if (sessionStorage.getItem('is_logged_out') === 'true' || event.persisted || (window.performance && window.performance.navigation && window.performance.navigation.type === 2)) {
-                        if (sessionStorage.getItem('is_logged_out') === 'true') {
-                            window.location.replace(_metaUrl('app-login-url', '/login'));
+                    var serverEpoch = _metaUrl('auth-epoch', '');
+                    var loggedOutEpoch = sessionStorage.getItem('logged_out_epoch') || '';
+                    if (sessionStorage.getItem('is_logged_out') === 'true') {
+                        if (serverEpoch && loggedOutEpoch !== serverEpoch && !event.persisted) {
+                            sessionStorage.removeItem('is_logged_out');
+                            sessionStorage.removeItem('logged_out_epoch');
                         } else {
-                            // Re-verify freshness from server so Flask @login_required can intervene if session ended
-                            window.location.reload();
+                            window.location.replace(_metaUrl('app-login-url', '/login'));
                         }
+                    } else if (event.persisted || (window.performance && window.performance.navigation && window.performance.navigation.type === 2)) {
+                        // Re-verify freshness from server so Flask @login_required can intervene if session ended
+                        window.location.reload();
                     }
                 } catch (e) { }
             });
@@ -2705,6 +2721,26 @@
                 return null;
             };
 
+            window._toIsoDateStr = function (val) {
+                const dt = window._parseDdMmYyyyToDate(val);
+                if (!dt) return '';
+                const y = String(dt.getFullYear());
+                const m = String(dt.getMonth() + 1).padStart(2, '0');
+                const d = String(dt.getDate()).padStart(2, '0');
+                return y + '-' + m + '-' + d;
+            };
+
+            window._calculateInclusiveDays = function (startVal, endVal) {
+                if (!startVal || !endVal) return 0;
+                const sDt = window._parseDdMmYyyyToDate(startVal);
+                const eDt = window._parseDdMmYyyyToDate(endVal);
+                if (!sDt || !eDt) return 0;
+                const sUtc = Date.UTC(sDt.getFullYear(), sDt.getMonth(), sDt.getDate());
+                const eUtc = Date.UTC(eDt.getFullYear(), eDt.getMonth(), eDt.getDate());
+                if (eUtc < sUtc) return 0;
+                return Math.round((eUtc - sUtc) / (1000 * 60 * 60 * 24)) + 1;
+            };
+
             function _applyFlatpickrToInput(el) {
                 if (!el || el._flatpickr) return;
                 if (typeof window.flatpickr !== 'function') return;
@@ -2746,12 +2782,40 @@
                             }
                             const commitTypedAlt = function () {
                                 const raw = (instance.altInput.value || '').trim();
-                                if (!raw) return;
+                                if (!raw) {
+                                    if (el.value) {
+                                        instance.clear(true);
+                                    }
+                                    return;
+                                }
                                 const parsed = window._parseDdMmYyyyToDate(raw);
                                 if (parsed) {
-                                    instance.setDate(parsed, true);
+                                    const iso = window._toIsoDateStr(parsed);
+                                    const changed = (el.value !== iso);
+                                    instance.setDate(parsed, changed);
                                 }
                             };
+                            instance.altInput.addEventListener('input', function () {
+                                const raw = (instance.altInput.value || '').trim();
+                                if (!raw) {
+                                    if (el.value) {
+                                        el.value = '';
+                                        el.dispatchEvent(new Event('change', { bubbles: true }));
+                                    }
+                                    return;
+                                }
+                                if (/^\d{2}[\/\-]\d{2}[\/\-]\d{4}$/.test(raw) || /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+                                    const iso = window._toIsoDateStr(raw);
+                                    if (iso) {
+                                        const minCur = window._toIsoDateStr(el.getAttribute('min') || el.min || '');
+                                        const maxCur = window._toIsoDateStr(el.getAttribute('max') || el.max || '');
+                                        if ((!minCur || iso >= minCur) && (!maxCur || iso <= maxCur) && el.value !== iso) {
+                                            el.value = iso;
+                                            el.dispatchEvent(new Event('change', { bubbles: true }));
+                                        }
+                                    }
+                                }
+                            });
                             instance.altInput.addEventListener('blur', commitTypedAlt);
                             instance.altInput.addEventListener('change', commitTypedAlt);
                             const group = el.closest('.input-group');
@@ -2812,11 +2876,15 @@
                 if (!el) return;
                 if (el._flatpickr) {
                     const fp = el._flatpickr;
-                    const minVal = el.getAttribute('min') || el.min || null;
-                    const maxVal = el.getAttribute('max') || el.max || null;
+                    const minRaw = el.getAttribute('min') || el.min || '';
+                    const maxRaw = el.getAttribute('max') || el.max || '';
+                    const minVal = (minRaw && window._toIsoDateStr(minRaw)) || null;
+                    const maxVal = (maxRaw && window._toIsoDateStr(maxRaw)) || null;
+                    const isoVal = (el.value && window._toIsoDateStr(el.value)) || '';
+                    if (isoVal && el.value !== isoVal) el.value = isoVal;
                     fp.set('minDate', minVal);
                     fp.set('maxDate', maxVal);
-                    fp.setDate(el.value || null, false);
+                    fp.setDate(isoVal || null, false);
                     if (fp.altInput) {
                         const isDis = el.disabled || el.hasAttribute('disabled');
                         fp.altInput.disabled = isDis;

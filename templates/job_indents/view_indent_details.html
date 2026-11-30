@@ -245,7 +245,9 @@
             {% endif %}
             {% if current_user.role in ['MD', 'Admin'] %}
             <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold" style="border-radius: 8px;"
-                    onclick='openChangeRequestLogModal({{ indent.id }}, {{ indent.project_name|tojson }})'>
+                    data-indent-id="{{ indent.id }}"
+                    data-project-name="{{ indent.project_name }}"
+                    onclick="openChangeRequestLogModal(Number(this.dataset.indentId), this.dataset.projectName)">
                 <i class="fas fa-code-branch me-1"></i> Change Request Log
                 {% set p_cr = indent.change_requests | selectattr('status', 'equalto', 'Pending') | list if indent.change_requests else [] %}
                 {% if p_cr|length > 0 %}<span class="badge bg-danger ms-1">{{ p_cr|length }}</span>{% endif %}
@@ -254,7 +256,10 @@
             {% for doc in uploaded_docs %}
                 {% if doc.is_viewable %}
                 <button type="button" class="btn btn-sm {% if doc.slot == 'work_order' %}btn-primary{% else %}btn-outline-secondary{% endif %} shadow-sm" style="border-radius: 8px;"
-                        onclick='openPdfModal({{ doc.url|tojson }}, {{ (doc.label ~ ": " ~ indent.project_name)|tojson }}, {{ doc.display_name|tojson }})'>
+                        data-doc-url="{{ doc.url }}"
+                        data-doc-title="{{ doc.label ~ ': ' ~ indent.project_name }}"
+                        data-doc-name="{{ doc.display_name }}"
+                        onclick="openPdfModal(this.dataset.docUrl, this.dataset.docTitle, this.dataset.docName)">
                     <i class="{{ doc.btn_icon }} me-1"></i> {{ doc.label }}
                 </button>
                 {% endif %}
@@ -360,7 +365,7 @@
                             <td class="text-end pe-3">
                                 {% if doc.is_viewable %}
                                 <div class="btn-group btn-group-sm">
-                                    <button type="button" class="btn btn-primary" onclick='openPdfModal({{ doc.url|tojson }}, {{ (doc.label ~ ": " ~ indent.project_name)|tojson }}, {{ doc.display_name|tojson }})'>
+                                    <button type="button" class="btn btn-primary" data-doc-url="{{ doc.url }}" data-doc-title="{{ doc.label ~ ': ' ~ indent.project_name }}" data-doc-name="{{ doc.display_name }}" onclick="openPdfModal(this.dataset.docUrl, this.dataset.docTitle, this.dataset.docName)">
                                         <i class="fas fa-eye me-1"></i> Preview Pop-Up
                                     </button>
                                     <a href="{{ doc.url }}?download=1" download="{{ doc.display_name }}" class="btn btn-outline-secondary">
@@ -368,7 +373,7 @@
                                     </a>
                                 </div>
                                 {% elif current_user.role in ['MD', 'Admin', 'BD', 'PM'] or indent.project_manager_id == current_user.id %}
-                                <button type="button" class="btn btn-sm btn-outline-warning" onclick='openUploadDocModal({{ doc.slot|tojson }})'>
+                                <button type="button" class="btn btn-sm btn-outline-warning" data-doc-slot="{{ doc.slot }}" onclick="openUploadDocModal(this.dataset.docSlot)">
                                     <i class="fas fa-upload me-1"></i> Re-upload Original
                                 </button>
                                 {% else %}
@@ -606,7 +611,7 @@
                         <div class="progress" style="height: 12px; border-radius: 6px;">
                             <div class="progress-bar progress-bar-striped progress-bar-animated {% if timesheet_submission_pct >= 90 %}bg-success{% elif timesheet_submission_pct >= 40 %}bg-primary{% else %}bg-warning{% endif %}" 
                                  role="progressbar" 
-                                 style="width: {{ timesheet_submission_pct if timesheet_submission_pct <= 100 else 100 }}%;" 
+                                 data-dyn-width="{{ timesheet_submission_pct if timesheet_submission_pct <= 100 else 100 }}%" 
                                  aria-valuenow="{{ timesheet_submission_pct }}" 
                                  aria-valuemin="0" 
                                  aria-valuemax="100"></div>
@@ -759,17 +764,17 @@
                                     </button>
                                     <ul class="dropdown-menu dropdown-menu-end shadow-sm small">
                                         <li>
-                                            <a class="dropdown-item text-success" href="javascript:void(0)" onclick="updateMilestoneStatus({{ loop.index0 }}, 'Completed')">
+                                            <a class="dropdown-item text-success" href="javascript:void(0)" data-ms-idx="{{ loop.index0 }}" onclick="updateMilestoneStatus(Number(this.dataset.msIdx), 'Completed')">
                                                 <i class="fas fa-check-circle me-1"></i> Mark as Completed
                                             </a>
                                         </li>
                                         <li>
-                                            <a class="dropdown-item text-primary" href="javascript:void(0)" onclick="updateMilestoneStatus({{ loop.index0 }}, 'In Progress')">
+                                            <a class="dropdown-item text-primary" href="javascript:void(0)" data-ms-idx="{{ loop.index0 }}" onclick="updateMilestoneStatus(Number(this.dataset.msIdx), 'In Progress')">
                                                 <i class="fas fa-spinner me-1"></i> Mark as In Progress
                                             </a>
                                         </li>
                                         <li>
-                                            <a class="dropdown-item text-warning" href="javascript:void(0)" onclick="updateMilestoneStatus({{ loop.index0 }}, 'Pending')">
+                                            <a class="dropdown-item text-warning" href="javascript:void(0)" data-ms-idx="{{ loop.index0 }}" onclick="updateMilestoneStatus(Number(this.dataset.msIdx), 'Pending')">
                                                 <i class="fas fa-clock me-1"></i> Mark as Pending
                                             </a>
                                         </li>
@@ -873,7 +878,7 @@
                                     <div class="progress" style="width: 45px; height: 6px;">
                                         <div class="progress-bar {% if exp.utilization > 100 %}bg-danger{% elif exp.utilization >= 75 %}bg-warning{% else %}bg-success{% endif %}" 
                                              role="progressbar" 
-                                             style="width: {{ exp.utilization if exp.utilization <= 100 else 100 }}%;"></div>
+                                             data-dyn-width="{{ exp.utilization if exp.utilization <= 100 else 100 }}%"></div>
                                     </div>
                                 </div>
                             </td>
@@ -1096,24 +1101,22 @@
 {% endblock %}
 
 {% block scripts %}
+<div id="indentDetailsBootstrap" hidden data-indent-id="{{ indent.id }}">
+    {% for m in milestones %}
+    <span class="indent-ms-seed" data-ms="{{ {'name': m.name, 'percentage': m.percentage, 'status': m.status or 'Pending'}|tojson|forceescape }}"></span>
+    {% endfor %}
+</div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
-    const INDENT_ID = {{ indent.id }};
-    const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]') ? 
-                       document.querySelector('meta[name="csrf-token"]').getAttribute('content') : 
-                       '{{ csrf_token() }}';
+    const _indBoot = document.getElementById('indentDetailsBootstrap');
+    const INDENT_ID = Number((_indBoot && _indBoot.dataset.indentId) || 0);
+    const CSRF_TOKEN = window._getCsrfToken();
 
     // Milestone Data for Chart
     let milestoneChart = null;
-    let milestoneData = [
-        {% for m in milestones %}
-        {
-            name: {{ m.name|tojson }},
-            percentage: {{ m.percentage }},
-            status: {{ (m.status or 'Pending')|tojson }}
-        }{% if not loop.last %},{% endif %}
-        {% endfor %}
-    ];
+    let milestoneData = Array.from(document.querySelectorAll('#indentDetailsBootstrap .indent-ms-seed')).map(function (el) {
+        try { return JSON.parse(el.dataset.ms || '{}'); } catch (e) { return null; }
+    }).filter(Boolean);
 
     function getMilestoneColor(status) {
         if (status === 'Completed') return '#10b981'; // Emerald Green

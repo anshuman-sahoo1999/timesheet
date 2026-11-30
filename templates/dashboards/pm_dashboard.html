@@ -373,7 +373,7 @@
                                                 <span class="small font-monospace fw-bold text-success">{{ item.milestone_progress }}%</span>
                                             </div>
                                             <div class="progress" style="height: 8px; border-radius: 4px;">
-                                                <div class="progress-bar bg-success" role="progressbar" style="width: {{ item.milestone_progress }}%;" aria-valuenow="{{ item.milestone_progress }}" aria-valuemin="0" aria-valuemax="100"></div>
+                                                <div class="progress-bar bg-success" role="progressbar" data-dyn-width="{{ item.milestone_progress }}%" aria-valuenow="{{ item.milestone_progress }}" aria-valuemin="0" aria-valuemax="100"></div>
                                             </div>
                                         </div>
                                         <div class="col-12 col-md-6">
@@ -384,7 +384,7 @@
                                                 <span class="small font-monospace fw-bold text-primary">{{ item.timeline_pct }}%</span>
                                             </div>
                                             <div class="progress" style="height: 8px; border-radius: 4px;">
-                                                <div class="progress-bar bg-primary" role="progressbar" style="width: {{ item.timeline_pct }}%;" aria-valuenow="{{ item.timeline_pct }}" aria-valuemin="0" aria-valuemax="100"></div>
+                                                <div class="progress-bar bg-primary" role="progressbar" data-dyn-width="{{ item.timeline_pct }}%" aria-valuenow="{{ item.timeline_pct }}" aria-valuemin="0" aria-valuemax="100"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -537,7 +537,7 @@
                                             </td>
                                             <td>
                                                 <div class="progress" style="height: 8px;">
-                                                    <div class="progress-bar bg-success" style="width: {{ (project.progress|default(0)|float)|round(1) }}%"></div>
+                                                    <div class="progress-bar bg-success" data-dyn-width="{{ (project.progress|default(0)|float)|round(1) }}%"></div>
                                                 </div>
                                                 <small class="text-muted fw-semibold">{{ (project.progress|default(0)|float)|round(1) }}%</small>
                                             </td>
@@ -633,15 +633,15 @@
                                             </td>
                                             <td>
                                                 <div class="progress" style="height: 6px;">
-                                                    <div class="progress-bar bg-success" style="width: {{ task.progress|default(0) }}%"></div>
+                                                    <div class="progress-bar bg-success" data-dyn-width="{{ task.progress|default(0) }}%"></div>
                                                 </div>
                                             </td>
                                             <td>
                                                 <div class="btn-group" role="group">
-                                                    <button class="btn btn-sm btn-outline-primary" onclick="editTask({{ task.id }})">
+                                                    <button class="btn btn-sm btn-outline-primary" data-task-id="{{ task.id }}" onclick="editTask(Number(this.dataset.taskId))">
                                                         <i class="fas fa-edit"></i>
                                                     </button>
-                                                    <button class="btn btn-sm btn-outline-success" onclick="updateTaskStatus({{ task.id }}, 'Completed')">
+                                                    <button class="btn btn-sm btn-outline-success" data-task-id="{{ task.id }}" onclick="updateTaskStatus(Number(this.dataset.taskId), 'Completed')">
                                                         <i class="fas fa-check"></i>
                                                     </button>
                                                 </div>
@@ -740,7 +740,7 @@
                                                 <span class="badge bg-warning">{{ timesheet.status }}</span>
                                             </td>
                                             <td>
-                                                <button class="btn btn-sm btn-outline-primary" onclick="viewTimesheet({{ timesheet.id }})">
+                                                <button class="btn btn-sm btn-outline-primary" data-timesheet-id="{{ timesheet.id }}" onclick="viewTimesheet(Number(this.dataset.timesheetId))">
                                                     <i class="fas fa-eye me-1"></i>Review
                                                 </button>
                                             </td>
@@ -919,10 +919,24 @@
     </div>
 </div>
 
+{% set _pm_team_labels = [] %}
+{% set _pm_team_rates = [] %}
+{% for member in team_performance %}
+    {% set _ = _pm_team_labels.append(member.employee.name) %}
+    {% set _ = _pm_team_rates.append((member.completed_tasks / member.total_tasks * 100) if member.total_tasks > 0 else 0) %}
+{% endfor %}
+<div id="pmChartDataSeed" hidden data-cfg="{{ {
+    'overview': [completed_count, in_progress_count, pending_count, on_hold_count],
+    'teamLabels': _pm_team_labels,
+    'teamRates': _pm_team_rates
+}|tojson|forceescape }}"></div>
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script>
 // Initialize charts
 document.addEventListener('DOMContentLoaded', function() {
+    const pmChartSeedEl = document.getElementById('pmChartDataSeed');
+    const pmChartCfg = pmChartSeedEl ? JSON.parse(pmChartSeedEl.dataset.cfg || '{}') : {};
+
     // Project Overview Chart
     const projectOverviewCanvas = document.getElementById('projectOverviewChart');
     if (projectOverviewCanvas) {
@@ -931,12 +945,7 @@ document.addEventListener('DOMContentLoaded', function() {
             data: {
                 labels: ['Completed', 'In Progress / Active', 'Pending', 'On Hold'],
                 datasets: [{
-                    data: [
-                        {{ completed_count }},
-                        {{ in_progress_count }},
-                        {{ pending_count }},
-                        {{ on_hold_count }}
-                    ],
+                    data: pmChartCfg.overview || [0, 0, 0, 0],
                     backgroundColor: [
                         '#10b981',
                         '#3b82f6',
@@ -973,10 +982,10 @@ document.addEventListener('DOMContentLoaded', function() {
         new Chart(teamPerformanceCanvas.getContext('2d'), {
             type: 'bar',
             data: {
-                labels: [{% for member in team_performance %}'{{ member.employee.name }}'{% if not loop.last %}, {% endif %}{% endfor %}],
+                labels: pmChartCfg.teamLabels || [],
                 datasets: [{
                     label: 'Completion Rate (%)',
-                    data: [{% for member in team_performance %}{{ (member.completed_tasks / member.total_tasks * 100) if member.total_tasks > 0 else 0 }}{% if not loop.last %}, {% endif %}{% endfor %}],
+                    data: pmChartCfg.teamRates || [],
                     backgroundColor: 'rgba(59, 130, 246, 0.85)',
                     borderColor: 'rgba(59, 130, 246, 1)',
                     borderWidth: 1,
@@ -1209,7 +1218,7 @@ function saveTaskEdit() {
     
     const assignees = Array.from(document.getElementById('editTaskAssignees').selectedOptions).map(opt => opt.value);
     formData.append('assignees', JSON.stringify(assignees));
-    formData.append('csrf_token', '{{ csrf_token() }}');
+    formData.append('csrf_token', window._getCsrfToken());
 
     fetch(`/api/task/${taskId}/update`, {
         method: 'POST',
@@ -1235,7 +1244,7 @@ function updateTaskStatus(taskId, status) {
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: `status=${status}&csrf_token={{ csrf_token() }}`
+        body: `status=${encodeURIComponent(status)}&csrf_token=${encodeURIComponent(window._getCsrfToken())}`
     })
     .then(response => response.json())
     .then(data => {
@@ -1274,7 +1283,7 @@ function saveTask() {
     formData.append('end_date', document.getElementById('taskEndDate').value);
     formData.append('hours', document.getElementById('taskHours').value);
     formData.append('assignees', Array.from(document.getElementById('taskAssignees').selectedOptions).map(opt => opt.value));
-    formData.append('csrf_token', '{{ csrf_token() }}');
+    formData.append('csrf_token', window._getCsrfToken());
 
     fetch('/job-card/add-task', {
         method: 'POST',
@@ -1330,7 +1339,7 @@ function approveTimesheet() {
         headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRFToken': '{{ csrf_token() }}'
+            'X-CSRFToken': window._getCsrfToken()
         },
         body: JSON.stringify({})
     })
@@ -1354,7 +1363,7 @@ function rejectTimesheet() {
         headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRFToken': '{{ csrf_token() }}'
+            'X-CSRFToken': window._getCsrfToken()
         },
         body: JSON.stringify({ reason: reason })
     })

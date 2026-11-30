@@ -145,7 +145,7 @@
                                             {% set avg_hours = data.total_hours / data.total_projects if data.total_projects > 0 else 0 %}
                                             <div class="progress" style="height: 20px;">
                                                 <div class="progress-bar bg-{{ 'success' if avg_hours > 40 else 'warning' if avg_hours > 20 else 'danger' }}" 
-                                                     style="width: {{ (avg_hours / 50 * 100)|round }}%">
+                                                     data-dyn-width="{{ (avg_hours / 50 * 100)|round }}%">
                                                     {{ "%.1f"|format(avg_hours) }} hrs/project
                                                 </div>
                                             </div>
@@ -156,15 +156,18 @@
                                     <td>
                                         <div class="btn-group" role="group">
                                             <button type="button" class="btn btn-sm btn-outline-primary" 
-                                                    onclick="viewEmployeeDetails({{ data.employee.id }})">
+                                                    data-emp-id="{{ data.employee.id }}"
+                                                    onclick="viewEmployeeDetails(Number(this.dataset.empId))">
                                                 <i class="fas fa-eye"></i>
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-info" 
-                                                    onclick="viewTimesheets({{ data.employee.id }})">
+                                                    data-emp-id="{{ data.employee.id }}"
+                                                    onclick="viewTimesheets(Number(this.dataset.empId))">
                                                 <i class="fas fa-clock"></i>
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-success" 
-                                                    onclick="generateReport({{ data.employee.id }})">
+                                                    data-emp-id="{{ data.employee.id }}"
+                                                    onclick="generateReport(Number(this.dataset.empId))">
                                                 <i class="fas fa-file-alt"></i>
                                             </button>
                                         </div>
@@ -367,7 +370,7 @@ function generateReport(employeeId) {
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: `csrf_token={{ csrf_token() }}`
+        body: `csrf_token=${encodeURIComponent(window._getCsrfToken())}`
     })
     .then(response => {
         if (response.ok) {
@@ -400,7 +403,7 @@ function exportAttendanceData() {
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: `department_filter=${departmentFilter}&role_filter=${roleFilter}&csrf_token={{ csrf_token() }}`
+        body: `department_filter=${encodeURIComponent(departmentFilter)}&role_filter=${encodeURIComponent(roleFilter)}&csrf_token=${encodeURIComponent(window._getCsrfToken())}`
     })
     .then(response => {
         if (response.ok) {

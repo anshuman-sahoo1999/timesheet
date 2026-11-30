@@ -66,7 +66,9 @@
                                             {% set pending_crs = card.indent.change_requests | selectattr('status', 'equalto', 'Pending') | list if card.indent and card.indent.change_requests else [] %}
                                             {% set total_crs = card.indent.change_requests | list if card.indent and card.indent.change_requests else [] %}
                                             <button type="button" class="btn btn-outline-warning text-dark btn-sm fw-semibold"
-                                                    onclick='openChangeRequestLogModal({{ card.indent.id }}, {{ card.indent.project_name|tojson }})'>
+                                                    data-indent-id="{{ card.indent.id }}"
+                                                    data-project-name="{{ card.indent.project_name }}"
+                                                    onclick="openChangeRequestLogModal(Number(this.dataset.indentId), this.dataset.projectName)">
                                                 <i class="fas fa-code-branch me-1"></i>Change Request Log
                                                 {% if pending_crs|length > 0 %}
                                                 <span class="badge bg-danger ms-1">{{ pending_crs|length }}</span>

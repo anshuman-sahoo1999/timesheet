@@ -33,7 +33,8 @@ except Exception:
 from dotenv import load_dotenv
 load_dotenv()
 from flask import (Flask, abort, flash, redirect, render_template, request,
-                   send_from_directory, url_for, jsonify, send_file, session)
+                   send_from_directory, url_for, jsonify, send_file, session,
+                   current_app, make_response)
 from flask_login import (LoginManager, UserMixin, current_user, login_required,
                          login_user, logout_user)
 from flask_sqlalchemy import SQLAlchemy
@@ -47,26 +48,20 @@ import struct
 import base64
 import secrets
 import qrcode
-from mail import mail, send_email, send_otp_email
+from mail import mail, send_email
 from flask_wtf.csrf import CSRFProtect
 import bleach
-from flask import current_app
 from io import BytesIO
 from functools import wraps
-from flask import make_response
 import io
 from sqlalchemy.exc import IntegrityError
-import random, string
 import uuid
-from sqlalchemy import func
-from datetime import date, timedelta
 import schedule
 import threading
 import time
 from collections import defaultdict
-from functools import lru_cache
-from sqlalchemy import func, and_, or_, text
-from sqlalchemy.orm import joinedload, subqueryload, contains_eager
+from sqlalchemy import func, or_, text
+from sqlalchemy.orm import joinedload
 
 # Performance monitoring and caching
 def performance_monitor(func):
@@ -145,7 +140,7 @@ class ErrorLoggingWSGI:
     def __call__(self, environ, start_response):
         try:
             return self.wsgi_app(environ, start_response)
-        except Exception as e:
+        except Exception:
             import traceback
             tb = traceback.format_exc()
             print("WSGI EXCEPTION:\n", tb, file=sys.stderr)
@@ -1776,13 +1771,11 @@ def get_sub_departments(parent_department_id):
     return Department.query.filter_by(parent_department_id=parent_department_id).all()
 
 def get_ceo_email():
-    from flask import current_app
     with current_app.app_context():
         ceo = Employee.query.filter_by(role='MD').first()
         return ceo.email if ceo else None
 
 def get_ceo_signature():
-    from flask import current_app
     with current_app.app_context():
         ceo = Employee.query.filter_by(role='MD').first()
         if ceo:
@@ -3100,7 +3093,7 @@ def view_indent_details(indent_id):
                 else:
                     pending_milestones_count += 1
             milestone_progress_pct = round(min(100.0, milestone_progress_pct), 1)
-        except Exception as e:
+        except Exception:
             milestones = []
             milestone_progress_pct = 0.0
 
@@ -3120,21 +3113,21 @@ def view_indent_details(indent_id):
     if jc and jc.expenditures_json:
         try:
             raw_exp = json.loads(jc.expenditures_json)
-            for idx, e in enumerate(raw_exp):
-                cat = e.get('category', 'Operational Expense')
+            for idx, exp_item in enumerate(raw_exp):
+                cat = exp_item.get('category', 'Operational Expense')
                 cat_key = cat.strip().lower()
                 tracked_categories.add(cat_key)
-                desc = e.get('description', '')
-                amt = float(e.get('amount', 0) or 0)
-                unit_days = float(e.get('unit_days', 1) or 1)
-                unit_type = e.get('unit_type', 'Unit')
-                est_tot = round(float(e.get('total_amount', 0) or (amt * unit_days)), 2)
+                desc = exp_item.get('description', '')
+                amt = float(exp_item.get('amount', 0) or 0)
+                unit_days = float(exp_item.get('unit_days', 1) or 1)
+                unit_type = exp_item.get('unit_type', 'Unit')
+                est_tot = round(float(exp_item.get('total_amount', 0) or (amt * unit_days)), 2)
                 
                 # Actual spent from Finance recurring bills, or fallback to saved actual
                 if cat_key in bills_by_cat:
                     act_amt = round(bills_by_cat[cat_key], 2)
                 else:
-                    act_amt = round(float(e.get('actual_amount', 0) or 0), 2)
+                    act_amt = round(float(exp_item.get('actual_amount', 0) or 0), 2)
 
                 variance = round(est_tot - act_amt, 2)
                 utilization = round((act_amt / est_tot * 100), 1) if est_tot > 0 else 0.0
@@ -3152,7 +3145,7 @@ def view_indent_details(indent_id):
                 })
                 total_estimated_expenditure += est_tot
                 total_actual_expenditure += act_amt
-        except Exception as e:
+        except Exception:
             expenditures = []
 
     # If any bills exist in categories not originally in the Job Card, include them
@@ -3548,7 +3541,6 @@ def api_finance_delete_bill(bill_id):
     bill = ProjectActualExpense.query.get_or_404(bill_id)
     indent_id = bill.job_indent_id
     cat = bill.category
-    amt = bill.amount
 
     db.session.delete(bill)
 
@@ -5140,7 +5132,6 @@ def process_job_card(card_id):
         job_card.approval_remarks = remarks
     ceo_email = get_ceo_email()
     pm = job_card.indent.project_manager
-    pm_signature = f"Thanks & Regards.<br>{pm.name if pm else 'PM'}<br>Project Manager ({job_card.indent.project_name})"
     ceo_signature = get_ceo_signature()
     if action == 'approve':
         job_card.status = 'Approved'
@@ -6192,9 +6183,9 @@ def delete_employee(emp_id):
         db.session.delete(emp_to_delete)
         db.session.commit()
         flash(f"Employee {emp_to_delete.name} has been deleted.", 'success')
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f"Could not delete employee due to existing related records. We recommend marking them as Resigned instead so records are preserved in the Archive Section.", 'warning')
+        flash("Could not delete employee due to existing related records. We recommend marking them as Resigned instead so records are preserved in the Archive Section.", 'warning')
     return redirect(url_for('manage_employees'))
 
 @app.route('/timesheet/verify/<int:entry_id>', methods=['POST'])
@@ -7658,7 +7649,7 @@ def edit_grade_salary(id):
         record.salary = float(salary_str.replace(',', '').replace('₹', ''))
         record.note = note if note else None
         db.session.commit()
-        flash(f'Grade & Salary record updated successfully!', 'success')
+        flash('Grade & Salary record updated successfully!', 'success')
     except ValueError:
         flash('Invalid salary amount.', 'danger')
 
@@ -7897,7 +7888,6 @@ def holiday_master():
             date_str = request.form.get('holiday_date', '').strip()
             h_type = request.form.get('holiday_type', 'Public Holiday')
             desc = request.form.get('description', '').strip()
-            cal_year = request.form.get('calendar_year', type=int) or selected_year
 
             if not name or not date_str:
                 error_msg = 'Holiday name and date are required!'
@@ -8053,7 +8043,7 @@ def bd_project_summary_pdf():
     if current_user.role != 'BD':
         abort(403)
     from reportlab.lib.pagesizes import letter, landscape
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.lib import colors
     projects = JobIndent.query.filter_by(created_by_id=current_user.id).order_by(JobIndent.created_at.desc()).all()
@@ -8099,10 +8089,6 @@ def bd_project_summary_pdf():
 def bd_project_summary_excel():
     if current_user.role != 'BD':
         abort(403)
-    from reportlab.lib.pagesizes import letter, landscape
-    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-    from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.lib import colors
     projects = JobIndent.query.filter_by(created_by_id=current_user.id).order_by(JobIndent.created_at.desc()).all()
     data = []
     for idx, p in enumerate(projects, 1):
@@ -8115,7 +8101,6 @@ def bd_project_summary_excel():
             'Contract Value': p.contract_value
         })
     import pandas as pd
-    import openpyxl
     df = pd.DataFrame(data)
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine='openpyxl') as writer:
@@ -8168,7 +8153,7 @@ def add_task_to_job_card(indent_id):
         job_card.tasks.append(task)
         try:
             db.session.commit()
-        except IntegrityError as e:
+        except IntegrityError:
             db.session.rollback()
             return jsonify({'success': False, 'error': 'Duplicate assignment detected. Please check your team assignments.'}), 400
         return jsonify({'success': True})
@@ -9123,7 +9108,6 @@ def calculate_job_card_profit(indent_id):
     
     # Advanced calculations
     contract_value = indent.contract_value or 0
-    estimated_value = job_card.estimated_value or 0
     
     # Calculate manpower cost
     total_manpower_cost = 0
@@ -11839,7 +11823,7 @@ def api_weather_ceo_location():
                 'weather_code': code,
                 'weather_desc': weather_desc
             })
-    except Exception as e:
+    except Exception:
         return jsonify({
             'success': True,
             'location': place_name,

@@ -626,14 +626,14 @@
                                         </td>
                                         <td class="text-end">
                                             {% if doc.is_viewable %}
-                                            <button type="button" class="btn btn-sm btn-primary" onclick='openPdfModal({{ doc.url|tojson }}, {{ (doc.label ~ ": " ~ indent.project_name)|tojson }}, {{ doc.display_name|tojson }})'>
+                                            <button type="button" class="btn btn-sm btn-primary" data-doc-url="{{ doc.url }}" data-doc-title="{{ doc.label ~ ': ' ~ indent.project_name }}" data-doc-name="{{ doc.display_name }}" onclick="openPdfModal(this.dataset.docUrl, this.dataset.docTitle, this.dataset.docName)">
                                                 <i class="fas fa-eye me-1"></i> Preview
                                             </button>
                                             <a href="{{ doc.url }}?download=1" download="{{ doc.display_name }}" class="btn btn-sm btn-outline-secondary">
                                                 <i class="fas fa-download"></i>
                                             </a>
                                             {% else %}
-                                            <button type="button" class="btn btn-sm btn-outline-warning" onclick='openUploadDocModal({{ doc.slot|tojson }})'>
+                                            <button type="button" class="btn btn-sm btn-outline-warning" data-doc-slot="{{ doc.slot }}" onclick="openUploadDocModal(this.dataset.docSlot)">
                                                 <i class="fas fa-upload me-1"></i> Re-upload
                                             </button>
                                             {% endif %}
@@ -764,7 +764,9 @@
                             <div class="d-flex flex-wrap gap-2">
                                 {% if approved_timeline_cr and (approved_timeline_cr.revised_start_date or approved_timeline_cr.revised_end_date) %}
                                 <button type="button" class="btn btn-xs btn-success py-0 px-2 fw-semibold" style="font-size: 0.74rem;"
-                                        onclick="applyApprovedTimelineDates('{{ (approved_timeline_cr.revised_start_date or effective_start_date).isoformat() if (approved_timeline_cr.revised_start_date or effective_start_date) else '' }}', '{{ (approved_timeline_cr.revised_end_date or effective_end_date).isoformat() if (approved_timeline_cr.revised_end_date or effective_end_date) else '' }}')">
+                                        data-rev-start="{{ (approved_timeline_cr.revised_start_date or effective_start_date).isoformat() if (approved_timeline_cr.revised_start_date or effective_start_date) else '' }}"
+                                        data-rev-end="{{ (approved_timeline_cr.revised_end_date or effective_end_date).isoformat() if (approved_timeline_cr.revised_end_date or effective_end_date) else '' }}"
+                                        onclick="applyApprovedTimelineDates(this.dataset.revStart, this.dataset.revEnd)">
                                     <i class="fas fa-check me-1"></i>Apply Approved Dates
                                 </button>
                                 {% endif %}
@@ -1129,7 +1131,7 @@
                                             </td>
                                             <td class="text-end">
                                                 {% if ts.status not in ['Approved', 'PM Approved', 'HR Approved', 'CEO Approved', 'Verified'] %}
-                                                <button class="btn btn-sm btn-outline-success" onclick="approveTimesheet('{{ ts.id }}')">
+                                                <button class="btn btn-sm btn-outline-success" data-ts-id="{{ ts.id }}" onclick="approveTimesheet(this.dataset.tsId)">
                                                     <i class="fas fa-check"></i> Verify
                                                 </button>
                                                 {% endif %}
@@ -1174,7 +1176,9 @@
                             </div>
                             <div class="d-flex flex-wrap gap-2">
                                 <button type="button" class="btn btn-sm btn-outline-dark fw-semibold"
-                                        onclick='openChangeRequestLogModal({{ indent.id }}, {{ indent.project_name|tojson }})'>
+                                        data-indent-id="{{ indent.id }}"
+                                        data-project-name="{{ indent.project_name }}"
+                                        onclick="openChangeRequestLogModal(Number(this.dataset.indentId), this.dataset.projectName)">
                                     <i class="fas fa-history me-1"></i> Inspect Full Log
                                 </button>
                                 <button class="btn btn-sm btn-danger fw-semibold" data-bs-toggle="modal" data-bs-target="#newChangeRequestModal">
@@ -1225,7 +1229,9 @@
                                                 <small class="text-muted d-block">{{ cr.ceo_remarks or 'Pending review' }}</small>
                                                 {% if current_user.role in ['MD', 'Admin'] and cr.status == 'Pending' %}
                                                 <button type="button" class="btn btn-xs btn-outline-primary mt-1 py-0 px-2" style="font-size: 0.72rem;"
-                                                        onclick='openChangeRequestLogModal({{ indent.id }}, {{ indent.project_name|tojson }})'>
+                                                        data-indent-id="{{ indent.id }}"
+                                                        data-project-name="{{ indent.project_name }}"
+                                                        onclick="openChangeRequestLogModal(Number(this.dataset.indentId), this.dataset.projectName)">
                                                     Review / Decide
                                                 </button>
                                                 {% endif %}
@@ -1557,38 +1563,75 @@
 {% endblock %}
 
 {% block scripts %}
+<div id="pmProjectBootstrap" hidden
+     data-cfg="{{ {
+         'indentId': indent.id,
+         'currentUserId': current_user.id,
+         'currentUserName': current_user.name,
+         'currentUserGrade': current_user.grade or 'M-2',
+         'origContractStart': indent.contract_start_date.isoformat() if indent.contract_start_date else '',
+         'origContractEnd': indent.contract_end_date.isoformat() if indent.contract_end_date else '',
+         'contractStart': effective_start_date.isoformat() if effective_start_date else '',
+         'contractEnd': effective_end_date.isoformat() if effective_end_date else '',
+         'hasExtendedDeadline': (true if indent.has_extended_deadline else false),
+         'canPmEdit': (true if (can_pm_edit or current_user.role in ['MD', 'Admin']) else false)
+     }|tojson|forceescape }}"
+     data-milestones="{{ (jc.milestones_json if jc and jc.milestones_json else '[]')|forceescape }}"
+     data-resources="{{ (jc.resources_json if jc and jc.resources_json else '[]')|forceescape }}"
+     data-expenditures="{{ (jc.expenditures_json if jc and jc.expenditures_json else '[]')|forceescape }}">
+    {% for emp in employees %}
+    {% if emp.employment_type != 'DEPARTMENT' %}
+    <span class="pm-emp-seed" data-emp="{{ {
+        'id': emp.id,
+        'emp_id': emp.emp_id or '',
+        'name': emp.clean_name or emp.name,
+        'dept': emp.department.name if emp.department else 'General',
+        'grade': emp.grade or 'S-1',
+        'designation': emp.designation or ''
+    }|tojson|forceescape }}"></span>
+    {% endif %}
+    {% endfor %}
+    {% for cat in categories %}
+    <span class="pm-cat-seed" data-cat="{{ cat.name }}"></span>
+    {% endfor %}
+</div>
 <script>
     // Injected Server Data
-    const INDENT_ID = {{ indent.id }};
-    const CURRENT_USER_ID = {{ current_user.id }};
-    const CURRENT_USER_NAME = {{ current_user.name|tojson }};
-    const CURRENT_USER_GRADE = {{ (current_user.grade or 'M-2')|tojson }};
-    const ORIG_CONTRACT_START = {{ (indent.contract_start_date.isoformat() if indent.contract_start_date else '')|tojson }};
-    const ORIG_CONTRACT_END = {{ (indent.contract_end_date.isoformat() if indent.contract_end_date else '')|tojson }};
-    const CONTRACT_START = {{ (effective_start_date.isoformat() if effective_start_date else '')|tojson }};
-    const CONTRACT_END = {{ (effective_end_date.isoformat() if effective_end_date else '')|tojson }};
-    const HAS_EXTENDED_DEADLINE = {{ (indent.has_extended_deadline)|tojson }};
+    const _pmBootEl = document.getElementById('pmProjectBootstrap');
+    const _pmCfg = JSON.parse((_pmBootEl && _pmBootEl.dataset.cfg) || '{}');
+    const INDENT_ID = _pmCfg.indentId;
+    const CURRENT_USER_ID = _pmCfg.currentUserId;
+    const CURRENT_USER_NAME = _pmCfg.currentUserName || '';
+    const CURRENT_USER_GRADE = _pmCfg.currentUserGrade || 'M-2';
+    const ORIG_CONTRACT_START = _pmCfg.origContractStart || '';
+    const ORIG_CONTRACT_END = _pmCfg.origContractEnd || '';
+    const CONTRACT_START = _pmCfg.contractStart || '';
+    const CONTRACT_END = _pmCfg.contractEnd || '';
+    const HAS_EXTENDED_DEADLINE = Boolean(_pmCfg.hasExtendedDeadline);
     const SCHEDULE_BOUND_LABEL = HAS_EXTENDED_DEADLINE ? 'Approved Extended Schedule' : 'Contract';
-    
+
+    function _parseBootJsonArray(raw) {
+        try {
+            const parsed = JSON.parse(raw || '[]');
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
     // Existing DB JSON Data or Initial Defaults
-    let savedMilestones = {{ (jc.milestones_json|safe) if jc and jc.milestones_json else '[]' }};
-    let savedResources = {{ (jc.resources_json|safe) if jc and jc.resources_json else '[]' }};
-    let savedExpenditures = {{ (jc.expenditures_json|safe) if jc and jc.expenditures_json else '[]' }};
+    let savedMilestones = _parseBootJsonArray(_pmBootEl && _pmBootEl.dataset.milestones);
+    let savedResources = _parseBootJsonArray(_pmBootEl && _pmBootEl.dataset.resources);
+    let savedExpenditures = _parseBootJsonArray(_pmBootEl && _pmBootEl.dataset.expenditures);
 
     // Active Employees & Categories lists
-    const ALL_EMPLOYEES = [
-        {% for emp in employees %}
-        {% if emp.employment_type != 'DEPARTMENT' %}
-        { id: {{ emp.id }}, emp_id: {{ (emp.emp_id or '')|tojson }}, name: {{ (emp.clean_name or emp.name)|tojson }}, dept: {{ (emp.department.name if emp.department else 'General')|tojson }}, grade: {{ (emp.grade or 'S-1')|tojson }}, designation: {{ (emp.designation or '')|tojson }} },
-        {% endif %}
-        {% endfor %}
-    ];
+    const ALL_EMPLOYEES = Array.from(document.querySelectorAll('#pmProjectBootstrap .pm-emp-seed')).map(function (el) {
+        try { return JSON.parse(el.dataset.emp || '{}'); } catch (e) { return null; }
+    }).filter(Boolean);
 
-    const ALL_CATEGORIES = [
-        {% for cat in categories %}
-        {{ cat.name|tojson }},
-        {% endfor %}
-    ];
+    const ALL_CATEGORIES = Array.from(document.querySelectorAll('#pmProjectBootstrap .pm-cat-seed')).map(function (el) {
+        return el.dataset.cat || '';
+    }).filter(Boolean);
 
     // CSRF Token for Fetch calls
     const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
@@ -2598,7 +2641,7 @@
         if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 
-    const CAN_PM_EDIT = {{ (can_pm_edit or current_user.role in ['MD', 'Admin'])|tojson }};
+    const CAN_PM_EDIT = Boolean(_pmCfg.canPmEdit);
 
     function toggleCrSections() {
         const sel = document.getElementById('crChangeTypeSelect');

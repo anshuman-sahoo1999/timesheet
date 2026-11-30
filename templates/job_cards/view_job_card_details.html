@@ -224,7 +224,9 @@
         <div class="d-flex align-items-center gap-2 flex-wrap">
             {% set p_crs = indent.change_requests | selectattr('status', 'equalto', 'Pending') | list if indent.change_requests else [] %}
             <button type="button" class="btn btn-outline-warning text-dark btn-sm fw-semibold shadow-sm"
-                    onclick='openChangeRequestLogModal({{ indent.id }}, {{ indent.project_name|tojson }})'>
+                    data-indent-id="{{ indent.id }}"
+                    data-project-name="{{ indent.project_name }}"
+                    onclick="openChangeRequestLogModal(Number(this.dataset.indentId), this.dataset.projectName)">
                 <i class="fas fa-code-branch me-1"></i> Change Request Log
                 {% if p_crs|length > 0 %}<span class="badge bg-danger ms-1">{{ p_crs|length }}</span>{% endif %}
             </button>
@@ -238,7 +240,10 @@
             {% for doc in uploaded_docs %}
                 {% if doc.is_viewable %}
                 <button type="button" class="btn {% if doc.slot == 'work_order' %}btn-primary{% else %}btn-outline-secondary{% endif %} btn-sm shadow-sm"
-                        onclick='openPdfModal({{ doc.url|tojson }}, {{ (doc.label ~ ": " ~ indent.project_name)|tojson }}, {{ doc.display_name|tojson }})'>
+                        data-doc-url="{{ doc.url }}"
+                        data-doc-title="{{ doc.label ~ ': ' ~ indent.project_name }}"
+                        data-doc-name="{{ doc.display_name }}"
+                        onclick="openPdfModal(this.dataset.docUrl, this.dataset.docTitle, this.dataset.docName)">
                     <i class="{{ doc.btn_icon }} me-1"></i> Preview {{ doc.label }}
                 </button>
                 {% endif %}

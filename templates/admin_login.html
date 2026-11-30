@@ -80,7 +80,7 @@
             min-height: 100vh;
             padding: 20px 16px;
             background-color: #f1f5f9;
-            background-image: url("{{ url_for('static', filename='pms_login_bg.png') }}");
+            background-image: url("/static/pms_login_bg.png");
             background-position: center center;
             background-repeat: no-repeat;
             background-size: cover;
@@ -957,7 +957,7 @@
         }
     </style>
 </head>
-<body>
+<body data-bg-url="{{ url_for('static', filename='pms_login_bg.png') }}">
 
     <main class="login-wrapper">
         <!-- Desktop Live Time & Date Display (Left of Form) -->
@@ -1040,10 +1040,10 @@
                 <input type="hidden" name="login_role" id="hiddenLoginRole" value="{{ selected_role or 'employee' }}">
 
                 <!-- ================= EMPLOYEE ROLE FIELDS (Passwordless TOTP) ================= -->
-                <div id="employeeRoleSection" style="display: {% if selected_role == 'admin' %}none{% else %}block{% endif %};">
+                <div id="employeeRoleSection" data-dyn-display="{% if selected_role == 'admin' %}none{% else %}block{% endif %}">
                     
                     <!-- STEP 1: Employee ID Input -->
-                    <div id="empStep1" style="display: {% if employee_step == 'verify' %}none{% else %}block{% endif %};">
+                    <div id="empStep1" data-dyn-display="{% if employee_step == 'verify' %}none{% else %}block{% endif %}">
                         <div class="form-group mb-2">
                             <label for="emp_id_input" class="form-label">
                                 <span>Employee ID</span>
@@ -1075,7 +1075,7 @@
                     </div>
 
                     <!-- STEP 2: TOTP Verification / Enrollment Card -->
-                    <div id="empStep2" style="display: {% if employee_step == 'verify' %}block{% else %}none{% endif %};">
+                    <div id="empStep2" data-dyn-display="{% if employee_step == 'verify' %}block{% else %}none{% endif %}">
                         
                         <div class="d-flex align-items-center justify-content-between mb-2">
                             <span class="small fw-bold" id="empGreetingName">{{ emp.clean_name if emp else '' }}</span>
@@ -1083,7 +1083,7 @@
                         </div>
 
                         <!-- First Time Setup: QR Code -->
-                        <div id="firstTimeQrCard" class="totp-enrollment-card" style="display: {% if first_time %}block{% else %}none{% endif %};">
+                        <div id="firstTimeQrCard" class="totp-enrollment-card" data-dyn-display="{% if first_time %}block{% else %}none{% endif %}">
                             <div class="totp-step-badge">
                                 <i class="fas fa-qrcode"></i>
                                 <span>First-Time Setup Only</span>
@@ -1148,7 +1148,7 @@
                 </div>
 
                 <!-- ================= ADMIN ROLE FIELDS (Email + Password) ================= -->
-                <div id="adminRoleSection" style="display: {% if selected_role == 'admin' %}block{% else %}none{% endif %};">
+                <div id="adminRoleSection" data-dyn-display="{% if selected_role == 'admin' %}block{% else %}none{% endif %}">
                     
                     <div class="alert-box alert-info py-1 mb-2" style="font-size: 0.72rem;">
                         <i class="fas fa-info-circle" style="margin-top: 2px;"></i>
@@ -1330,7 +1330,25 @@
         </div>
     </div>
 
+    <div id="loginPageConfig" hidden data-cfg="{{ {
+        'checkUrl': url_for('api_auth_employee_check'),
+        'verifyUrl': url_for('api_auth_employee_verify'),
+        'dashboardUrl': url_for('dashboard'),
+        'infoUrl': url_for('api_auth_employee_info'),
+        'ticketUrl': url_for('api_auth_ticket_submit'),
+        'blockedModal': (true if blocked_modal is defined and blocked_modal else false),
+        'blockedEmployeeName': (blocked_employee_name or '') if blocked_employee_name is defined else '',
+        'resignedModal': (true if resigned_modal is defined and resigned_modal else false)
+    }|tojson|forceescape }}"></div>
     <script>
+        const LOGIN_CFG = JSON.parse(document.getElementById('loginPageConfig').dataset.cfg || '{}');
+        if (document.body.dataset.bgUrl) {
+            document.body.style.backgroundImage = 'url("' + document.body.dataset.bgUrl + '")';
+        }
+        document.querySelectorAll('[data-dyn-display]').forEach(function (el) {
+            el.style.display = el.dataset.dynDisplay;
+        });
+
         // DOM Elements
         const roleBtnEmployee = document.getElementById('roleBtnEmployee');
         const roleBtnAdmin = document.getElementById('roleBtnAdmin');
@@ -1388,7 +1406,7 @@
 
             try {
                 const empRemember = document.getElementById('empRemember');
-                const resp = await fetch('{{ url_for("api_auth_employee_check") }}', {
+                const resp = await fetch(LOGIN_CFG.checkUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1476,7 +1494,7 @@
                 clientAlert.style.display = 'none';
 
                 try {
-                    const resp = await fetch('{{ url_for("api_auth_employee_verify") }}', {
+                    const resp = await fetch(LOGIN_CFG.verifyUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ emp_id: empId, totp_token: token, remember: remember })
@@ -1484,7 +1502,7 @@
                     const data = await resp.json();
 
                     if (resp.ok && data.success) {
-                        window.location.href = data.redirect_url || '{{ url_for("dashboard") }}';
+                        window.location.href = data.redirect_url || LOGIN_CFG.dashboardUrl;
                     } else {
                         showClientAlert(data.error || 'Invalid TOTP code. Please check Zoho Auth.');
                         totpTokenInput.value = '';
@@ -1585,7 +1603,7 @@
         async function lookupEmployeeForTicket(empId) {
             if (!empId) return;
             try {
-                const resp = await fetch(`{{ url_for("api_auth_employee_info") }}?emp_id=${encodeURIComponent(empId)}`);
+                const resp = await fetch(`${LOGIN_CFG.infoUrl}?emp_id=${encodeURIComponent(empId)}`);
                 const data = await resp.json();
                 if (resp.ok && data.success) {
                     ticketCardName.textContent = data.name;
@@ -1619,7 +1637,7 @@
             ticketErrorAlert.style.display = 'none';
 
             try {
-                const resp = await fetch('{{ url_for("api_auth_ticket_submit") }}', {
+                const resp = await fetch(LOGIN_CFG.ticketUrl, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ emp_id: empId, remarks: remarks })
@@ -1659,43 +1677,49 @@
             if (e.target === supportModal) supportModal.style.display = 'none';
         });
 
-        {% if blocked_modal %}
-        window.addEventListener('DOMContentLoaded', function() {
-            const iconWrap = document.getElementById('modalIcon');
-            if (iconWrap) {
-                iconWrap.style.background = '#fee2e2';
-                iconWrap.style.color = '#ef4444';
-                iconWrap.innerHTML = '<i class="fas fa-user-lock" style="font-size: 20px;"></i>';
-            }
-            openLegacyModal(
-                'Access Blocked',
-                '<div style="text-align: center; padding: 4px 0;">' +
-                '<p style="font-size: 0.96rem; font-weight: 700; color: #dc2626; margin-bottom: 12px; line-height: 1.5;">You\'ve been blocked by the HR Admin. To unblock please reach to the HR Department.</p>' +
-                '<div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 12px; font-size: 0.80rem; color: #7f1d1d; text-align: left; margin-bottom: 8px;">' +
-                '<strong>Employee Account:</strong> {{ blocked_employee_name }}<br>' +
-                '<strong>Status:</strong> Temporarily Blocked by HR Admin<br>' +
-                '<strong>Assistance:</strong> Contact HR Administration directly.' +
-                '</div>' +
-                '</div>'
-            );
-        });
-        {% elif resigned_modal %}
-        window.addEventListener('DOMContentLoaded', function() {
-            const iconWrap = document.getElementById('modalIcon');
-            if (iconWrap) {
-                iconWrap.style.background = '#fef3c7';
-                iconWrap.style.color = '#d97706';
-                iconWrap.innerHTML = '<i class="fas fa-user-slash" style="font-size: 20px;"></i>';
-            }
-            openLegacyModal(
-                'Account Archived',
-                '<div style="text-align: center; padding: 4px 0;">' +
-                '<p style="font-size: 0.94rem; font-weight: 600; color: #b45309; margin-bottom: 12px; line-height: 1.5;">This employee account has been marked as Resigned and archived. Access has been suspended.</p>' +
-                '<p style="font-size: 0.80rem; color: #64748b; margin: 0;">Please contact the HR Department if you require access to historical records or separation documentation.</p>' +
-                '</div>'
-            );
-        });
-        {% endif %}
+        function _escapeLoginHtml(s) {
+            return String(s || '').replace(/[&<>"']/g, function (c) {
+                return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+            });
+        }
+
+        if (LOGIN_CFG.blockedModal) {
+            window.addEventListener('DOMContentLoaded', function () {
+                const iconWrap = document.getElementById('modalIcon');
+                if (iconWrap) {
+                    iconWrap.style.background = '#fee2e2';
+                    iconWrap.style.color = '#ef4444';
+                    iconWrap.innerHTML = '<i class="fas fa-user-lock" style="font-size: 20px;"></i>';
+                }
+                openLegacyModal(
+                    'Access Blocked',
+                    '<div style="text-align: center; padding: 4px 0;">' +
+                    '<p style="font-size: 0.96rem; font-weight: 700; color: #dc2626; margin-bottom: 12px; line-height: 1.5;">You\'ve been blocked by the HR Admin. To unblock please reach to the HR Department.</p>' +
+                    '<div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 12px; font-size: 0.80rem; color: #7f1d1d; text-align: left; margin-bottom: 8px;">' +
+                    '<strong>Employee Account:</strong> ' + _escapeLoginHtml(LOGIN_CFG.blockedEmployeeName) + '<br>' +
+                    '<strong>Status:</strong> Temporarily Blocked by HR Admin<br>' +
+                    '<strong>Assistance:</strong> Contact HR Administration directly.' +
+                    '</div>' +
+                    '</div>'
+                );
+            });
+        } else if (LOGIN_CFG.resignedModal) {
+            window.addEventListener('DOMContentLoaded', function () {
+                const iconWrap = document.getElementById('modalIcon');
+                if (iconWrap) {
+                    iconWrap.style.background = '#fef3c7';
+                    iconWrap.style.color = '#d97706';
+                    iconWrap.innerHTML = '<i class="fas fa-user-slash" style="font-size: 20px;"></i>';
+                }
+                openLegacyModal(
+                    'Account Archived',
+                    '<div style="text-align: center; padding: 4px 0;">' +
+                    '<p style="font-size: 0.94rem; font-weight: 600; color: #b45309; margin-bottom: 12px; line-height: 1.5;">This employee account has been marked as Resigned and archived. Access has been suspended.</p>' +
+                    '<p style="font-size: 0.80rem; color: #64748b; margin: 0;">Please contact the HR Department if you require access to historical records or separation documentation.</p>' +
+                    '</div>'
+                );
+            });
+        }
 
         // Desktop Live Clock
         function updateLiveDesktopClock() {

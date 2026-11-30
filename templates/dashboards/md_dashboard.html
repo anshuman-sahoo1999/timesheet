@@ -1001,7 +1001,7 @@
                     </div>
                 </div>
 
-                <h1 class="hero-title" id="greetingGreeting">
+                <h1 class="hero-title" id="greetingGreeting" data-user-name="{{ current_user.name }}">
                     Good Evening, {{ current_user.name }}
                 </h1>
                 <div class="hero-subtitle">
@@ -1094,7 +1094,9 @@
                             <div class="d-flex flex-wrap justify-content-end gap-2 pt-2 border-top">
                                 {% set p_crs = card.indent.change_requests | selectattr('status', 'equalto', 'Pending') | list if card.indent and card.indent.change_requests else [] %}
                                 <button type="button" class="btn btn-outline-dark btn-sm fw-semibold" style="border-radius: 6px;"
-                                        onclick='openChangeRequestLogModal({{ card.indent.id }}, {{ card.indent.project_name|tojson }})'>
+                                        data-indent-id="{{ card.indent.id }}"
+                                        data-project-name="{{ card.indent.project_name }}"
+                                        onclick="openChangeRequestLogModal(Number(this.dataset.indentId), this.dataset.projectName)">
                                     <i class="fas fa-code-branch me-1"></i>Change Request Log
                                     {% if p_crs|length > 0 %}<span class="badge bg-danger ms-1">{{ p_crs|length }}</span>{% endif %}
                                 </button>
@@ -1486,7 +1488,9 @@
                                     <div class="d-inline-flex flex-wrap justify-content-end gap-1">
                                         {% set p_crs = project.change_requests | selectattr('status', 'equalto', 'Pending') | list if project.change_requests else [] %}
                                         <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold" style="border-radius: 8px;"
-                                                onclick='openChangeRequestLogModal({{ project.id }}, {{ project.project_name|tojson }})'
+                                                data-indent-id="{{ project.id }}"
+                                                data-project-name="{{ project.project_name }}"
+                                                onclick="openChangeRequestLogModal(Number(this.dataset.indentId), this.dataset.projectName)"
                                                 title="Inspect & approve/reject Change Requests">
                                             <i class="fas fa-code-branch me-1"></i>Change Request Log
                                             {% if p_crs|length > 0 %}<span class="badge bg-danger ms-1">{{ p_crs|length }}</span>{% endif %}
@@ -1663,7 +1667,7 @@
                                         </div>
                                         <div>
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
-                                                <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal({{ emp.id }})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Click to open Employee Profile">{{ emp.clean_name or emp.name }}</a>
+                                                <a href="javascript:void(0)" data-emp-id="{{ emp.id }}" onclick="openCeoEmployeeProfileModal(Number(this.dataset.empId))" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Click to open Employee Profile">{{ emp.clean_name or emp.name }}</a>
                                                 {% if emp.emp_id %}
                                                 <span class="badge bg-light text-primary border border-primary-subtle px-2 py-0" style="font-size: 0.7rem;">{{ emp.emp_id }}</span>
                                                 {% endif %}
@@ -1798,7 +1802,7 @@
                                         <div>
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
                                                 {% if ts.employee %}
-                                                <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal({{ ts.employee.id }})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Click to open Employee Profile">{{ ts.employee.clean_name or ts.employee.name }}</a>
+                                                <a href="javascript:void(0)" data-emp-id="{{ ts.employee.id }}" onclick="openCeoEmployeeProfileModal(Number(this.dataset.empId))" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Click to open Employee Profile">{{ ts.employee.clean_name or ts.employee.name }}</a>
                                                 {% else %}
                                                 <strong class="text-dark">N/A</strong>
                                                 {% endif %}
@@ -1847,11 +1851,11 @@
                                     </span>
                                 </td>
                                 <td class="text-center text-nowrap">
-                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 shadow-sm" onclick="openMdTimesheetReviewModal({{ ts.id }})">
+                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 shadow-sm" data-ts-id="{{ ts.id }}" onclick="openMdTimesheetReviewModal(Number(this.dataset.tsId))">
                                         <i class="fas fa-eye me-1"></i>Review
                                     </button>
                                     {% if ts.status in ['Submitted', 'PM Approved'] %}
-                                    <button type="button" class="btn btn-sm btn-success rounded-pill px-3 py-1 ms-1 shadow-sm" onclick="mdVerifyApproveWeekly({{ ts.id }})">
+                                    <button type="button" class="btn btn-sm btn-success rounded-pill px-3 py-1 ms-1 shadow-sm" data-ts-id="{{ ts.id }}" onclick="mdVerifyApproveWeekly(Number(this.dataset.tsId))">
                                         <i class="fas fa-check me-1"></i>Verify
                                     </button>
                                     {% endif %}
@@ -2421,7 +2425,7 @@
         }
 
         if (greetingElem) {
-            greetingElem.textContent = `${greetingPrefix}, {{ current_user.name }}`;
+            greetingElem.textContent = `${greetingPrefix}, ${greetingElem.dataset.userName || ''}`;
         }
 
         // Initialize Live Location Weather & CEO base Rain Detection

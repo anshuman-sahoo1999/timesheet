@@ -66,7 +66,11 @@
                                 </td>
                                 <td class="text-end pe-4">
                                     <button class="btn btn-sm btn-outline-primary me-1" 
-                                            onclick="openEditCategoryModal({{ cat.id }}, '{{ cat.name }}', '{{ cat.description or '' }}', {{ 'true' if cat.is_active else 'false' }})">
+                                            data-cat-id="{{ cat.id }}"
+                                            data-cat-name="{{ cat.name }}"
+                                            data-cat-desc="{{ cat.description or '' }}"
+                                            data-cat-active="{{ 'true' if cat.is_active else 'false' }}"
+                                            onclick="openEditCategoryModal(Number(this.dataset.catId), this.dataset.catName, this.dataset.catDesc, this.dataset.catActive === 'true')">
                                         <i class="fas fa-edit"></i>
                                     </button>
                                     <form action="{{ url_for('delete_expenditure_category', id=cat.id) }}" method="POST" class="d-inline" onsubmit="return confirm('Are you sure you want to delete this category?');">

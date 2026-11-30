@@ -9,6 +9,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>{% block title %}PMS Ecometrix - Project Monitoring System{% endblock %}</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="app-login-url" content="{{ url_for('login') }}">
+    <meta name="app-logout-url" content="{{ url_for('logout') }}">
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -39,10 +41,14 @@
     <script>
         // Enforce session invalidation: if user logged out or navigated back after logout, kick to login immediately
         (function () {
+            function _metaUrl(name, fallback) {
+                var el = document.querySelector('meta[name="' + name + '"]');
+                return (el && el.getAttribute('content')) || fallback;
+            }
             window.handleUserLogout = function (event, el) {
                 if (event) event.preventDefault();
                 try { sessionStorage.setItem('is_logged_out', 'true'); } catch (e) { }
-                var target = (el && el.getAttribute('href')) ? el.getAttribute('href') : "{{ url_for('logout') }}";
+                var target = (el && el.getAttribute('href')) ? el.getAttribute('href') : _metaUrl('app-logout-url', '/logout');
                 window.location.replace(target);
                 return false;
             };
@@ -50,7 +56,7 @@
             function verifyAuthOnNavigation() {
                 try {
                     if (sessionStorage.getItem('is_logged_out') === 'true') {
-                        window.location.replace("{{ url_for('login') }}");
+                        window.location.replace(_metaUrl('app-login-url', '/login'));
                     }
                 } catch (e) { }
             }
@@ -59,7 +65,7 @@
                 try {
                     if (sessionStorage.getItem('is_logged_out') === 'true' || event.persisted || (window.performance && window.performance.navigation && window.performance.navigation.type === 2)) {
                         if (sessionStorage.getItem('is_logged_out') === 'true') {
-                            window.location.replace("{{ url_for('login') }}");
+                            window.location.replace(_metaUrl('app-login-url', '/login'));
                         } else {
                             // Re-verify freshness from server so Flask @login_required can intervene if session ended
                             window.location.reload();
@@ -1944,7 +1950,8 @@
 
                 <a href="{{ url_for('dashboard') }}" class="topbar-mobile-brand d-lg-none">
                     <img src="{{ url_for('static', filename='daylog_logo.png') }}" alt="DayLog"
-                        onerror="this.src='{{ url_for('static', filename='emc-logo.png') }}'">
+                        data-fallback-src="{{ url_for('static', filename='emc-logo.png') }}"
+                        onerror="this.onerror=null;if(this.dataset.fallbackSrc)this.src=this.dataset.fallbackSrc;">
                     <span class="topbar-mobile-brand-text">DayLog</span>
                 </a>
 
@@ -2819,7 +2826,43 @@
                 }
             };
 
+            window._getCsrfToken = function () {
+                const m = document.querySelector('meta[name="csrf-token"]');
+                return m ? (m.getAttribute('content') || '') : '';
+            };
+
+            window._applyDynamicStyles = function (root) {
+                const scope = root || document;
+                scope.querySelectorAll('[data-dyn-width]').forEach(function (el) {
+                    el.style.width = el.dataset.dynWidth;
+                });
+                scope.querySelectorAll('[data-dyn-display]').forEach(function (el) {
+                    el.style.display = el.dataset.dynDisplay;
+                });
+                scope.querySelectorAll('[data-dyn-bg]').forEach(function (el) {
+                    el.style.background = el.dataset.dynBg;
+                });
+                scope.querySelectorAll('[data-dyn-color]').forEach(function (el) {
+                    el.style.color = el.dataset.dynColor;
+                });
+                scope.querySelectorAll('[data-dyn-border]').forEach(function (el) {
+                    el.style.border = el.dataset.dynBorder;
+                });
+                scope.querySelectorAll('[data-dyn-border-imp]').forEach(function (el) {
+                    el.style.setProperty('border', el.dataset.dynBorderImp, 'important');
+                });
+                scope.querySelectorAll('[data-dyn-border-color-imp]').forEach(function (el) {
+                    el.style.setProperty('border-color', el.dataset.dynBorderColorImp, 'important');
+                });
+                scope.querySelectorAll('[data-bg-url]').forEach(function (el) {
+                    if (el.dataset.bgUrl) {
+                        el.style.backgroundImage = 'url("' + el.dataset.bgUrl + '")';
+                    }
+                });
+            };
+
             document.addEventListener('DOMContentLoaded', function () {
+                window._applyDynamicStyles(document);
                 window.initDdMmYyyyPickers(document);
             });
         })();

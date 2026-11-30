@@ -90,7 +90,10 @@
                 <div class="card h-100 border border-slate-200 rounded-3 shadow-sm hover-shadow transition"
                      style="border-left: 4px solid #0e8749 !important; cursor: grab;"
                      draggable="true" 
-                     ondragstart="handleCardDragStart(event, {{ emp.id }}, '{{ (emp.clean_name or emp.name)|replace("'", "\\'") }}')">
+                     data-emp-id="{{ emp.id }}"
+                     data-emp-name="{{ emp.clean_name or emp.name }}"
+                     data-mgr-id="{{ emp.manager_id or 0 }}"
+                     ondragstart="handleCardDragStart(event, Number(this.dataset.empId), this.dataset.empName)">
                     
                     <div class="card-body p-3 d-flex flex-column justify-content-between">
                         <div>
@@ -99,7 +102,10 @@
                                     {{ emp.emp_id }}
                                 </span>
                                 <button type="button" class="btn btn-sm btn-light border py-0 px-2 text-primary" 
-                                        onclick="openQuickReassignModal({{ emp.id }}, '{{ (emp.clean_name or emp.name)|replace("'", "\\'") }}', {{ emp.manager_id or 0 }})"
+                                        data-emp-id="{{ emp.id }}"
+                                        data-emp-name="{{ emp.clean_name or emp.name }}"
+                                        data-mgr-id="{{ emp.manager_id or 0 }}"
+                                        onclick="openQuickReassignModal(Number(this.dataset.empId), this.dataset.empName, Number(this.dataset.mgrId))"
                                         title="Change Manager">
                                     <i class="fas fa-user-edit small"></i>
                                 </button>
@@ -111,7 +117,7 @@
                                 </div>
                                 <div class="overflow-hidden">
                                     {% if current_user.role == 'MD' %}
-                                    <h6 class="fw-bold mb-0 text-dark text-truncate ceo-clickable-emp-name" onclick="openCeoEmployeeProfileModal({{ emp.id }})" title="Open Employee Profile ({{ emp.clean_name or emp.name }})">{{ emp.clean_name or emp.name }}</h6>
+                                    <h6 class="fw-bold mb-0 text-dark text-truncate ceo-clickable-emp-name" data-emp-id="{{ emp.id }}" onclick="openCeoEmployeeProfileModal(Number(this.dataset.empId))" title="Open Employee Profile ({{ emp.clean_name or emp.name }})">{{ emp.clean_name or emp.name }}</h6>
                                     {% else %}
                                     <h6 class="fw-bold mb-0 text-dark text-truncate" title="{{ emp.clean_name or emp.name }}">{{ emp.clean_name or emp.name }}</h6>
                                     {% endif %}
@@ -179,8 +185,9 @@
     </div>
 </div>
 
+<div id="hierarchyPageSeed" hidden data-is-ceo="{{ (current_user.role == 'MD')|tojson|forceescape }}"></div>
 <script>
-const IS_CEO = {{ (current_user.role == 'MD')|tojson }};
+const IS_CEO = JSON.parse(document.getElementById('hierarchyPageSeed').dataset.isCeo || 'false');
 let currentTreeData = [];
 let reassignModalInstance = null;
 
@@ -476,7 +483,7 @@ function handleCardDragStart(e, empId, empName) {
 }
 
 function updateReportingManager(empId, newManagerId) {
-    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const csrfToken = window._getCsrfToken();
 
     fetch('/api/hierarchy/update-manager', {
         method: 'POST',
@@ -523,7 +530,7 @@ function submitReassignManager() {
     const newMgrId = document.getElementById('modalNewManager').value;
     const alertBox = document.getElementById('reassignAlert');
 
-    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const csrfToken = window._getCsrfToken();
 
     fetch('/api/hierarchy/update-manager', {
         method: 'POST',

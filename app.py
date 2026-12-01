@@ -5815,14 +5815,37 @@ def manage_employees():
                                blocked_count=blocked_count,
                                archived_count=archived_count)
 
+def _parse_employee_doj(raw_val):
+    val = (raw_val or '').strip()
+    if not val:
+        return None
+    for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y'):
+        try:
+            return datetime.strptime(val, fmt).date()
+        except ValueError:
+            continue
+    return None
+
 @app.route('/employees/add', methods=['GET', 'POST'])
 @login_required
 @nocache
 def add_employee():
     if current_user.role not in ['HR', 'MD'] and not current_user.has_hr_permission('employee_create'):
         abort(403)
-    departments = Department.query.all()
+    departments = Department.query.order_by(Department.parent_department_id.isnot(None), Department.name).all()
     managers = Employee.query.filter(Employee.is_active == True).order_by(Employee.name).all()
+    dept_grades_map = _build_department_grades_map(departments)
+
+    def _render_add():
+        return render_template(
+            'employees/add_employee.html',
+            departments=departments,
+            managers=managers,
+            dept_grades_map=dept_grades_map,
+            selected_dept_id=request.form.get('department_id', '') if request.method == 'POST' else '',
+            selected_grade=request.form.get('salary_grade', '') if request.method == 'POST' else '',
+            selected_salary=request.form.get('monthly_salary', '') if request.method == 'POST' else ''
+        )
 
     if request.method == 'POST':
         name = clean_plain_text(request.form.get('name', ''))
@@ -5841,30 +5864,28 @@ def add_employee():
 
         if not name or not emp_id or not email:
             flash('Name, Employee ID, and Email are required fields.', 'danger')
-            return render_template('employees/add_employee.html', departments=departments, managers=managers)
+            return _render_add()
 
         if not password:
             import secrets
             password = secrets.token_urlsafe(16)
 
-        # Parse salary safely (handle empty string, commas, etc.)
-        salary_raw = request.form.get('monthly_salary', '').strip().replace(',', '')
-        if salary_raw:
-            try:
-                monthly_salary = float(salary_raw)
-            except ValueError:
-                flash('Monthly Salary must be a valid numeric value.', 'danger')
-                return render_template('employees/add_employee.html', departments=departments, managers=managers)
-        else:
-            monthly_salary = None
-
-        if not department_id:
+        if not department_id or not str(department_id).isdigit():
             flash('Department is required.', 'danger')
-            return render_template('employees/add_employee.html', departments=departments, managers=managers)
+            return _render_add()
         department = Department.query.get(int(department_id))
         if not department:
             flash('Selected department does not exist.', 'danger')
-            return render_template('employees/add_employee.html', departments=departments, managers=managers)
+            return _render_add()
+
+        salary_grade, monthly_salary, grade_err = _resolve_employee_grade_and_salary(
+            department,
+            request.form.get('salary_grade', ''),
+            request.form.get('monthly_salary', '')
+        )
+        if grade_err:
+            flash(grade_err, 'danger')
+            return _render_add()
 
         # Prevent duplicate emp_id or email
         existing_emp = Employee.query.filter(
@@ -5875,7 +5896,7 @@ def add_employee():
                 flash(f'An employee with ID "{emp_id}" already exists ({existing_emp.name}).', 'danger')
             else:
                 flash(f'An employee with email "{email}" already exists ({existing_emp.name}).', 'danger')
-            return render_template('employees/add_employee.html', departments=departments, managers=managers)
+            return _render_add()
 
         new_employee = Employee(
             name=name,
@@ -5887,9 +5908,9 @@ def add_employee():
             place=place or None,
             mobile=mobile or None,
             monthly_salary=monthly_salary,
-            salary_grade=clean_plain_text(request.form.get('salary_grade', '')) or None,
+            salary_grade=salary_grade,
             employment_type=clean_plain_text(request.form.get('employment_type', 'EMPLOYEE')) or 'EMPLOYEE',
-            date_of_joining=datetime.strptime(request.form.get('date_of_joining', '').strip(), '%Y-%m-%d').date() if request.form.get('date_of_joining', '').strip() else None,
+            date_of_joining=_parse_employee_doj(request.form.get('date_of_joining', '')),
             role=role,
             status='Active',
             is_active=True
@@ -5899,7 +5920,7 @@ def add_employee():
         db.session.commit()
         flash(f'Employee {name} ({emp_id}) added successfully!', 'success')
         return redirect(url_for('manage_employees'))
-    return render_template('employees/add_employee.html', departments=departments, managers=managers)
+    return _render_add()
 
 @app.route('/employees/edit/<int:emp_id>', methods=['GET', 'POST'])
 @login_required
@@ -5908,8 +5929,21 @@ def edit_employee(emp_id):
     if current_user.role not in ['HR', 'MD'] and not current_user.has_hr_permission('employee_edit'):
         abort(403)
     emp = Employee.query.get_or_404(emp_id)
-    departments = Department.query.all()
+    departments = Department.query.order_by(Department.parent_department_id.isnot(None), Department.name).all()
     managers = Employee.query.filter(Employee.is_active == True, Employee.id != emp.id).order_by(Employee.name).all()
+    dept_grades_map = _build_department_grades_map(departments)
+
+    def _render_edit():
+        return render_template(
+            'employees/edit_employee.html',
+            emp=emp,
+            departments=departments,
+            managers=managers,
+            dept_grades_map=dept_grades_map,
+            selected_dept_id=request.form.get('department_id', '') if request.method == 'POST' else (emp.department_id or ''),
+            selected_grade=request.form.get('salary_grade', '') if request.method == 'POST' else (emp.salary_grade or ''),
+            selected_salary=request.form.get('monthly_salary', '') if request.method == 'POST' else (emp.monthly_salary if emp.monthly_salary is not None else '')
+        )
 
     if request.method == 'POST':
         name = clean_plain_text(request.form.get('name', ''))
@@ -5934,26 +5968,27 @@ def edit_employee(emp_id):
                 flash(f'Another employee with ID "{new_emp_id}" already exists.', 'danger')
             else:
                 flash(f'Another employee with email "{email}" already exists.', 'danger')
-            return render_template('employees/edit_employee.html', emp=emp, departments=departments, managers=managers)
+            return _render_edit()
 
-        # Parse salary safely
-        salary_raw = request.form.get('monthly_salary', '').strip().replace(',', '')
-        if salary_raw:
-            try:
-                monthly_salary = float(salary_raw)
-            except ValueError:
-                flash('Monthly Salary must be a valid numeric value.', 'danger')
-                return render_template('employees/edit_employee.html', emp=emp, departments=departments, managers=managers)
-        else:
-            monthly_salary = None
-
-        if not department_id:
+        if not department_id or not str(department_id).isdigit():
             flash('Department is required.', 'danger')
-            return render_template('employees/edit_employee.html', emp=emp, departments=departments, managers=managers)
+            return _render_edit()
         department = Department.query.get(int(department_id))
         if not department:
             flash('Selected department does not exist.', 'danger')
-            return render_template('employees/edit_employee.html', emp=emp, departments=departments, managers=managers)
+            return _render_edit()
+
+        resolved_grade, monthly_salary, grade_err = _resolve_employee_grade_and_salary(
+            department,
+            request.form.get('salary_grade', emp.salary_grade or '') if 'salary_grade' in request.form else (emp.salary_grade or ''),
+            request.form.get('monthly_salary', ''),
+            orig_dept_id=emp.department_id,
+            orig_grade=emp.salary_grade,
+            orig_salary=emp.monthly_salary
+        )
+        if grade_err:
+            flash(grade_err, 'danger')
+            return _render_edit()
 
         emp.name = name
         emp.emp_id = new_emp_id
@@ -5963,16 +5998,15 @@ def edit_employee(emp_id):
         emp.mobile = mobile or None
         emp.monthly_salary = monthly_salary
         if 'salary_grade' in request.form:
-            emp.salary_grade = clean_plain_text(request.form.get('salary_grade', '')) or None
+            emp.salary_grade = resolved_grade
         if 'employment_type' in request.form:
             emp.employment_type = clean_plain_text(request.form.get('employment_type', 'EMPLOYEE')) or 'EMPLOYEE'
         if 'date_of_joining' in request.form:
             doj_val = request.form.get('date_of_joining', '').strip()
             if doj_val:
-                try:
-                    emp.date_of_joining = datetime.strptime(doj_val, '%Y-%m-%d').date()
-                except ValueError:
-                    pass
+                parsed_doj = _parse_employee_doj(doj_val)
+                if parsed_doj:
+                    emp.date_of_joining = parsed_doj
             else:
                 emp.date_of_joining = None
         emp.role = role
@@ -5987,7 +6021,7 @@ def edit_employee(emp_id):
         db.session.commit()
         flash(f'Employee {emp.name} updated successfully!', 'success')
         return redirect(url_for('manage_employees'))
-    return render_template('employees/edit_employee.html', emp=emp, departments=departments, managers=managers)
+    return _render_edit()
 
 @app.route('/employees/block/<int:emp_id>', methods=['POST'])
 @login_required
@@ -7695,6 +7729,161 @@ def api_get_subdepartments(dept_id):
     return jsonify({
         'success': True,
         'subdepartments': [{'id': s.id, 'name': s.name, 'short_code': s.short_code} for s in subdepts]
+    })
+
+_GRADE_PREFIX_ORDER = {'P': 0, 'M': 1, 'S': 2, 'E': 3}
+
+def _grade_sort_key(grade_name, salary=0.0):
+    """Sort corporate grades naturally (P-1..P-3, M-2..M-7, S-1..S-4, E-1..E-2)."""
+    text = (grade_name or '').strip()
+    m = re.match(r'^([A-Za-z]+)[-\s]*(\d+)(.*)$', text)
+    if m:
+        prefix = m.group(1).upper()
+        if prefix in _GRADE_PREFIX_ORDER:
+            return (0, _GRADE_PREFIX_ORDER[prefix], int(m.group(2)), m.group(3).lower(), text.lower())
+    return (1, 99, -float(salary or 0.0), text.lower(), '')
+
+def _resolve_scales_for_department(dept, root_rows_by_dept, sub_rows_by_dept, dept_by_id):
+    """Resolve effective ordered grade scales for a department, inheriting parent grades for sub-departments."""
+    if not dept:
+        return '', []
+    merged = {}
+    parent_dept = dept_by_id.get(dept.parent_department_id) if dept.parent_department_id else None
+    if dept.parent_department_id:
+        for r in root_rows_by_dept.get(dept.parent_department_id, []):
+            key = (r.grade_name or '').strip().upper()
+            if not key:
+                continue
+            merged[key] = {
+                'id': r.id,
+                'grade_name': (r.grade_name or '').strip(),
+                'salary': float(r.salary or 0.0),
+                'note': r.note or '',
+                'is_inherited': True,
+                'source_department': parent_dept.name if parent_dept else ''
+            }
+        direct_rows = sub_rows_by_dept.get(dept.id, []) + root_rows_by_dept.get(dept.id, [])
+    else:
+        direct_rows = root_rows_by_dept.get(dept.id, [])
+
+    has_direct = False
+    for r in direct_rows:
+        key = (r.grade_name or '').strip().upper()
+        if not key:
+            continue
+        has_direct = True
+        merged[key] = {
+            'id': r.id,
+            'grade_name': (r.grade_name or '').strip(),
+            'salary': float(r.salary or 0.0),
+            'note': r.note or '',
+            'is_inherited': False,
+            'source_department': dept.name
+        }
+
+    scales = sorted(merged.values(), key=lambda item: _grade_sort_key(item['grade_name'], item['salary']))
+    effective_name = (parent_dept.name if parent_dept and not has_direct else dept.name)
+    return effective_name, scales
+
+def _build_department_grades_map(departments):
+    """Build department_id -> ordered grade scales map with a single GradeSalaryMaster query."""
+    all_rows = GradeSalaryMaster.query.order_by(GradeSalaryMaster.id.asc()).all()
+    all_depts = Department.query.all()
+    dept_by_id = {d.id: d for d in all_depts}
+    root_rows_by_dept = {}
+    sub_rows_by_dept = {}
+    for row in all_rows:
+        if row.sub_department_id:
+            sub_rows_by_dept.setdefault(row.sub_department_id, []).append(row)
+        else:
+            root_rows_by_dept.setdefault(row.department_id, []).append(row)
+
+    result = {}
+    for d in departments:
+        dept_obj = dept_by_id.get(d.id, d)
+        effective_name, scales = _resolve_scales_for_department(
+            dept_obj, root_rows_by_dept, sub_rows_by_dept, dept_by_id
+        )
+        result[str(d.id)] = {
+            'department_id': d.id,
+            'department_name': d.name,
+            'effective_department_name': effective_name,
+            'grades': scales
+        }
+    return result
+
+def _get_department_grade_info(dept_id):
+    """Fetch (Department, effective_department_name, ordered_scales) for one department."""
+    if not dept_id:
+        return None, '', []
+    dept = Department.query.get(int(dept_id))
+    if not dept:
+        return None, '', []
+    dept_ids = [dept.id] + ([dept.parent_department_id] if dept.parent_department_id else [])
+    depts = Department.query.filter(Department.id.in_(dept_ids)).all()
+    dept_by_id = {d.id: d for d in depts}
+    rows = GradeSalaryMaster.query.filter(
+        (GradeSalaryMaster.department_id.in_(dept_ids)) |
+        (GradeSalaryMaster.sub_department_id == dept.id)
+    ).order_by(GradeSalaryMaster.id.asc()).all()
+    root_rows_by_dept = {}
+    sub_rows_by_dept = {}
+    for row in rows:
+        if row.sub_department_id:
+            sub_rows_by_dept.setdefault(row.sub_department_id, []).append(row)
+        else:
+            root_rows_by_dept.setdefault(row.department_id, []).append(row)
+    effective_name, scales = _resolve_scales_for_department(
+        dept, root_rows_by_dept, sub_rows_by_dept, dept_by_id
+    )
+    return dept, effective_name, scales
+
+def _resolve_employee_grade_and_salary(department, raw_grade, raw_salary,
+                                       orig_dept_id=None, orig_grade=None, orig_salary=None):
+    """Resolve authoritative (salary_grade, monthly_salary, error_msg) against GradeSalaryMaster."""
+    salary_raw = (raw_salary or '').strip().replace(',', '').replace('₹', '')
+    parsed_salary = None
+    if salary_raw:
+        try:
+            parsed_salary = float(salary_raw)
+        except ValueError:
+            return None, None, 'Monthly Salary must be a valid numeric value.'
+
+    grade_clean = clean_plain_text(raw_grade or '').strip()
+    _, _, scales = _get_department_grade_info(department.id)
+    scale_map = {s['grade_name'].strip().upper(): s for s in scales}
+
+    if grade_clean:
+        matched = scale_map.get(grade_clean.upper())
+        if matched:
+            return matched['grade_name'], float(matched['salary']), None
+        if (orig_grade is not None and orig_dept_id == department.id
+                and grade_clean.upper() == orig_grade.strip().upper()):
+            preserved_sal = orig_salary if orig_salary is not None else parsed_salary
+            return orig_grade, preserved_sal, None
+        if scales:
+            return None, None, f'Selected salary grade "{grade_clean}" is not configured for department "{department.name}".'
+        return grade_clean, parsed_salary, None
+
+    if scales:
+        if (orig_dept_id == department.id and not orig_grade
+                and orig_salary is not None and parsed_salary == orig_salary):
+            return None, orig_salary, None
+        return None, None, None
+    return None, parsed_salary, None
+
+@app.route('/api/departments/<int:dept_id>/grades', methods=['GET'])
+@login_required
+def api_get_department_grades(dept_id):
+    dept, effective_name, scales = _get_department_grade_info(dept_id)
+    if not dept:
+        return jsonify({'success': False, 'error': 'Department not found.', 'grades': []}), 404
+    return jsonify({
+        'success': True,
+        'department_id': dept.id,
+        'department_name': dept.name,
+        'effective_department_name': effective_name,
+        'grades': scales
     })
 
 # ----------------- Reporting Hierarchy Master -----------------

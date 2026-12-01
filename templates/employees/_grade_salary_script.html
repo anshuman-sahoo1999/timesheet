@@ -1,0 +1,283 @@
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const deptSelect = document.getElementById('department_id');
+    const gradeSelect = document.getElementById('salary_grade');
+    const salaryInput = document.getElementById('monthly_salary');
+    const gradeHint = document.getElementById('salaryGradeHint');
+    const salaryHint = document.getElementById('monthlySalaryHint');
+    const salaryFormatted = document.getElementById('monthlySalaryFormatted');
+    const lockBadge = document.getElementById('monthlySalaryLockBadge');
+
+    if (!deptSelect || !gradeSelect || !salaryInput) {
+        return;
+    }
+
+    let deptGradesMap = {};
+    let config = { initialDeptId: '', initialGrade: '', initialSalary: '', apiTemplate: '' };
+
+    try {
+        const bootEl = document.getElementById('deptGradesBootstrap');
+        if (bootEl && bootEl.textContent) {
+            deptGradesMap = JSON.parse(bootEl.textContent) || {};
+        }
+    } catch (e) {
+        deptGradesMap = {};
+    }
+
+    try {
+        const cfgEl = document.getElementById('employeeGradeConfig');
+        if (cfgEl && cfgEl.textContent) {
+            config = Object.assign(config, JSON.parse(cfgEl.textContent) || {});
+        }
+    } catch (e) {
+        // Keep safe defaults
+    }
+
+    const inrFormatter = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+    let fetchSeq = 0;
+
+    function formatAmountNumStr(val) {
+        if (val === null || val === undefined || val === '') {
+            return '';
+        }
+        const num = Number(val);
+        if (!Number.isFinite(num)) {
+            return '';
+        }
+        return Number.isInteger(num) ? String(num) : String(num);
+    }
+
+    function setFormattedBadge(val) {
+        if (!salaryFormatted) {
+            return;
+        }
+        const num = Number(val);
+        if (val !== '' && val !== null && val !== undefined && Number.isFinite(num) && num >= 0) {
+            salaryFormatted.textContent = '\u20B9 ' + inrFormatter.format(num) + ' / mo';
+            salaryFormatted.classList.remove('d-none');
+        } else {
+            salaryFormatted.textContent = '';
+            salaryFormatted.classList.add('d-none');
+        }
+    }
+
+    function setSalaryLockState(locked) {
+        salaryInput.readOnly = Boolean(locked);
+        if (locked) {
+            salaryInput.tabIndex = -1;
+            salaryInput.classList.add('bg-light', 'fw-semibold');
+            if (lockBadge) {
+                lockBadge.classList.remove('d-none');
+            }
+        } else {
+            salaryInput.removeAttribute('tabindex');
+            salaryInput.classList.remove('bg-light', 'fw-semibold');
+            if (lockBadge) {
+                lockBadge.classList.add('d-none');
+            }
+        }
+    }
+
+    function syncSalaryFromSelectedGrade(preserveSalaryIfEmpty) {
+        const opt = gradeSelect.options[gradeSelect.selectedIndex];
+        if (!opt || !opt.value) {
+            if (preserveSalaryIfEmpty !== undefined && preserveSalaryIfEmpty !== null && preserveSalaryIfEmpty !== '') {
+                const preserved = formatAmountNumStr(preserveSalaryIfEmpty);
+                salaryInput.value = preserved;
+                setFormattedBadge(preserved);
+            } else {
+                salaryInput.value = '';
+                setFormattedBadge('');
+            }
+            return;
+        }
+
+        const rawSal = opt.getAttribute('data-salary');
+        if (rawSal !== null && rawSal !== '') {
+            const cleanSal = formatAmountNumStr(rawSal);
+            salaryInput.value = cleanSal;
+            setFormattedBadge(cleanSal);
+        } else {
+            salaryInput.value = '';
+            setFormattedBadge('');
+        }
+    }
+
+    function renderGradesForDept(deptId, desiredGrade, isInitialLoad) {
+        const deptKey = String(deptId || '').trim();
+        gradeSelect.innerHTML = '';
+
+        if (!deptKey) {
+            gradeSelect.disabled = true;
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = '-- Select Department First --';
+            gradeSelect.appendChild(opt);
+            setSalaryLockState(true);
+            salaryInput.value = '';
+            salaryInput.placeholder = 'Auto-filled after Grade selection';
+            setFormattedBadge('');
+            if (gradeHint) {
+                gradeHint.textContent = 'Choose a Department above to view relevant Salary Grades.';
+            }
+            if (salaryHint) {
+                salaryHint.textContent = 'Automatically populated from Grade & Salary Master (non-editable).';
+            }
+            return;
+        }
+
+        const entry = deptGradesMap[deptKey] || { department_name: '', effective_department_name: '', grades: [] };
+        const grades = Array.isArray(entry.grades) ? entry.grades : [];
+        const targetUpper = String(desiredGrade || '').trim().toUpperCase();
+        const isOrigDept = String(config.initialDeptId || '') === deptKey;
+        let matchedVal = '';
+
+        if (grades.length > 0) {
+            gradeSelect.disabled = false;
+            const placeholderOpt = document.createElement('option');
+            placeholderOpt.value = '';
+            placeholderOpt.textContent = '-- Choose Salary Grade --';
+            gradeSelect.appendChild(placeholderOpt);
+
+            grades.forEach(function(g) {
+                const opt = document.createElement('option');
+                opt.value = g.grade_name;
+                opt.setAttribute('data-salary', formatAmountNumStr(g.salary));
+                opt.textContent = g.note ? (g.grade_name + ' \u2014 ' + g.note) : g.grade_name;
+                if (targetUpper && g.grade_name.trim().toUpperCase() === targetUpper) {
+                    matchedVal = g.grade_name;
+                }
+                gradeSelect.appendChild(opt);
+            });
+
+            if (isInitialLoad && isOrigDept && config.initialGrade && !matchedVal) {
+                const legacyOpt = document.createElement('option');
+                legacyOpt.value = config.initialGrade;
+                legacyOpt.setAttribute('data-legacy', '1');
+                legacyOpt.setAttribute('data-salary', formatAmountNumStr(config.initialSalary));
+                legacyOpt.textContent = config.initialGrade + ' (Current Saved)';
+                gradeSelect.appendChild(legacyOpt);
+                matchedVal = config.initialGrade;
+            }
+
+            gradeSelect.value = matchedVal;
+            setSalaryLockState(true);
+            salaryInput.placeholder = 'Auto-filled from selected Grade';
+
+            const preserveSal = (isInitialLoad && isOrigDept && !matchedVal && config.initialSalary !== '')
+                ? config.initialSalary
+                : '';
+            syncSalaryFromSelectedGrade(preserveSal);
+
+            if (gradeHint) {
+                if (entry.effective_department_name && entry.effective_department_name !== entry.department_name) {
+                    gradeHint.textContent = 'Loaded ' + grades.length + ' pay grades (inherited from ' + entry.effective_department_name + ').';
+                } else {
+                    gradeHint.textContent = 'Loaded ' + grades.length + ' pay grades for ' + (entry.department_name || 'selected department') + '.';
+                }
+            }
+            if (salaryHint) {
+                salaryHint.textContent = 'Automatically populated from Grade & Salary Master (non-editable).';
+            }
+        } else {
+            if (isInitialLoad && isOrigDept && config.initialGrade) {
+                gradeSelect.disabled = false;
+                const legacyOpt = document.createElement('option');
+                legacyOpt.value = config.initialGrade;
+                legacyOpt.setAttribute('data-legacy', '1');
+                legacyOpt.setAttribute('data-salary', formatAmountNumStr(config.initialSalary));
+                legacyOpt.textContent = config.initialGrade + ' (Current Saved)';
+                gradeSelect.appendChild(legacyOpt);
+                gradeSelect.value = config.initialGrade;
+            } else {
+                gradeSelect.disabled = true;
+                const emptyOpt = document.createElement('option');
+                emptyOpt.value = '';
+                emptyOpt.textContent = '-- No Grades Configured for Department --';
+                gradeSelect.appendChild(emptyOpt);
+            }
+
+            setSalaryLockState(false);
+            salaryInput.placeholder = 'Leave empty if undisclosed';
+            if (isInitialLoad && isOrigDept && config.initialSalary !== '') {
+                const sal = formatAmountNumStr(config.initialSalary);
+                salaryInput.value = sal;
+                setFormattedBadge(sal);
+            } else {
+                salaryInput.value = '';
+                setFormattedBadge('');
+            }
+
+            if (gradeHint) {
+                gradeHint.textContent = 'No grades configured for ' + (entry.department_name || 'this department') + ' in Grade & Salary Master.';
+            }
+            if (salaryHint) {
+                salaryHint.textContent = 'No grade scale mapped for this department — optional manual entry allowed.';
+            }
+        }
+    }
+
+    function refreshDeptFromApi(deptId) {
+        if (!deptId || !config.apiTemplate) {
+            return;
+        }
+        const url = config.apiTemplate.replace('/0/grades', '/' + encodeURIComponent(deptId) + '/grades');
+        const token = ++fetchSeq;
+        fetch(url, { headers: { 'Accept': 'application/json' } })
+            .then(function(res) { return res.ok ? res.json() : null; })
+            .then(function(data) {
+                if (!data || !data.success || token !== fetchSeq || String(deptSelect.value) !== String(deptId)) {
+                    return;
+                }
+                const prevJson = JSON.stringify((deptGradesMap[String(deptId)] && deptGradesMap[String(deptId)].grades) || []);
+                const nextJson = JSON.stringify(data.grades || []);
+                deptGradesMap[String(deptId)] = {
+                    department_id: data.department_id,
+                    department_name: data.department_name,
+                    effective_department_name: data.effective_department_name,
+                    grades: data.grades || []
+                };
+                if (prevJson !== nextJson) {
+                    const currentSelectedGrade = gradeSelect.value;
+                    renderGradesForDept(deptId, currentSelectedGrade, false);
+                }
+            })
+            .catch(function() {
+                // Keep bootstrap data if offline/transient error
+            });
+    }
+
+    deptSelect.addEventListener('change', function() {
+        const deptId = this.value;
+        renderGradesForDept(deptId, '', false);
+        if (deptId) {
+            refreshDeptFromApi(deptId);
+        }
+    });
+
+    gradeSelect.addEventListener('change', function() {
+        syncSalaryFromSelectedGrade('');
+    });
+
+    salaryInput.addEventListener('wheel', function() {
+        if (salaryInput.readOnly) {
+            salaryInput.blur();
+        }
+    });
+
+    salaryInput.addEventListener('keydown', function(e) {
+        if (salaryInput.readOnly && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+        }
+    });
+
+    salaryInput.addEventListener('input', function() {
+        if (!salaryInput.readOnly) {
+            setFormattedBadge(salaryInput.value);
+        }
+    });
+
+    const initialDept = deptSelect.value || config.initialDeptId || '';
+    renderGradesForDept(initialDept, config.initialGrade || '', true);
+});
+</script>

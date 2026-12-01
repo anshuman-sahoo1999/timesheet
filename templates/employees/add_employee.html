@@ -102,7 +102,7 @@
                                     <select class="form-select border-start-0 ps-1" id="department_id" name="department_id" required>
                                         <option value="">-- Choose Department --</option>
                                         {% for dept in departments %}
-                                        <option value="{{ dept.id }}">{{ dept.name }}</option>
+                                        <option value="{{ dept.id }}" {% if (selected_dept_id|string) == (dept.id|string) %}selected{% endif %}>{{ dept.name }}{% if dept.parent %} ({{ dept.parent.name }}){% endif %}</option>
                                         {% endfor %}
                                     </select>
                                 </div>
@@ -188,8 +188,11 @@
                                 </label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light border-end-0 text-muted"><i class="fas fa-layer-group"></i></span>
-                                    <input type="text" class="form-control border-start-0 ps-1" id="salary_grade" name="salary_grade" placeholder="e.g. M-5, S-1, S-4, P-1">
+                                    <select class="form-select border-start-0 ps-1" id="salary_grade" name="salary_grade" disabled>
+                                        <option value="">-- Select Department First --</option>
+                                    </select>
                                 </div>
+                                <div class="form-text small text-muted" id="salaryGradeHint">Choose a Department above to view relevant Salary Grades.</div>
                             </div>
 
                             <div class="col-md-6">
@@ -217,13 +220,14 @@
 
                             <div class="col-md-6">
                                 <label for="monthly_salary" class="form-label fw-semibold text-secondary small">
-                                    Monthly Salary (INR) <span class="badge bg-light text-muted fw-normal ms-1">Optional</span>
+                                    Monthly Salary (INR) <span class="badge bg-secondary-subtle text-secondary fw-normal ms-1" id="monthlySalaryLockBadge"><i class="fas fa-lock me-1"></i>Auto / Locked</span>
                                 </label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light border-end-0 text-muted"><i class="fas fa-rupee-sign"></i></span>
-                                    <input type="number" step="any" min="0" class="form-control border-start-0 ps-1" id="monthly_salary" name="monthly_salary" placeholder="Leave empty if undisclosed">
+                                    <input type="number" step="any" min="0" class="form-control border-start-0 ps-1 bg-light fw-semibold" id="monthly_salary" name="monthly_salary" placeholder="Auto-filled after Grade selection" readonly tabindex="-1">
+                                    <span class="input-group-text bg-light text-success fw-semibold d-none" id="monthlySalaryFormatted"></span>
                                 </div>
-                                <div class="form-text small text-muted">You can leave this blank. It safely defaults to unassigned.</div>
+                                <div class="form-text small text-muted" id="monthlySalaryHint">Automatically populated from Grade &amp; Salary Master (non-editable).</div>
                             </div>
                         </div>
 
@@ -242,4 +246,7 @@
         </div>
     </div>
 </div>
+<script type="application/json" id="deptGradesBootstrap">{{ dept_grades_map | tojson }}</script>
+<script type="application/json" id="employeeGradeConfig">{{ {'initialDeptId': selected_dept_id or '', 'initialGrade': selected_grade or '', 'initialSalary': selected_salary if selected_salary is not none else '', 'apiTemplate': url_for('api_get_department_grades', dept_id=0)} | tojson }}</script>
+{% include "employees/_grade_salary_script.html" %}
 {% endblock %}

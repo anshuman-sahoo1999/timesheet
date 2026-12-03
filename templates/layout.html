@@ -256,6 +256,7 @@
             width: 38px;
             height: 38px;
             border-radius: 50%;
+            overflow: hidden;
             background: #10b981;
             color: #ffffff;
             font-weight: 700;
@@ -664,6 +665,7 @@
             width: 36px;
             height: 36px;
             border-radius: 9px;
+            overflow: hidden;
             background: linear-gradient(135deg, var(--primary-emerald), #10b981);
             color: #ffffff;
             font-weight: 700;
@@ -1587,8 +1589,12 @@
 
         <!-- Sidebar User Profile Card -->
         <div class="sidebar-user-card">
-            <div class="user-avatar">
+            <div class="user-avatar" id="sidebarAvatarBox">
+                {% if current_user.has_profile_photo %}
+                <img src="{{ current_user.profile_photo_url }}" alt="{{ current_user.initials }}" class="portal-avatar-img">
+                {% else %}
                 {{ current_user.initials if current_user.initials is defined else (current_user.name|initials) }}
+                {% endif %}
             </div>
             <div class="user-info-text">
                 <span class="user-full-name">{{ current_user.clean_name if current_user.clean_name is defined else
@@ -1659,10 +1665,11 @@
             {% else %}
 
             <!-- SECTION 2: PROJECTS & WORK ORDERS -->
-            {% if current_user.role != 'HR' %}
+            {% if current_user.role in ['MD', 'BD', 'Admin', 'FINANCE', 'Finance', 'PM'] or is_assigned_pm %}
             <div class="nav-section-label">Projects & Orders</div>
 
-            <!-- Tab: Job Indents (Accordion Sub-Tabs) -->
+            <!-- Tab: Job Indents (Strictly BD / MD / Finance / Admin — never employees or PMs) -->
+            {% if current_user.role in ['MD', 'BD', 'Admin', 'FINANCE', 'Finance'] %}
             <div class="nav-item-tab">
                 <a class="nav-tab-link {{ 'active' if 'indent' in request.endpoint or 'project' in request.endpoint }}"
                     data-bs-toggle="collapse" href="#subnavIndents" role="button"
@@ -1691,9 +1698,10 @@
                     </div>
                 </div>
             </div>
+            {% endif %}
 
-            <!-- Tab: Job Cards (Accordion Sub-Tabs) -->
-            {% if current_user.role not in ['BD', 'Finance', 'FINANCE', 'HR'] %}
+            <!-- Tab: Job Cards (Strictly MD / Admin / PM / Assigned PM) -->
+            {% if current_user.role in ['MD', 'Admin', 'PM'] or is_assigned_pm %}
             <div class="nav-item-tab">
                 <a class="nav-tab-link {{ 'active' if 'card' in request.endpoint }}" data-bs-toggle="collapse"
                     href="#subnavCards" role="button"
@@ -2000,9 +2008,13 @@
                 <div class="dropdown">
                     <button class="user-dropdown-btn" type="button" id="userMenuDropdown" data-bs-toggle="dropdown"
                         aria-expanded="false">
-                        <div class="topbar-avatar">
+                        <div class="topbar-avatar" id="topbarAvatarBox">
+                            {% if current_user.has_profile_photo %}
+                            <img src="{{ current_user.profile_photo_url }}" alt="{{ current_user.initials }}" class="portal-avatar-img">
+                            {% else %}
                             {{ current_user.initials if current_user.initials is defined else
                             (current_user.name|initials) }}
+                            {% endif %}
                         </div>
                         <div class="d-none d-md-flex flex-column text-start">
                             <span style="font-size: 0.85rem; font-weight: 700; color: #1e293b;">{{
@@ -2022,6 +2034,8 @@
                         </li>
                         <li><a class="dropdown-item py-2" href="{{ url_for('dashboard') }}"><i
                                     class="fas fa-home me-2 text-muted"></i>Dashboard</a></li>
+                        <li><button type="button" class="dropdown-item py-2 d-flex align-items-center" id="btnOpenEditProfileModal"><i
+                                    class="fas fa-user-edit me-2 text-primary"></i><span>Edit Profile</span></button></li>
                         {% if current_user.role not in ['MD', 'HR', 'BD', 'Finance', 'FINANCE', 'IT', 'IT_ADMIN'] %}
                         <li><a class="dropdown-item py-2" href="{{ url_for('log_timesheet') }}"><i
                                     class="fas fa-clock me-2 text-muted"></i>Log Timesheet</a></li>
@@ -2937,6 +2951,9 @@
     </script>
     {% if current_user.is_authenticated and current_user.role == 'MD' %}
     {% include 'partials/ceo_employee_profile_modal.html' %}
+    {% endif %}
+    {% if current_user.is_authenticated %}
+    {% include 'partials/portal_engagement_widgets.html' %}
     {% endif %}
     {% block scripts %}{% endblock %}
 </body>

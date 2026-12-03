@@ -61,7 +61,7 @@ import threading
 import time
 from collections import defaultdict
 from sqlalchemy import func, or_, text
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, deferred
 
 # Performance monitoring and caching
 def performance_monitor(func):
@@ -246,19 +246,28 @@ def inject_notifications():
         # HR can see all pending timesheets
         pending_timesheets_count = WeeklyTimesheet.query.filter_by(status='Submitted').count()
     
-    elif current_user.role == 'Employee':
+    elif current_user.role in ['EMP', 'Employee']:
         # Employees can see their own pending timesheets
         pending_timesheets_count = WeeklyTimesheet.query.filter_by(
             employee_id=current_user.id, 
             status='Submitted'
         ).count()
 
+    is_assigned_pm = False
+    if current_user.role == 'PM' or current_user.role in ['EMP', 'Employee']:
+        is_assigned_pm = JobIndent.query.filter_by(project_manager_id=current_user.id).first() is not None
+
+    now_ist_ctx = datetime.utcnow() + timedelta(hours=5, minutes=30)
+
     return {
         'pending_indent_count': pending_indent_count,
         'submitted_card_count': submitted_card_count,
         'timesheets_to_verify_count': timesheets_to_verify_count,
         'pending_timesheets_count': pending_timesheets_count,
-        'unread_notifications_count': unread_notifications_count
+        'unread_notifications_count': unread_notifications_count,
+        'is_assigned_pm': is_assigned_pm,
+        'today_birthday_flag': bool(getattr(current_user, 'is_birthday_today', False)),
+        'today_ist_iso': now_ist_ctx.date().strftime('%Y-%m-%d')
     }
 
 # Custom Jinja filter for currency formatting
@@ -480,7 +489,11 @@ class Employee(UserMixin, db.Model):
     is_active = db.Column(db.Boolean, default=True)
     manager_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True)
     date_of_joining = db.Column(db.Date, nullable=True)
+    date_of_birth = db.Column(db.Date, nullable=True)
     employment_type = db.Column(db.String(50), default='EMPLOYEE')
+    profile_photo_data = deferred(db.Column(db.LargeBinary, nullable=True))
+    profile_photo_mime = db.Column(db.String(50), nullable=True)
+    profile_photo_updated_at = db.Column(db.DateTime, nullable=True)
     # Passwordless TOTP authentication fields
     totp_secret = db.Column(db.String(64), nullable=True)
     totp_enabled = db.Column(db.Boolean, default=False)
@@ -515,6 +528,32 @@ class Employee(UserMixin, db.Model):
     @property
     def join_date(self):
         return self.date_of_joining
+
+    @property
+    def has_profile_photo(self):
+        return bool(self.profile_photo_mime)
+
+    @property
+    def profile_photo_url(self):
+        if not self.profile_photo_mime:
+            return None
+        ts = int(self.profile_photo_updated_at.timestamp()) if self.profile_photo_updated_at else 1
+        return f"/api/employee/{self.id}/photo?v={ts}"
+
+    @property
+    def is_birthday_today(self):
+        if not self.date_of_birth:
+            return False
+        now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+        today_ist = now_ist.date()
+        dob = self.date_of_birth
+        if dob.month == today_ist.month and dob.day == today_ist.day:
+            return True
+        if dob.month == 2 and dob.day == 29:
+            import calendar
+            if not calendar.isleap(today_ist.year) and today_ist.month == 2 and today_ist.day == 28:
+                return True
+        return False
 
     @property
     def clean_name(self):
@@ -1405,6 +1444,10 @@ def _ensure_text_column_migrations():
                     ("employee", "totp_exempt", "BOOLEAN NOT NULL DEFAULT FALSE"),
                     ("employee", "totp_exempt_at", "TIMESTAMP"),
                     ("employee", "totp_exempt_by", "VARCHAR(120)"),
+                    ("employee", "date_of_birth", "DATE"),
+                    ("employee", "profile_photo_data", "BYTEA"),
+                    ("employee", "profile_photo_mime", "VARCHAR(50)"),
+                    ("employee", "profile_photo_updated_at", "TIMESTAMP"),
                 ]
                 for tbl, col, ddl in extra_cols:
                     conn.execute(sa_text(f'ALTER TABLE "{tbl}" ADD COLUMN IF NOT EXISTS "{col}" {ddl}'))
@@ -1438,6 +1481,10 @@ def _ensure_text_column_migrations():
                 ("employee", "totp_exempt", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("employee", "totp_exempt_at", "DATETIME"),
                 ("employee", "totp_exempt_by", "VARCHAR(120)"),
+                ("employee", "date_of_birth", "DATE"),
+                ("employee", "profile_photo_data", "BLOB"),
+                ("employee", "profile_photo_mime", "VARCHAR(50)"),
+                ("employee", "profile_photo_updated_at", "DATETIME"),
             ]
             with db.engine.begin() as conn:
                 for tbl, col, ddl in extra_sqlite:
@@ -3050,7 +3097,7 @@ def api_clients():
 @app.route('/job-indents/manage')
 @login_required
 def manage_job_indents():
-    if current_user.role not in ['MD', 'PM', 'BD', 'Admin', 'FINANCE', 'Finance']:
+    if current_user.role not in ['MD', 'BD', 'Admin', 'FINANCE', 'Finance']:
         abort(403)
     
     status_filter = request.args.get('status', '').strip()
@@ -3071,7 +3118,11 @@ def view_indent_details(indent_id):
         return redirect(url_for('manage_job_indents'))
 
     indent = JobIndent.query.get_or_404(indent_id)
-    if current_user.role not in ['MD', 'PM', 'Admin', 'HR', 'FINANCE', 'Finance']:
+    if current_user.role in ['MD', 'Admin', 'FINANCE', 'Finance']:
+        pass
+    elif current_user.role == 'PM' and indent.project_manager_id == current_user.id:
+        pass
+    else:
         abort(403)
     
     jc = indent.job_card
@@ -5015,21 +5066,30 @@ def edit_job_card(card_id):
 @login_required
 @nocache
 def manage_job_cards():
-    if current_user.role not in ['MD', 'PM']:
+    if current_user.role not in ['MD', 'Admin', 'PM']:
         abort(403)
     
-    submitted_cards = JobCard.query.filter_by(status='Submitted').all()
+    if current_user.role in ['MD', 'Admin']:
+        submitted_cards = JobCard.query.filter_by(status='Submitted').all()
+    else:
+        submitted_cards = (
+            JobCard.query.join(JobIndent)
+            .filter(JobCard.status == 'Submitted', JobIndent.project_manager_id == current_user.id)
+            .all()
+        )
     return render_template('job_cards/manage_job_cards.html', job_cards=submitted_cards)
 
 @app.route('/job-card/view/<int:card_id>')
 @login_required
 @nocache
 def view_job_card_details(card_id):
-    if current_user.role not in ['MD', 'PM']:
+    if current_user.role not in ['MD', 'Admin', 'PM']:
         abort(403)
     
     job_card = JobCard.query.get_or_404(card_id)
     indent = job_card.indent
+    if current_user.role == 'PM' and (not indent or indent.project_manager_id != current_user.id):
+        abort(403)
     
     # Parse JSON fields safely
     milestones = []
@@ -9306,10 +9366,12 @@ def start_scheduler():
 @login_required
 def calculate_job_card_profit(indent_id):
     """Advanced profit calculation with overhead and risk factors"""
-    if current_user.role not in ['PM', 'MD']:
+    if current_user.role not in ['PM', 'MD', 'Admin']:
         abort(403)
     
     indent = JobIndent.query.get_or_404(indent_id)
+    if current_user.role == 'PM' and indent.project_manager_id != current_user.id:
+        abort(403)
     job_card = indent.job_card
     
     if not job_card:
@@ -9367,10 +9429,12 @@ def calculate_job_card_profit(indent_id):
 @login_required
 def validate_job_card(indent_id):
     """Validate job card for completeness and accuracy"""
-    if current_user.role not in ['PM', 'MD']:
+    if current_user.role not in ['PM', 'MD', 'Admin']:
         abort(403)
     
     indent = JobIndent.query.get_or_404(indent_id)
+    if current_user.role == 'PM' and indent.project_manager_id != current_user.id:
+        abort(403)
     job_card = indent.job_card
     
     if not job_card:
@@ -9427,10 +9491,12 @@ def validate_job_card(indent_id):
 @login_required
 def auto_calculate_job_card(indent_id):
     """Automatically calculate job card values based on assignments"""
-    if current_user.role not in ['PM', 'MD']:
+    if current_user.role not in ['PM', 'MD', 'Admin']:
         abort(403)
     
     indent = JobIndent.query.get_or_404(indent_id)
+    if current_user.role == 'PM' and indent.project_manager_id != current_user.id:
+        abort(403)
     job_card = indent.job_card
     
     if not job_card:
@@ -10279,10 +10345,12 @@ def api_employee_timesheets(employee_id):
 @login_required
 def api_project_timesheets(project_id):
     """API endpoint for project timesheets"""
-    if current_user.role not in ['PM', 'MD']:
+    if current_user.role not in ['PM', 'MD', 'Admin']:
         abort(403)
     
     project = JobIndent.query.get_or_404(project_id)
+    if current_user.role == 'PM' and project.project_manager_id != current_user.id:
+        abort(403)
     
     # Get all tasks for this project
     tasks = Task.query.join(JobCard).filter(JobCard.job_indent_id == project_id).all()
@@ -12839,6 +12907,301 @@ def api_it_totp_exempt_update():
         'updated_employees': updated_items,
         'totp_exempt_count': total_exempt,
         'message': msg
+    })
+
+
+_MAX_PROFILE_PHOTO_BYTES = 4 * 1024 * 1024  # 4 MB
+_ALLOWED_PROFILE_PHOTO_EXTS = {'.jpg', '.jpeg', '.png'}
+
+TIMESHEET_INSPIRATION_QUOTES = (
+    "Consistency turns daily effort into lasting excellence.",
+    "Small daily logs build the big picture of extraordinary teamwork.",
+    "Discipline on the small things each day leads to mastery over time.",
+    "Every timely timesheet keeps projects clear, aligned, and thriving.",
+    "Excellence isn't an act, it's a daily habit — keep logging proudly!",
+    "Reliability is the quiet superpower behind every successful project.",
+    "Great teams run on transparency, trust, and timely daily updates.",
+    "Show up, log your progress, and celebrate the momentum you create.",
+)
+
+
+def _detect_verified_image_mime(raw_bytes, filename):
+    """Validate extension and binary signature strictly for JPG/JPEG/PNG images."""
+    if not raw_bytes or not filename:
+        return None
+    ext = os.path.splitext(filename.strip())[1].lower()
+    if ext not in _ALLOWED_PROFILE_PHOTO_EXTS:
+        return None
+    if ext in ('.jpg', '.jpeg') and raw_bytes.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if ext == '.png' and raw_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    return None
+
+
+@app.route('/api/employee/<int:emp_id>/photo', methods=['GET'])
+@login_required
+def api_employee_photo(emp_id):
+    emp = Employee.query.get_or_404(emp_id)
+    photo_bytes = emp.profile_photo_data
+    mime = emp.profile_photo_mime
+    if not photo_bytes or not mime:
+        abort(404)
+    resp = make_response(photo_bytes)
+    resp.headers['Content-Type'] = mime
+    resp.headers['Cache-Control'] = 'private, max-age=300'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@app.route('/api/profile/me', methods=['GET'])
+@login_required
+def api_profile_me():
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    return jsonify({
+        'success': True,
+        'profile': {
+            'id': current_user.id,
+            'emp_id': current_user.emp_id,
+            'name': current_user.clean_name or current_user.name,
+            'email': current_user.email,
+            'designation': current_user.designation or ('CEO' if current_user.role == 'MD' else current_user.role),
+            'department': current_user.department.name if current_user.department else 'General',
+            'date_of_birth': current_user.date_of_birth.strftime('%Y-%m-%d') if current_user.date_of_birth else '',
+            'date_of_birth_display': current_user.date_of_birth.strftime('%d/%m/%Y') if current_user.date_of_birth else '',
+            'has_profile_photo': current_user.has_profile_photo,
+            'profile_photo_url': current_user.profile_photo_url,
+            'initials': current_user.initials,
+            'is_birthday_today': current_user.is_birthday_today,
+            'today_ist_iso': now_ist.date().strftime('%Y-%m-%d')
+        }
+    })
+
+
+@app.route('/api/profile/update', methods=['POST'])
+@login_required
+def api_profile_update():
+    """Allow any logged-in user to update ONLY their own profile photo (<=4MB JPG/JPEG/PNG) and DOB."""
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    today_ist = now_ist.date()
+
+    photo_file = request.files.get('profile_photo')
+    remove_photo = (request.form.get('remove_photo', '') or '').strip() == '1'
+
+    if photo_file and photo_file.filename:
+        raw_bytes = photo_file.read(_MAX_PROFILE_PHOTO_BYTES + 1)
+        if len(raw_bytes) > _MAX_PROFILE_PHOTO_BYTES:
+            return jsonify({'success': False, 'error': 'Profile photo must be within 4 MB.'}), 400
+        if len(raw_bytes) == 0:
+            return jsonify({'success': False, 'error': 'Uploaded image file is empty.'}), 400
+        mime = _detect_verified_image_mime(raw_bytes, photo_file.filename)
+        if not mime:
+            return jsonify({'success': False, 'error': 'Invalid file format. Only JPG, JPEG, and PNG images are allowed.'}), 400
+        current_user.profile_photo_data = raw_bytes
+        current_user.profile_photo_mime = mime
+        current_user.profile_photo_updated_at = datetime.utcnow()
+    elif remove_photo:
+        current_user.profile_photo_data = None
+        current_user.profile_photo_mime = None
+        current_user.profile_photo_updated_at = datetime.utcnow()
+
+    if 'date_of_birth' in request.form:
+        dob_raw = (request.form.get('date_of_birth') or '').strip()
+        if dob_raw:
+            parsed_dob = _parse_employee_doj(dob_raw)
+            if not parsed_dob:
+                return jsonify({'success': False, 'error': 'Invalid Date of Birth. Use DD/MM/YYYY format.'}), 400
+            if parsed_dob > today_ist or parsed_dob.year < 1920:
+                return jsonify({'success': False, 'error': 'Date of Birth must be a valid past date.'}), 400
+            current_user.date_of_birth = parsed_dob
+        else:
+            current_user.date_of_birth = None
+
+    db.session.commit()
+    log_audit_trail(
+        'PROFILE_SELF_UPDATED',
+        table_name='employee',
+        record_id=current_user.id,
+        new_values={
+            'has_profile_photo': current_user.has_profile_photo,
+            'date_of_birth': current_user.date_of_birth.isoformat() if current_user.date_of_birth else None,
+        },
+        user_id=current_user.id
+    )
+
+    return jsonify({
+        'success': True,
+        'message': 'Profile updated successfully!',
+        'clean_name': current_user.clean_name or current_user.name,
+        'initials': current_user.initials,
+        'has_profile_photo': current_user.has_profile_photo,
+        'profile_photo_url': current_user.profile_photo_url,
+        'date_of_birth': current_user.date_of_birth.strftime('%Y-%m-%d') if current_user.date_of_birth else '',
+        'date_of_birth_display': current_user.date_of_birth.strftime('%d/%m/%Y') if current_user.date_of_birth else '',
+        'is_birthday_today': current_user.is_birthday_today,
+        'today_ist_iso': today_ist.strftime('%Y-%m-%d')
+    })
+
+
+def _compute_weekly_top_submitters(week_start, eval_end, week_end, holiday_dates,
+                                   eligible_emps, dept_by_id):
+    """Return (winners_list, expected_days_count, date_range_stamp) for full-week submitters."""
+    if eval_end < week_start:
+        return [], 0, f"{week_start.strftime('%d %b %Y')} - {week_end.strftime('%d %b %Y')}"
+
+    expected_days = []
+    cur = week_start
+    while cur <= eval_end:
+        is_off = (
+            cur.weekday() == 6
+            or (cur.weekday() == 5 and 8 <= cur.day <= 14)
+            or (cur in holiday_dates)
+        )
+        if not is_off:
+            expected_days.append(cur)
+        cur += timedelta(days=1)
+
+    stamp = f"{week_start.strftime('%d %b %Y')} - {eval_end.strftime('%d %b %Y')}"
+    if not expected_days or not eligible_emps:
+        return [], len(expected_days), stamp
+
+    expected_set = set(expected_days)
+    emp_ids = [e.id for e in eligible_emps]
+
+    ts_rows = Timesheet.query.filter(
+        Timesheet.employee_id.in_(emp_ids),
+        Timesheet.date >= week_start,
+        Timesheet.date <= eval_end
+    ).all()
+
+    submitted_dates = defaultdict(set)
+    hours_by_emp = defaultdict(float)
+    for ts in ts_rows:
+        st = (ts.status or '').strip().lower()
+        rst = (ts.rm_status or '').strip().lower()
+        if st == 'rejected' or rst == 'rejected':
+            continue
+        p_low = (ts.project_name or '').strip().lower()
+        d_low = (ts.progress_description or '').strip().lower()
+        if p_low in ('leave', 'on leave', 'casual leave', 'sick leave', 'earned leave') or d_low == 'on leave':
+            continue
+        if ts.date in expected_set:
+            submitted_dates[ts.employee_id].add(ts.date)
+        hours_by_emp[ts.employee_id] += float(ts.hours_worked or 0.0)
+
+    winners = []
+    for emp in eligible_emps:
+        if expected_set.issubset(submitted_dates[emp.id]):
+            dept_obj = dept_by_id.get(emp.department_id)
+            root_dept = (
+                dept_by_id.get(dept_obj.parent_department_id)
+                if (dept_obj and dept_obj.parent_department_id and dept_obj.parent_department_id in dept_by_id)
+                else dept_obj
+            )
+            winners.append({
+                'id': emp.id,
+                'emp_id': emp.emp_id,
+                'name': emp.clean_name or emp.name,
+                'designation': emp.designation or emp.role or 'Team Member',
+                'department_id': root_dept.id if root_dept else 0,
+                'department_name': root_dept.name if root_dept else 'General',
+                'sub_department_name': dept_obj.name if (dept_obj and root_dept and dept_obj.id != root_dept.id) else '',
+                'has_photo': emp.has_profile_photo,
+                'photo_url': emp.profile_photo_url,
+                'initials': emp.initials,
+                'days_submitted': len(expected_days),
+                'expected_days': len(expected_days),
+                'total_hours': round(hours_by_emp[emp.id], 1)
+            })
+
+    winners.sort(key=lambda w: (-w['total_hours'], w['name'].lower()))
+    return winners, len(expected_days), stamp
+
+
+@app.route('/api/timesheets/top-submitters', methods=['GET'])
+@login_required
+def api_timesheets_top_submitters():
+    """Return full-week daily timesheet champions with department filter metadata and inspiration quote."""
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    today_ist = now_ist.date()
+
+    curr_mon = today_ist - timedelta(days=today_ist.weekday())
+    curr_sat = curr_mon + timedelta(days=5)
+    if today_ist.weekday() == 6:
+        curr_eval_end = curr_sat
+    elif now_ist.time() >= dt_time(16, 30):
+        curr_eval_end = min(curr_sat, today_ist)
+    else:
+        curr_eval_end = min(curr_sat, today_ist - timedelta(days=1))
+
+    last_mon = curr_mon - timedelta(days=7)
+    last_sat = last_mon + timedelta(days=5)
+
+    holidays_q = HolidayMaster.query.filter(
+        HolidayMaster.holiday_date >= last_mon,
+        HolidayMaster.holiday_date <= curr_sat
+    ).all()
+    holiday_dates = {h.holiday_date for h in holidays_q}
+
+    all_depts = Department.query.order_by(Department.name.asc()).all()
+    dept_by_id = {d.id: d for d in all_depts}
+    root_depts = [d for d in all_depts if d.parent_department_id is None]
+
+    eligible_emps = Employee.query.filter(
+        Employee.is_active == True,
+        or_(Employee.status == 'Active', Employee.status.is_(None)),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None)),
+        Employee.role.in_(['EMP', 'PM'])
+    ).order_by(Employee.name.asc()).all()
+
+    last_winners, last_exp, last_stamp = _compute_weekly_top_submitters(
+        last_mon, last_sat, last_sat, holiday_dates, eligible_emps, dept_by_id
+    )
+    curr_winners, curr_exp, curr_stamp = _compute_weekly_top_submitters(
+        curr_mon, curr_eval_end, curr_sat, holiday_dates, eligible_emps, dept_by_id
+    )
+
+    req_week = (request.args.get('week', 'auto') or 'auto').strip().lower()
+    if req_week == 'last':
+        active_week = 'last'
+    elif req_week == 'current':
+        active_week = 'current'
+    else:
+        active_week = 'last' if (last_winners or not curr_winners) else 'current'
+
+    if active_week == 'last':
+        active_winners, active_exp, active_stamp = last_winners, last_exp, last_stamp
+        active_label = 'Last Completed Week'
+    else:
+        active_winners, active_exp, active_stamp = curr_winners, curr_exp, curr_stamp
+        active_label = 'This Week (100% Track)'
+
+    counts_by_dept = defaultdict(int)
+    for w in active_winners:
+        counts_by_dept[w['department_id']] += 1
+
+    dept_tabs = [{'id': 'ALL', 'name': 'All Departments', 'count': len(active_winners)}]
+    for rd in root_depts:
+        dept_tabs.append({
+            'id': str(rd.id),
+            'name': rd.name,
+            'count': counts_by_dept.get(rd.id, 0)
+        })
+
+    return jsonify({
+        'success': True,
+        'active_week': active_week,
+        'week_label': active_label,
+        'date_range_stamp': active_stamp,
+        'expected_working_days': active_exp,
+        'total_winners': len(active_winners),
+        'quote': secrets.choice(TIMESHEET_INSPIRATION_QUOTES),
+        'weeks': [
+            {'key': 'last', 'label': 'Last Week', 'stamp': last_stamp, 'count': len(last_winners), 'expected_days': last_exp},
+            {'key': 'current', 'label': 'This Week', 'stamp': curr_stamp, 'count': len(curr_winners), 'expected_days': curr_exp},
+        ],
+        'departments': dept_tabs,
+        'winners': active_winners
     })
 
 

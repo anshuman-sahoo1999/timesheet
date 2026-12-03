@@ -1,0 +1,1025 @@
+<style>
+    .portal-avatar-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    @keyframes emcTrophyFloat {
+        0%, 100% {
+            transform: translateY(0px);
+            box-shadow: 0 8px 24px rgba(245, 158, 11, 0.32), 0 0 0 0 rgba(245, 158, 11, 0.35);
+        }
+        50% {
+            transform: translateY(-4px);
+            box-shadow: 0 12px 28px rgba(245, 158, 11, 0.42), 0 0 0 6px rgba(245, 158, 11, 0);
+        }
+    }
+
+    .floating-trophy-widget {
+        position: fixed;
+        bottom: 84px;
+        right: 20px;
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 30% 30%, #fffbeb 0%, #fef3c7 65%, #fde68a 100%);
+        border: 2px solid #f59e0b;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1005;
+        cursor: grab;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+        padding: 4px;
+        animation: emcTrophyFloat 3.2s ease-in-out infinite;
+        transition: box-shadow 0.2s ease, transform 0.15s ease;
+    }
+
+    .floating-trophy-widget:hover {
+        box-shadow: 0 12px 30px rgba(245, 158, 11, 0.48), 0 0 0 4px rgba(14, 135, 73, 0.18);
+    }
+
+    .floating-trophy-widget.is-dragging {
+        cursor: grabbing;
+        animation: none !important;
+        transition: none !important;
+        transform: scale(1.07);
+        box-shadow: 0 16px 34px rgba(15, 23, 42, 0.28);
+    }
+
+    .floating-trophy-widget img {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        object-fit: cover;
+        pointer-events: none;
+    }
+
+    .trophy-drag-badge {
+        position: absolute;
+        top: -5px;
+        left: -5px;
+        width: 19px;
+        height: 19px;
+        border-radius: 50%;
+        background: #0e8749;
+        color: #ffffff;
+        font-size: 0.58rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 1.5px solid #ffffff;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+        pointer-events: none;
+    }
+
+    @media (max-width: 991.98px) {
+        .floating-trophy-widget {
+            bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+            right: 11px;
+            width: 46px;
+            height: 46px;
+        }
+        .floating-trophy-widget img {
+            width: 34px;
+            height: 34px;
+        }
+    }
+
+    .top-sub-hero {
+        background: linear-gradient(135deg, #064e3b 0%, #0e8749 60%, #d97706 135%);
+        color: #ffffff;
+    }
+
+    .top-sub-trophy-ring {
+        width: 54px;
+        height: 54px;
+        border-radius: 50%;
+        background: #fffbeb;
+        border: 2px solid #fbbf24;
+        padding: 4px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+    }
+
+    .top-sub-trophy-ring img {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        object-fit: cover;
+    }
+
+    .top-sub-quote-box {
+        background: linear-gradient(90deg, #fffbeb 0%, #f0fdf4 100%);
+        border: 1px solid #fde68a;
+        border-left: 4px solid #f59e0b;
+        border-radius: 10px;
+    }
+
+    .top-sub-dept-pill {
+        border-radius: 20px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        padding: 6px 14px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #475569;
+        transition: all 0.15s ease;
+    }
+
+    .top-sub-dept-pill:hover {
+        border-color: #0e8749;
+        color: #0e8749;
+    }
+
+    .top-sub-dept-pill.active {
+        background: #0e8749;
+        color: #ffffff;
+        border-color: #0e8749;
+        box-shadow: 0 3px 10px rgba(14, 135, 73, 0.25);
+    }
+
+    .top-sub-week-pill {
+        border-radius: 18px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 4px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        transition: all 0.15s ease;
+    }
+
+    .top-sub-week-pill.active {
+        background: #ffffff;
+        color: #064e3b;
+        border-color: #ffffff;
+    }
+
+    .top-sub-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        background: #ffffff;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .top-sub-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+    }
+
+    .top-sub-photo-box {
+        width: 66px;
+        height: 66px;
+        border-radius: 50%;
+        overflow: hidden;
+        background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+        border: 2.5px solid #f59e0b;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 10px auto;
+        color: #0e8749;
+        font-size: 1.65rem;
+        box-shadow: 0 4px 12px rgba(245, 158, 11, 0.2);
+    }
+
+    .top-sub-photo-box img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .edit-prof-preview-ring {
+        width: 86px;
+        height: 86px;
+        border-radius: 50%;
+        overflow: hidden;
+        background: linear-gradient(135deg, #0e8749, #10b981);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        font-weight: 700;
+        border: 3px solid #d1fae5;
+        box-shadow: 0 6px 16px rgba(14, 135, 73, 0.22);
+        flex-shrink: 0;
+    }
+
+    .edit-prof-preview-ring img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .birthday-card-hero {
+        background: linear-gradient(135deg, #064e3b 0%, #0e8749 48%, #f59e0b 125%);
+        color: #ffffff;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .birthday-cake-emblem {
+        width: 78px;
+        height: 78px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.18);
+        border: 2px solid rgba(255, 255, 255, 0.55);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2.1rem;
+        margin: 0 auto 12px auto;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+    }
+</style>
+
+<!-- Draggable Animated Floating Trophy Widget -->
+<button type="button" id="floatingTrophyBtn" class="floating-trophy-widget"
+    title="Top-Timesheet Submitter of the Week (Drag anywhere • Click to open)"
+    aria-label="Top-Timesheet Submitter of the Week">
+    <span class="trophy-drag-badge" aria-hidden="true"><i class="fas fa-arrows-alt"></i></span>
+    <img src="{{ url_for('static', filename='win.gif') }}" alt="Top Timesheet Submitter Trophy" draggable="false">
+</button>
+
+<!-- Top-Timesheet Submitter of the Week Modal -->
+<div class="modal fade" id="topSubmittersModal" tabindex="-1" aria-labelledby="topSubmittersModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header top-sub-hero border-0 py-3 px-4 align-items-center">
+                <div class="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                    <div class="top-sub-trophy-ring">
+                        <img src="{{ url_for('static', filename='win.gif') }}" alt="Trophy">
+                    </div>
+                    <div class="min-w-0">
+                        <h5 class="modal-title fw-bold mb-1" id="topSubmittersModalLabel">
+                            Top-Timesheet Submitter of the Week
+                        </h5>
+                        <div class="d-flex flex-wrap align-items-center gap-2 small">
+                            <span class="badge bg-white text-dark fw-semibold px-2 py-1" id="topSubDateStamp">
+                                <i class="fas fa-calendar-week text-success me-1"></i>Loading...
+                            </span>
+                            <span class="badge bg-warning text-dark fw-semibold px-2 py-1" id="topSubDaysBadge">
+                                Full Week Champions
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2 ms-2">
+                    <div class="d-flex gap-1" id="topSubWeekTabs"></div>
+                    <button type="button" class="btn-close btn-close-white ms-1" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+
+            <div class="modal-body p-4 bg-light bg-opacity-50">
+                <!-- Random Inspirational Quote Line -->
+                <div class="top-sub-quote-box px-3 py-2 mb-3 d-flex align-items-center gap-2">
+                    <i class="fas fa-quote-left text-warning fs-5 flex-shrink-0"></i>
+                    <span class="fst-italic fw-medium text-dark small mb-0" id="topSubQuoteText">
+                        Consistency turns daily effort into lasting excellence.
+                    </span>
+                </div>
+
+                <!-- Department-Wise Toggle Buttons -->
+                <div class="mb-3">
+                    <div class="small fw-semibold text-secondary text-uppercase mb-2">
+                        <i class="fas fa-building me-1 text-success"></i>Filter by Department
+                    </div>
+                    <div class="d-flex flex-wrap gap-2" id="topSubDeptTabs"></div>
+                </div>
+
+                <!-- Champions Cards Grid -->
+                <div id="topSubLoading" class="text-center py-5 d-none">
+                    <div class="spinner-border text-success mb-2" role="status"></div>
+                    <div class="text-muted small">Checking full-week daily timesheet champions...</div>
+                </div>
+
+                <div class="row g-3" id="topSubGrid"></div>
+
+                <div id="topSubEmpty" class="text-center py-4 px-3 bg-white rounded-4 border d-none">
+                    <i class="fas fa-award fa-2x text-warning mb-2"></i>
+                    <h6 class="fw-bold text-dark mb-1" id="topSubEmptyTitle">No Full-Week Champions Yet</h6>
+                    <p class="text-muted small mb-0" id="topSubEmptyDesc">
+                        Submit your daily timesheet consistently on every working day to be featured here!
+                    </p>
+                </div>
+            </div>
+
+            <div class="modal-footer bg-white border-top py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="small text-muted" id="topSubSummaryText">Showing 0 champions</div>
+                <nav aria-label="Top submitters pagination">
+                    <ul class="pagination pagination-sm mb-0" id="topSubPagination"></ul>
+                </nav>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Profile Modal (Strictly Profile Photo + Date of Birth ONLY) -->
+<div class="modal fade" id="editProfileModal" tabindex="-1" data-bs-focus="false" aria-labelledby="editProfileModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-white border-bottom py-3 px-4">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="p-2 rounded-3 bg-primary-subtle text-primary">
+                        <i class="fas fa-user-edit"></i>
+                    </span>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0 text-dark" id="editProfileModalLabel">Edit Profile</h5>
+                        <small class="text-muted">Update your profile photo and date of birth</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <form id="editProfileForm" enctype="multipart/form-data">
+                <div class="modal-body p-4">
+                    <div id="editProfileAlert" class="alert d-none py-2 px-3 small mb-3" role="alert"></div>
+
+                    <!-- Read-only Employee Header -->
+                    <div class="d-flex align-items-center gap-3 p-3 rounded-3 bg-light border mb-4">
+                        <div class="edit-prof-preview-ring" id="editProfPreviewRing">
+                            <span id="editProfPreviewInitials">{{ current_user.initials if current_user.initials is defined else (current_user.name|initials) }}</span>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="fw-bold text-dark text-truncate" id="editProfReadName">{{ current_user.clean_name if current_user.clean_name is defined else (current_user.name|strip_title) }}</div>
+                            <div class="small text-muted text-truncate" id="editProfReadMeta">{{ current_user.emp_id }} &bull; {{ current_user.department.name if current_user.department else 'General' }}</div>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle mt-1">Photo &amp; DOB Editable Only</span>
+                        </div>
+                    </div>
+
+                    <!-- Profile Photo Field -->
+                    <div class="mb-3">
+                        <label for="editProfilePhotoInput" class="form-label fw-semibold small text-secondary">
+                            <i class="fas fa-camera me-1 text-primary"></i>Profile Photo
+                        </label>
+                        <input type="file" class="form-control" id="editProfilePhotoInput" name="profile_photo" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+                        <div class="d-flex justify-content-between align-items-center mt-1 flex-wrap gap-2">
+                            <small class="text-muted">Allowed: JPG, JPEG, PNG &bull; Max size: 4 MB</small>
+                            <button type="button" class="btn btn-link btn-sm text-danger p-0 text-decoration-none d-none" id="btnRemoveProfilePhoto">
+                                <i class="fas fa-trash-alt me-1"></i>Remove Photo
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Date of Birth Field -->
+                    <div class="mb-1">
+                        <label for="editProfileDobInput" class="form-label fw-semibold small text-secondary">
+                            <i class="fas fa-birthday-cake me-1 text-warning"></i>Date of Birth (DD/MM/YYYY)
+                        </label>
+                        <input type="date" class="form-control jc-date-ddmmyyyy" id="editProfileDobInput" name="date_of_birth"
+                            placeholder="DD/MM/YYYY">
+                        <small class="text-muted d-block mt-1">Used to celebrate your birthday each year in the EMC DayLog portal.</small>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light border-top py-3 px-4">
+                    <button type="button" class="btn btn-light border rounded-3 px-3" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary rounded-3 px-4 fw-semibold" id="btnSaveProfileChanges">
+                        <i class="fas fa-save me-1"></i>Save Changes
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Birthday Celebration Popup Card -->
+<div class="modal fade" id="birthdayWishModal" tabindex="-1" aria-labelledby="birthdayWishTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden text-center">
+            <div class="birthday-card-hero px-4 pt-4 pb-3">
+                <button type="button" class="btn-close btn-close-white position-absolute top-0 end-0 m-3" data-bs-dismiss="modal" aria-label="Close"></button>
+                <div class="birthday-cake-emblem">
+                    <i class="fas fa-birthday-cake text-warning"></i>
+                </div>
+                <span class="badge bg-warning text-dark fw-bold px-3 py-1 rounded-pill mb-2">
+                    <i class="fas fa-star me-1"></i>Birthday Wishes from EMC
+                </span>
+                <h4 class="fw-bold mb-0" id="birthdayWishTitle">Happy Birthday!</h4>
+            </div>
+            <div class="modal-body p-4 bg-white">
+                <h5 class="fw-bold text-success mb-2" id="birthdayGreetingName">
+                    Dear {{ current_user.clean_name if current_user.clean_name is defined else (current_user.name|strip_title) }},
+                </h5>
+                <p class="text-secondary mb-3 lh-base">
+                    Wishing you a wonderful birthday filled with joy, great health, happiness, and continued success in everything you do! Thank you for being such a valued part of our journey.
+                </p>
+                <div class="p-2 rounded-3 bg-light border small fw-semibold text-dark mb-3">
+                    With warmest regards from the <span class="text-success fw-bold">EMC Family</span>
+                </div>
+                <button type="button" class="btn btn-success px-4 py-2 rounded-pill fw-semibold shadow-sm" data-bs-dismiss="modal">
+                    <i class="fas fa-heart me-1"></i>Thank You!
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="application/json" id="portalWidgetsConfig">{{ {
+    'topSubmittersUrl': url_for('api_timesheets_top_submitters'),
+    'profileMeUrl': url_for('api_profile_me'),
+    'profileUpdateUrl': url_for('api_profile_update'),
+    'empId': current_user.id,
+    'cleanName': current_user.clean_name if current_user.clean_name is defined else (current_user.name|strip_title),
+    'initials': current_user.initials if current_user.initials is defined else (current_user.name|initials),
+    'hasPhoto': current_user.has_profile_photo,
+    'photoUrl': current_user.profile_photo_url or '',
+    'isBirthdayToday': today_birthday_flag,
+    'todayIso': today_ist_iso,
+    'authEpoch': session.get('auth_epoch', '')
+} | tojson }}</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    let cfg = {};
+    try {
+        const cfgEl = document.getElementById('portalWidgetsConfig');
+        if (cfgEl && cfgEl.textContent) {
+            cfg = JSON.parse(cfgEl.textContent) || {};
+        }
+    } catch (e) {
+        cfg = {};
+    }
+
+    function getCsrf() {
+        if (window._getCsrfToken) return window._getCsrfToken();
+        const m = document.querySelector('meta[name="csrf-token"]');
+        return m ? (m.getAttribute('content') || '') : '';
+    }
+
+    function escapeHtml(text) {
+        const d = document.createElement('div');
+        d.textContent = text == null ? '' : String(text);
+        return d.innerHTML;
+    }
+
+    // ==================== 1. AVATAR RENDER HELPER ====================
+    function renderAvatarBox(boxEl, hasPhoto, photoUrl, initials) {
+        if (!boxEl) return;
+        boxEl.innerHTML = '';
+        if (hasPhoto && photoUrl) {
+            const img = document.createElement('img');
+            img.src = photoUrl;
+            img.alt = initials || 'Profile';
+            img.className = 'portal-avatar-img';
+            img.addEventListener('error', function() {
+                boxEl.innerHTML = '';
+                boxEl.textContent = initials || 'EM';
+            });
+            boxEl.appendChild(img);
+        } else {
+            boxEl.textContent = initials || 'EM';
+        }
+    }
+
+    function syncNavAvatars(hasPhoto, photoUrl, initials) {
+        renderAvatarBox(document.getElementById('sidebarAvatarBox'), hasPhoto, photoUrl, initials);
+        renderAvatarBox(document.getElementById('topbarAvatarBox'), hasPhoto, photoUrl, initials);
+        renderAvatarBox(document.getElementById('empDashboardAvatarBox'), hasPhoto, photoUrl, initials);
+    }
+
+    // ==================== 2. DRAGGABLE TROPHY WIDGET ====================
+    const trophyBtn = document.getElementById('floatingTrophyBtn');
+    const POS_STORAGE_KEY = 'emc_trophy_pos_v1';
+    let wasDragged = false;
+
+    function clampTrophyPos(left, top) {
+        if (!trophyBtn) return { left: 16, top: 16 };
+        const rect = trophyBtn.getBoundingClientRect();
+        const w = rect.width || 56;
+        const h = rect.height || 56;
+        const maxLeft = Math.max(8, window.innerWidth - w - 8);
+        const maxTop = Math.max(8, window.innerHeight - h - 8);
+        return {
+            left: Math.min(Math.max(8, left), maxLeft),
+            top: Math.min(Math.max(8, top), maxTop)
+        };
+    }
+
+    function applyTrophyPos(left, top) {
+        if (!trophyBtn) return;
+        const clamped = clampTrophyPos(left, top);
+        trophyBtn.style.left = clamped.left + 'px';
+        trophyBtn.style.top = clamped.top + 'px';
+        trophyBtn.style.right = 'auto';
+        trophyBtn.style.bottom = 'auto';
+        return clamped;
+    }
+
+    if (trophyBtn) {
+        try {
+            const saved = localStorage.getItem(POS_STORAGE_KEY);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                if (typeof parsed.left === 'number' && typeof parsed.top === 'number') {
+                    applyTrophyPos(parsed.left, parsed.top);
+                }
+            }
+        } catch (e) {
+            // Keep default dock position
+        }
+
+        let dragging = false;
+        let startX = 0;
+        let startY = 0;
+        let origLeft = 0;
+        let origTop = 0;
+        let activePointerId = null;
+
+        trophyBtn.addEventListener('pointerdown', function(e) {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            dragging = true;
+            wasDragged = false;
+            activePointerId = e.pointerId;
+            const rect = trophyBtn.getBoundingClientRect();
+            startX = e.clientX;
+            startY = e.clientY;
+            origLeft = rect.left;
+            origTop = rect.top;
+            if (trophyBtn.setPointerCapture) {
+                try { trophyBtn.setPointerCapture(e.pointerId); } catch (err) { }
+            }
+        });
+
+        trophyBtn.addEventListener('pointermove', function(e) {
+            if (!dragging || e.pointerId !== activePointerId) return;
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            if (!wasDragged && Math.hypot(dx, dy) > 5) {
+                wasDragged = true;
+                trophyBtn.classList.add('is-dragging');
+            }
+            if (wasDragged) {
+                applyTrophyPos(origLeft + dx, origTop + dy);
+            }
+        });
+
+        function finishDrag(e) {
+            if (!dragging || e.pointerId !== activePointerId) return;
+            dragging = false;
+            activePointerId = null;
+            trophyBtn.classList.remove('is-dragging');
+            if (wasDragged) {
+                const rect = trophyBtn.getBoundingClientRect();
+                const savedPos = applyTrophyPos(rect.left, rect.top);
+                try {
+                    localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(savedPos));
+                } catch (err) { }
+                setTimeout(function() { wasDragged = false; }, 60);
+            }
+        }
+
+        trophyBtn.addEventListener('pointerup', finishDrag);
+        trophyBtn.addEventListener('pointercancel', finishDrag);
+
+        window.addEventListener('resize', function() {
+            if (trophyBtn.style.left && trophyBtn.style.top) {
+                const l = parseFloat(trophyBtn.style.left);
+                const t = parseFloat(trophyBtn.style.top);
+                if (Number.isFinite(l) && Number.isFinite(t)) {
+                    applyTrophyPos(l, t);
+                }
+            }
+        });
+    }
+
+    // ==================== 3. TOP-TIMESHEET SUBMITTER OF THE WEEK ====================
+    const topSubModalEl = document.getElementById('topSubmittersModal');
+    let topSubModal = null;
+    const topSubState = {
+        activeWeek: 'auto',
+        selectedDept: 'ALL',
+        page: 1,
+        pageSize: 6,
+        payload: null
+    };
+
+    function renderTopSubmittersView() {
+        const payload = topSubState.payload;
+        if (!payload) return;
+
+        const dateStampEl = document.getElementById('topSubDateStamp');
+        const daysBadgeEl = document.getElementById('topSubDaysBadge');
+        const quoteEl = document.getElementById('topSubQuoteText');
+        const weekTabsEl = document.getElementById('topSubWeekTabs');
+        const deptTabsEl = document.getElementById('topSubDeptTabs');
+        const gridEl = document.getElementById('topSubGrid');
+        const emptyEl = document.getElementById('topSubEmpty');
+        const emptyTitleEl = document.getElementById('topSubEmptyTitle');
+        const emptyDescEl = document.getElementById('topSubEmptyDesc');
+        const summaryEl = document.getElementById('topSubSummaryText');
+        const pagEl = document.getElementById('topSubPagination');
+
+        if (dateStampEl) {
+            dateStampEl.innerHTML = '<i class="fas fa-calendar-week text-success me-1"></i>' + escapeHtml(payload.date_range_stamp || '-');
+        }
+        if (daysBadgeEl) {
+            const expDays = Number(payload.expected_working_days || 0);
+            daysBadgeEl.textContent = expDays > 0 ? (expDays + ' / ' + expDays + ' Working Days') : 'Week Overview';
+        }
+        if (quoteEl && payload.quote) {
+            quoteEl.textContent = payload.quote;
+        }
+
+        if (weekTabsEl) {
+            weekTabsEl.innerHTML = '';
+            (payload.weeks || []).forEach(function(wk) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'top-sub-week-pill' + (wk.key === payload.active_week ? ' active' : '');
+                btn.textContent = wk.label + ' (' + (wk.count || 0) + ')';
+                btn.addEventListener('click', function() {
+                    if (topSubState.activeWeek !== wk.key) {
+                        loadTopSubmitters(wk.key, true);
+                    }
+                });
+                weekTabsEl.appendChild(btn);
+            });
+        }
+
+        if (deptTabsEl) {
+            deptTabsEl.innerHTML = '';
+            (payload.departments || []).forEach(function(dept) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const isSelected = String(topSubState.selectedDept) === String(dept.id);
+                btn.className = 'top-sub-dept-pill' + (isSelected ? ' active' : '');
+                btn.textContent = dept.name + ' (' + (dept.count || 0) + ')';
+                btn.addEventListener('click', function() {
+                    topSubState.selectedDept = String(dept.id);
+                    topSubState.page = 1;
+                    renderTopSubmittersView();
+                });
+                deptTabsEl.appendChild(btn);
+            });
+        }
+
+        const allWinners = Array.isArray(payload.winners) ? payload.winners : [];
+        const filtered = topSubState.selectedDept === 'ALL'
+            ? allWinners
+            : allWinners.filter(function(w) { return String(w.department_id) === String(topSubState.selectedDept); });
+
+        const total = filtered.length;
+        const totalPages = Math.max(1, Math.ceil(total / topSubState.pageSize));
+        if (topSubState.page > totalPages) topSubState.page = totalPages;
+        const startIdx = (topSubState.page - 1) * topSubState.pageSize;
+        const pageItems = filtered.slice(startIdx, startIdx + topSubState.pageSize);
+
+        if (gridEl) gridEl.innerHTML = '';
+
+        if (total === 0) {
+            if (emptyEl) emptyEl.classList.remove('d-none');
+            if (emptyTitleEl) {
+                emptyTitleEl.textContent = topSubState.selectedDept === 'ALL'
+                    ? 'No Full-Week Timesheet Champions in This Period'
+                    : 'No Full-Week Champions in Selected Department';
+            }
+            if (emptyDescEl) {
+                emptyDescEl.textContent = 'Log your daily timesheet across every working day of the week to earn a spot on the leaderboard!';
+            }
+            if (summaryEl) summaryEl.textContent = 'Showing 0 champions';
+            if (pagEl) pagEl.innerHTML = '';
+            return;
+        }
+
+        if (emptyEl) emptyEl.classList.add('d-none');
+
+        pageItems.forEach(function(w) {
+            const col = document.createElement('div');
+            col.className = 'col-12 col-sm-6 col-md-4';
+
+            const card = document.createElement('div');
+            card.className = 'top-sub-card p-3 text-center h-100 d-flex flex-column justify-content-between';
+
+            const topWrap = document.createElement('div');
+            const avatarDiv = document.createElement('div');
+            avatarDiv.className = 'top-sub-photo-box';
+            if (w.has_photo && w.photo_url) {
+                const img = document.createElement('img');
+                img.src = w.photo_url;
+                img.alt = w.name || 'Champion';
+                img.addEventListener('error', function() {
+                    avatarDiv.innerHTML = '<i class="fas fa-user"></i>';
+                });
+                avatarDiv.appendChild(img);
+            } else {
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-user';
+                avatarDiv.appendChild(icon);
+            }
+            topWrap.appendChild(avatarDiv);
+
+            const nameEl = document.createElement('h6');
+            nameEl.className = 'fw-bold text-dark mb-1 text-truncate';
+            nameEl.textContent = w.name || 'Employee';
+            topWrap.appendChild(nameEl);
+
+            const desigEl = document.createElement('div');
+            desigEl.className = 'small text-muted text-truncate mb-2';
+            desigEl.textContent = (w.designation || 'Team Member') + (w.department_name ? (' \u2022 ' + w.department_name) : '');
+            topWrap.appendChild(desigEl);
+
+            const badgeWrap = document.createElement('div');
+            const badge = document.createElement('span');
+            badge.className = 'badge bg-success-subtle text-success border border-success-subtle px-2 py-1 fw-semibold';
+            badge.innerHTML = '<i class="fas fa-check-circle me-1"></i>' +
+                escapeHtml(w.days_submitted + '/' + w.expected_days + ' Days \u2022 ' + w.total_hours + ' hrs');
+            badgeWrap.appendChild(badge);
+
+            card.appendChild(topWrap);
+            card.appendChild(badgeWrap);
+            col.appendChild(card);
+            if (gridEl) gridEl.appendChild(col);
+        });
+
+        const showStart = startIdx + 1;
+        const showEnd = Math.min(startIdx + pageItems.length, total);
+        if (summaryEl) {
+            summaryEl.textContent = 'Showing ' + showStart + '\u2013' + showEnd + ' of ' + total + ' champion' + (total === 1 ? '' : 's');
+        }
+
+        if (pagEl) {
+            pagEl.innerHTML = '';
+            if (totalPages > 1) {
+                function addPageItem(label, targetPage, disabled, active) {
+                    const li = document.createElement('li');
+                    li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+                    const a = document.createElement('button');
+                    a.type = 'button';
+                    a.className = 'page-link';
+                    a.textContent = label;
+                    if (!disabled && !active) {
+                        a.addEventListener('click', function() {
+                            topSubState.page = targetPage;
+                            renderTopSubmittersView();
+                        });
+                    }
+                    li.appendChild(a);
+                    pagEl.appendChild(li);
+                }
+
+                addPageItem('Prev', topSubState.page - 1, topSubState.page <= 1, false);
+                for (let p = 1; p <= totalPages; p++) {
+                    addPageItem(String(p), p, false, p === topSubState.page);
+                }
+                addPageItem('Next', topSubState.page + 1, topSubState.page >= totalPages, false);
+            }
+        }
+    }
+
+    function loadTopSubmitters(weekParam, keepDept) {
+        const loadingEl = document.getElementById('topSubLoading');
+        const gridEl = document.getElementById('topSubGrid');
+        const emptyEl = document.getElementById('topSubEmpty');
+        if (loadingEl) loadingEl.classList.remove('d-none');
+        if (gridEl) gridEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.add('d-none');
+
+        const url = (cfg.topSubmittersUrl || '/api/timesheets/top-submitters') + '?week=' + encodeURIComponent(weekParam || 'auto');
+        fetch(url, { headers: { 'Accept': 'application/json' } })
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                if (loadingEl) loadingEl.classList.add('d-none');
+                if (data && data.success) {
+                    topSubState.payload = data;
+                    topSubState.activeWeek = data.active_week || 'last';
+                    if (!keepDept) topSubState.selectedDept = 'ALL';
+                    topSubState.page = 1;
+                    renderTopSubmittersView();
+                } else {
+                    if (emptyEl) emptyEl.classList.remove('d-none');
+                }
+            })
+            .catch(function() {
+                if (loadingEl) loadingEl.classList.add('d-none');
+                if (emptyEl) emptyEl.classList.remove('d-none');
+            });
+    }
+
+    if (trophyBtn && topSubModalEl) {
+        trophyBtn.addEventListener('click', function() {
+            if (wasDragged) return;
+            if (!topSubModal && window.bootstrap && window.bootstrap.Modal) {
+                topSubModal = new window.bootstrap.Modal(topSubModalEl);
+            }
+            if (topSubModal) {
+                topSubModal.show();
+            }
+            loadTopSubmitters('auto', false);
+        });
+    }
+
+    // ==================== 4. EDIT PROFILE MODAL (PHOTO + DOB ONLY) ====================
+    const btnOpenEditProfile = document.getElementById('btnOpenEditProfileModal');
+    const editProfileModalEl = document.getElementById('editProfileModal');
+    const editProfileForm = document.getElementById('editProfileForm');
+    const photoInput = document.getElementById('editProfilePhotoInput');
+    const dobInput = document.getElementById('editProfileDobInput');
+    const removePhotoBtn = document.getElementById('btnRemoveProfilePhoto');
+    const previewRing = document.getElementById('editProfPreviewRing');
+    const alertBox = document.getElementById('editProfileAlert');
+    let editProfileModal = null;
+    let pendingRemovePhoto = false;
+    const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+
+    function showProfileAlert(msg, type) {
+        if (!alertBox) return;
+        if (!msg) {
+            alertBox.className = 'alert d-none py-2 px-3 small mb-3';
+            alertBox.textContent = '';
+            return;
+        }
+        alertBox.className = 'alert alert-' + (type || 'info') + ' py-2 px-3 small mb-3';
+        alertBox.textContent = msg;
+    }
+
+    function setRemovePhotoVisibility(visible) {
+        if (removePhotoBtn) {
+            removePhotoBtn.classList.toggle('d-none', !visible);
+        }
+    }
+
+    if (btnOpenEditProfile && editProfileModalEl) {
+        btnOpenEditProfile.addEventListener('click', function() {
+            showProfileAlert('', 'info');
+            pendingRemovePhoto = false;
+            if (photoInput) photoInput.value = '';
+            if (dobInput && cfg.todayIso) {
+                dobInput.setAttribute('max', cfg.todayIso);
+            }
+
+            if (!editProfileModal && window.bootstrap && window.bootstrap.Modal) {
+                editProfileModal = new window.bootstrap.Modal(editProfileModalEl);
+            }
+            if (editProfileModal) editProfileModal.show();
+
+            fetch(cfg.profileMeUrl || '/api/profile/me', { headers: { 'Accept': 'application/json' } })
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    if (!data || !data.success || !data.profile) return;
+                    const p = data.profile;
+                    renderAvatarBox(previewRing, p.has_profile_photo, p.profile_photo_url, p.initials || cfg.initials);
+                    setRemovePhotoVisibility(Boolean(p.has_profile_photo));
+                    if (dobInput) {
+                        dobInput.value = p.date_of_birth || '';
+                        if (window.syncDatePickerEl) window.syncDatePickerEl(dobInput);
+                    }
+                })
+                .catch(function() { });
+        });
+    }
+
+    if (photoInput) {
+        photoInput.addEventListener('change', function() {
+            showProfileAlert('', 'info');
+            const f = this.files && this.files[0];
+            if (!f) return;
+
+            const lowerName = (f.name || '').toLowerCase();
+            const validExt = lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.png');
+            const validMime = !f.type || f.type === 'image/jpeg' || f.type === 'image/jpg' || f.type === 'image/png';
+            if (!validExt || !validMime) {
+                showProfileAlert('Only JPG, JPEG, and PNG photos are allowed.', 'danger');
+                this.value = '';
+                return;
+            }
+            if (f.size > MAX_PHOTO_BYTES) {
+                showProfileAlert('Profile photo must be 4 MB or smaller.', 'danger');
+                this.value = '';
+                return;
+            }
+
+            pendingRemovePhoto = false;
+            setRemovePhotoVisibility(true);
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                renderAvatarBox(previewRing, true, ev.target.result, cfg.initials);
+            };
+            reader.readAsDataURL(f);
+        });
+    }
+
+    if (removePhotoBtn) {
+        removePhotoBtn.addEventListener('click', function() {
+            pendingRemovePhoto = true;
+            if (photoInput) photoInput.value = '';
+            renderAvatarBox(previewRing, false, '', cfg.initials);
+            setRemovePhotoVisibility(false);
+        });
+    }
+
+    // ==================== 5. BIRTHDAY CELEBRATION POPUP ====================
+    const birthdayModalEl = document.getElementById('birthdayWishModal');
+    let birthdayModal = null;
+
+    function maybeShowBirthdayCard(forceShow) {
+        if (!birthdayModalEl || !cfg.isBirthdayToday) return;
+        const key = 'emc_bday_shown_' + String(cfg.empId || '') + '_' + String(cfg.todayIso || '') + '_' + String(cfg.authEpoch || 'sess');
+        if (!forceShow) {
+            try {
+                if (sessionStorage.getItem(key) === '1') return;
+            } catch (e) { }
+        }
+        const greetEl = document.getElementById('birthdayGreetingName');
+        if (greetEl && cfg.cleanName) {
+            greetEl.textContent = 'Dear ' + cfg.cleanName + ',';
+        }
+        if (!birthdayModal && window.bootstrap && window.bootstrap.Modal) {
+            birthdayModal = new window.bootstrap.Modal(birthdayModalEl);
+        }
+        if (birthdayModal) {
+            try { sessionStorage.setItem(key, '1'); } catch (e) { }
+            birthdayModal.show();
+        }
+    }
+
+    if (editProfileForm) {
+        editProfileForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            showProfileAlert('', 'info');
+
+            const f = photoInput && photoInput.files && photoInput.files[0];
+            if (f) {
+                const lowerName = (f.name || '').toLowerCase();
+                if (!(lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.png'))) {
+                    showProfileAlert('Only JPG, JPEG, and PNG photos are allowed.', 'danger');
+                    return;
+                }
+                if (f.size > MAX_PHOTO_BYTES) {
+                    showProfileAlert('Profile photo must be 4 MB or smaller.', 'danger');
+                    return;
+                }
+            }
+
+            const btn = document.getElementById('btnSaveProfileChanges');
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...';
+            }
+
+            const fd = new FormData();
+            if (f) fd.append('profile_photo', f);
+            if (pendingRemovePhoto) fd.append('remove_photo', '1');
+            if (dobInput) fd.append('date_of_birth', dobInput.value || '');
+
+            fetch(cfg.profileUpdateUrl || '/api/profile/update', {
+                method: 'POST',
+                headers: { 'X-CSRFToken': getCsrf() },
+                body: fd
+            })
+                .then(function(res) { return res.json(); })
+                .then(function(data) {
+                    if (!data || !data.success) {
+                        showProfileAlert((data && data.error) || 'Failed to update profile.', 'danger');
+                        return;
+                    }
+                    cfg.hasPhoto = Boolean(data.has_profile_photo);
+                    cfg.photoUrl = data.profile_photo_url || '';
+                    cfg.isBirthdayToday = Boolean(data.is_birthday_today);
+                    if (data.today_ist_iso) cfg.todayIso = data.today_ist_iso;
+
+                    syncNavAvatars(cfg.hasPhoto, cfg.photoUrl, data.initials || cfg.initials);
+                    renderAvatarBox(previewRing, cfg.hasPhoto, cfg.photoUrl, data.initials || cfg.initials);
+                    pendingRemovePhoto = false;
+                    if (photoInput) photoInput.value = '';
+                    setRemovePhotoVisibility(cfg.hasPhoto);
+                    showProfileAlert(data.message || 'Profile updated successfully!', 'success');
+
+                    setTimeout(function() {
+                        if (editProfileModal) editProfileModal.hide();
+                        if (cfg.isBirthdayToday) {
+                            maybeShowBirthdayCard(true);
+                        }
+                    }, 700);
+                })
+                .catch(function() {
+                    showProfileAlert('Network error while saving profile.', 'danger');
+                })
+                .finally(function() {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                });
+        });
+    }
+
+    if (cfg.isBirthdayToday) {
+        setTimeout(function() {
+            maybeShowBirthdayCard(false);
+        }, 450);
+    }
+});
+</script>

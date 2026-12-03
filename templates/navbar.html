@@ -100,11 +100,13 @@
                 {% endif %}
                 
                 {% if current_user.role in ['EMP', 'Employee'] %}
+                {% if is_assigned_pm %}
                 <li class="nav-item">
                     <a class="nav-link {{ 'active' if 'manage_job_cards' in request.endpoint }}" href="{{ url_for('pm_manage_job_cards') }}">
                         <i class="fas fa-tasks me-1"></i> Manage Job Cards
                     </a>
                 </li>
+                {% endif %}
                 <li class="nav-item">
                     <a class="nav-link {{ 'active' if 'timesheet' in request.endpoint }}" href="{{ url_for('log_timesheet') }}">
                         Log Timesheet

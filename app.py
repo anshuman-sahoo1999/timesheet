@@ -6184,6 +6184,7 @@ def restore_employee(emp_id):
     return redirect(url_for('manage_employees'))
 
 @app.route('/employees/<int:emp_id>/history')
+@app.route('/employees/history/<int:emp_id>')
 @login_required
 @nocache
 def employee_history(emp_id):

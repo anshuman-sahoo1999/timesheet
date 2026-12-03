@@ -441,6 +441,30 @@
 } | tojson }}</script>
 
 <script>
+window._renderPortalAvatar = function(boxEl, hasPhoto, photoUrl, initials) {
+    if (!boxEl) return;
+    boxEl.innerHTML = '';
+    if (hasPhoto && photoUrl) {
+        const img = document.createElement('img');
+        img.src = photoUrl;
+        img.alt = initials || 'EM';
+        img.className = 'portal-avatar-img';
+        img.addEventListener('error', function() {
+            boxEl.innerHTML = '';
+            boxEl.textContent = initials || 'EM';
+        });
+        boxEl.appendChild(img);
+    } else {
+        boxEl.textContent = initials || 'EM';
+    }
+};
+
+window._avatarInnerHtml = function(hasPhoto, photoUrl, initials) {
+    const d = document.createElement('div');
+    window._renderPortalAvatar(d, hasPhoto, photoUrl, initials);
+    return d.innerHTML;
+};
+
 document.addEventListener('DOMContentLoaded', function() {
     let cfg = {};
     try {

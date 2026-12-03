@@ -379,8 +379,12 @@
                                             <td class="text-center text-muted fw-semibold">{{ loop.index }}</td>
                                             <td>
                                                 <div class="d-flex align-items-center">
-                                                    <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold" style="width: 40px; height: 40px; min-width: 40px; font-size: 0.92rem; letter-spacing: 0.5px;">
+                                                    <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold overflow-hidden" style="width: 40px; height: 40px; min-width: 40px; font-size: 0.92rem; letter-spacing: 0.5px;">
+                                                        {% if employee.has_profile_photo %}
+                                                        <img src="{{ employee.profile_photo_url }}" alt="{{ employee.initials }}" class="portal-avatar-img">
+                                                        {% else %}
                                                         {{ employee.initials }}
+                                                        {% endif %}
                                                     </div>
                                                     <div>
                                                         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -445,7 +449,7 @@
                                         <select class="form-control searchable-emp-select" id="employeeFilter">
                                             <option value="">All Employees</option>
                                             {% for employee in employees %}
-                                            <option value="{{ employee.clean_name or employee.name }}" data-emp-id="{{ employee.emp_id or '' }}" data-dept="{{ employee.department.name if employee.department else 'General' }}">{{ employee.clean_name or employee.name }} ({{ employee.emp_id or 'N/A' }}) - {{ employee.designation or employee.role }}</option>
+                                            <option value="{{ employee.clean_name or employee.name }}" data-emp-id="{{ employee.emp_id or '' }}" data-dept="{{ employee.department.name if employee.department else 'General' }}">{{ employee.clean_name or employee.name }} ({{ employee.emp_id or 'N/A' }}) - {{ employee.designation or (employee | display_role) }}</option>
                                             {% endfor %}
                                         </select>
                                     </div>
@@ -479,8 +483,12 @@
                                             <td class="text-center text-muted fw-semibold">{{ loop.index }}</td>
                                             <td>
                                                 <div class="d-flex align-items-center">
-                                                    <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold" style="width: 38px; height: 38px; min-width: 38px; font-size: 0.88rem;">
+                                                    <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold overflow-hidden" style="width: 38px; height: 38px; min-width: 38px; font-size: 0.88rem;">
+                                                        {% if timesheet.employee and timesheet.employee.has_profile_photo %}
+                                                        <img src="{{ timesheet.employee.profile_photo_url }}" alt="{{ timesheet.employee.initials }}" class="portal-avatar-img">
+                                                        {% else %}
                                                         {{ timesheet.employee.initials if timesheet.employee else 'EM' }}
+                                                        {% endif %}
                                                     </div>
                                                     <div>
                                                         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -626,8 +634,12 @@
                                             <!-- Member Summary Header -->
                                             <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-3 border-bottom">
                                                 <div class="d-flex align-items-center gap-3">
-                                                    <div class="avatar-circle rounded-circle bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center" style="width: 46px; height: 46px; font-size: 1.05rem;">
+                                                    <div class="avatar-circle rounded-circle bg-primary-subtle text-primary fw-bold d-flex align-items-center justify-content-center overflow-hidden" style="width: 46px; height: 46px; font-size: 1.05rem;">
+                                                        {% if member.has_profile_photo %}
+                                                        <img src="{{ member.profile_photo_url }}" alt="{{ member.initials }}" class="portal-avatar-img">
+                                                        {% else %}
                                                         {{ member.initials }}
+                                                        {% endif %}
                                                     </div>
                                                     <div>
                                                         <h6 class="fw-bold mb-0 text-dark">{{ member.clean_name or member.name }}</h6>
@@ -1413,8 +1425,8 @@ function openTimesheetReviewModal(timesheetId) {
                 <div class="card border border-slate-200 rounded-3 p-3 mb-3 bg-light bg-opacity-50">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
                         <div class="d-flex align-items-center gap-3">
-                            <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm" style="width: 48px; height: 48px; min-width: 48px; font-size: 1.1rem;">
-                                ${ts.initials || 'EM'}
+                            <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm overflow-hidden" style="width: 48px; height: 48px; min-width: 48px; font-size: 1.1rem;">
+                                ${window._avatarInnerHtml ? window._avatarInnerHtml(ts.has_profile_photo, ts.profile_photo_url, ts.initials || 'EM') : (ts.initials || 'EM')}
                             </div>
                             <div>
                                 <div class="d-flex align-items-center gap-2 flex-wrap">

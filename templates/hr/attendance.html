@@ -76,6 +76,7 @@
                                 </select>
                             </div>
                         </div>
+                        {% if not is_hr_masked_viewer %}
                         <div class="col-12 col-sm-6 col-md-3">
                             <div class="form-group">
                                 <label for="role_filter" class="form-label">
@@ -89,6 +90,7 @@
                                 </select>
                             </div>
                         </div>
+                        {% endif %}
                         <div class="col-12 col-sm-6 col-md-3">
                             <button class="btn btn-primary w-100" onclick="exportAttendanceData()">
                                 <i class="fas fa-download"></i> Export Report
@@ -117,8 +119,19 @@
                                 <tr data-department="{{ data.department }}" data-hours="{{ data.total_hours }}">
                                     <td>{{ data.employee.emp_id }}</td>
                                     <td>
-                                        <strong>{{ data.employee.name }}</strong><br>
-                                        <small class="text-muted">{{ data.employee.email }}</small>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="rounded-circle d-flex align-items-center justify-content-center fw-bold overflow-hidden flex-shrink-0" style="width: 32px; height: 32px; background: #eaf7ef; color: #0e8749; font-size: 0.78rem;">
+                                                {% if data.employee.has_profile_photo %}
+                                                <img src="{{ data.employee.profile_photo_url }}" alt="{{ data.employee.initials }}" class="portal-avatar-img">
+                                                {% else %}
+                                                {{ data.employee.initials }}
+                                                {% endif %}
+                                            </div>
+                                            <div>
+                                                <strong>{{ data.employee.name }}</strong><br>
+                                                <small class="text-muted">{{ data.employee.email }}</small>
+                                            </div>
+                                        </div>
                                     </td>
                                     <td>
                                         <span class="badge badge-info">{{ data.department }}</span>
@@ -207,9 +220,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const rows = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
 
     function filterTable() {
-        const selectedDept = departmentFilter.value;
-        const selectedHours = hoursFilter.value;
-        const selectedRole = roleFilter.value; // Get selected role
+        const selectedDept = departmentFilter ? departmentFilter.value : '';
+        const selectedHours = hoursFilter ? hoursFilter.value : '';
+        const selectedRole = roleFilter ? roleFilter.value : ''; // Get selected role
 
         for (let row of rows) {
             const dept = row.getAttribute('data-department');
@@ -236,9 +249,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    departmentFilter.addEventListener('change', filterTable);
-    hoursFilter.addEventListener('change', filterTable);
-    roleFilter.addEventListener('change', filterTable); // Add event listener for role filter
+    if (departmentFilter) departmentFilter.addEventListener('change', filterTable);
+    if (hoursFilter) hoursFilter.addEventListener('change', filterTable);
+    if (roleFilter) roleFilter.addEventListener('change', filterTable); // Add event listener for role filter
 });
 
 function viewEmployeeDetails(employeeId) {
@@ -261,6 +274,15 @@ function viewEmployeeDetails(employeeId) {
                 const employee = data.employee;
                 document.getElementById('employeeModalBody').innerHTML = `
                     <div class="employee-details">
+                        <div class="d-flex align-items-center gap-3 mb-3 pb-2 border-bottom">
+                            <div class="rounded-circle bg-primary text-white fw-bold d-flex align-items-center justify-content-center overflow-hidden flex-shrink-0" style="width: 52px; height: 52px; font-size: 1.15rem;">
+                                ${window._avatarInnerHtml ? window._avatarInnerHtml(employee.has_profile_photo, employee.profile_photo_url, employee.initials || 'EM') : (employee.initials || 'EM')}
+                            </div>
+                            <div>
+                                <h5 class="fw-bold mb-0 text-dark">${employee.name}</h5>
+                                <small class="text-muted">${employee.emp_id} &bull; ${employee.department}</small>
+                            </div>
+                        </div>
                         <div class="row">
                             <div class="col-md-6">
                                 <h6 class="text-primary">Personal Information</h6>

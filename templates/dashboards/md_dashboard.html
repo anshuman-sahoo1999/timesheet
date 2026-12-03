@@ -758,6 +758,7 @@
         width: 32px;
         height: 32px;
         border-radius: 8px;
+        overflow: hidden;
         background: linear-gradient(135deg, #0e8749, #10b981);
         color: #ffffff;
         font-weight: 700;
@@ -1455,7 +1456,11 @@
                                     {% if project.project_manager %}
                                     <div class="manager-avatar-wrap">
                                         <div class="avatar-circle">
+                                            {% if project.project_manager.has_profile_photo %}
+                                            <img src="{{ project.project_manager.profile_photo_url }}" alt="{{ project.project_manager.initials }}" class="portal-avatar-img">
+                                            {% else %}
                                             {{ project.project_manager.initials }}
+                                            {% endif %}
                                         </div>
                                         <span>{{ project.project_manager.clean_name or project.project_manager.name }}</span>
                                     </div>
@@ -1663,7 +1668,11 @@
                                 <td>
                                     <div class="d-flex align-items-center gap-2">
                                         <div class="avatar-circle" style="background: linear-gradient(135deg, #0284c7, #38bdf8);">
+                                            {% if emp.has_profile_photo %}
+                                            <img src="{{ emp.profile_photo_url }}" alt="{{ emp.initials }}" class="portal-avatar-img">
+                                            {% else %}
                                             {{ emp.initials }}
+                                            {% endif %}
                                         </div>
                                         <div>
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -1796,8 +1805,12 @@
                                 <td class="text-center text-muted fw-semibold">{{ loop.index }}</td>
                                 <td>
                                     <div class="d-flex align-items-center">
-                                        <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold" style="width: 38px; height: 38px; min-width: 38px; font-size: 0.88rem;">
+                                        <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold overflow-hidden" style="width: 38px; height: 38px; min-width: 38px; font-size: 0.88rem;">
+                                            {% if ts.employee and ts.employee.has_profile_photo %}
+                                            <img src="{{ ts.employee.profile_photo_url }}" alt="{{ ts.employee.initials }}" class="portal-avatar-img">
+                                            {% else %}
                                             {{ ts.employee.initials if ts.employee else 'EM' }}
+                                            {% endif %}
                                         </div>
                                         <div>
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -2144,7 +2157,7 @@
             <!-- Modal Header with Employee Profile Banner -->
             <div class="modal-header text-white px-4 py-3 border-0" style="background: linear-gradient(135deg, #0284c7, #0369a1);">
                 <div class="d-flex align-items-center gap-3">
-                    <div class="avatar-circle shadow" id="drillEmpAvatar" style="width: 48px; height: 48px; font-size: 1.1rem; background: #ffffff; color: #0284c7; font-weight: 800; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                    <div class="avatar-circle shadow overflow-hidden" id="drillEmpAvatar" style="width: 48px; height: 48px; font-size: 1.1rem; background: #ffffff; color: #0284c7; font-weight: 800; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
                         EM
                     </div>
                     <div>
@@ -3255,8 +3268,8 @@
                         <td class="ps-3 text-muted fw-bold">${index + 1}</td>
                         <td>
                             <div class="d-flex align-items-center gap-2">
-                                <div class="avatar-circle shadow-sm" style="width: 34px; height: 34px; font-size: 0.8rem; background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; font-weight: 700; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                                    ${initials}
+                                <div class="avatar-circle shadow-sm" style="width: 34px; height: 34px; font-size: 0.8rem; background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; font-weight: 700; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                    ${window._avatarInnerHtml ? window._avatarInnerHtml(emp.has_profile_photo, emp.profile_photo_url, emp.initials || initials) : initials}
                                 </div>
                                 <div>
                                     <a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal(${emp.id})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name d-block" title="Click to open Personalized Employee Profile">${emp.name}</a>
@@ -3335,7 +3348,13 @@
             }
 
             // Update Employee Profile Banner
-            document.getElementById('drillEmpAvatar').textContent = emp.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+            const drillAvatarEl = document.getElementById('drillEmpAvatar');
+            const drillInit = emp.initials || emp.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+            if (window._renderPortalAvatar) {
+                window._renderPortalAvatar(drillAvatarEl, emp.has_profile_photo, emp.profile_photo_url, drillInit);
+            } else if (drillAvatarEl) {
+                drillAvatarEl.textContent = drillInit;
+            }
             document.getElementById('drillEmpName').textContent = emp.name;
             document.getElementById('drillEmpId').textContent = emp.emp_id;
             document.getElementById('drillEmpDept').textContent = emp.department;
@@ -3700,8 +3719,8 @@
                     <div class="card border border-slate-200 rounded-3 p-3 mb-3 bg-light bg-opacity-50">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
                             <div class="d-flex align-items-center gap-3">
-                                <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm" style="width: 48px; height: 48px; min-width: 48px; font-size: 1.1rem;">
-                                    ${ts.initials || 'EM'}
+                                <div class="avatar bg-primary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm overflow-hidden" style="width: 48px; height: 48px; min-width: 48px; font-size: 1.1rem;">
+                                    ${window._avatarInnerHtml ? window._avatarInnerHtml(ts.has_profile_photo, ts.profile_photo_url, ts.initials || 'EM') : (ts.initials || 'EM')}
                                 </div>
                                 <div>
                                     <div class="d-flex align-items-center gap-2 flex-wrap">

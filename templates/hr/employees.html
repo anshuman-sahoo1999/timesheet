@@ -27,6 +27,7 @@
                                 </select>
                             </div>
                         </div>
+                        {% if not is_hr_masked_viewer %}
                         <div class="col-md-4">
                             <div class="form-group">
                                 <label for="role_filter" class="form-label">
@@ -43,6 +44,7 @@
                                 </select>
                             </div>
                         </div>
+                        {% endif %}
                         <div class="col-md-4">
                             <div class="form-group">
                                 <label class="form-label">&nbsp;</label>
@@ -79,6 +81,7 @@
                                 </div>
                             </div>
                         </div>
+                        {% if not is_hr_masked_viewer %}
                         <div class="col-md-3">
                             <div class="card bg-warning text-white">
                                 <div class="card-body text-center">
@@ -87,6 +90,7 @@
                                 </div>
                             </div>
                         </div>
+                        {% endif %}
                     </div>
 
                     <!-- Employee Table -->
@@ -112,13 +116,24 @@
                                 <tr 
                                   data-emp-id="{{ emp.emp_id }}"
                                   data-emp-name="{{ emp.name }}"
-                                  data-emp-role="{{ emp.role }}"
+                                  data-emp-role="{{ emp | display_role }}"
                                   data-department="{{ emp.department.name if emp.department else 'N/A' }}"
                                   data-total-hours="{{ stat.total_hours }}"
                                   data-project-count="{{ stat.project_count }}"
                                 >
                                     <td>{{ emp.emp_id }}</td>
-                                    <td>{{ emp.name }}</td>
+                                    <td>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="rounded-2 d-flex align-items-center justify-content-center fw-bold overflow-hidden flex-shrink-0" style="width: 30px; height: 30px; background: #eaf7ef; color: #0e8749; font-size: 0.75rem;">
+                                                {% if emp.has_profile_photo %}
+                                                <img src="{{ emp.profile_photo_url }}" alt="{{ emp.initials }}" class="portal-avatar-img">
+                                                {% else %}
+                                                {{ emp.initials }}
+                                                {% endif %}
+                                            </div>
+                                            <span>{{ emp.name }}</span>
+                                        </div>
+                                    </td>
                                     <td>{{ emp.designation or 'N/A' }}</td>
                                     <td>
                                         <span class="badge bg-secondary text-dark">
@@ -128,8 +143,9 @@
                                     <td>{{ emp.email }}</td>
                                     <td>{{ emp.monthly_salary|inr if emp.monthly_salary else 'N/A' }}</td>
                                     <td>
-                                        <span class="badge badge-{{ 'primary' if emp.role == 'PM' else 'secondary' if emp.role == 'EMP' else 'success' if emp.role == 'MD' else 'warning' if emp.role == 'BD' else 'info' if emp.role == 'HR' else 'dark' }}">
-                                            {{ emp.role }}
+                                        {% set disp_role = emp | display_role %}
+                                        <span class="badge badge-{{ 'secondary' if is_hr_masked_viewer else ('primary' if disp_role == 'PM' else 'secondary' if disp_role == 'EMP' else 'success' if disp_role == 'MD' else 'warning' if disp_role == 'BD' else 'info' if disp_role == 'HR' else 'dark') }}">
+                                            {{ disp_role }}
                                         </span>
                                     </td>
                                     <td>
@@ -214,8 +230,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const rows = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
 
     function filterTable() {
-        const selectedDept = departmentFilter.value;
-        const selectedRole = roleFilter.value;
+        const selectedDept = departmentFilter ? departmentFilter.value : '';
+        const selectedRole = roleFilter ? roleFilter.value : '';
 
         for (let row of rows) {
             const dept = row.getAttribute('data-department');
@@ -226,8 +242,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    departmentFilter.addEventListener('change', filterTable);
-    roleFilter.addEventListener('change', filterTable);
+    if (departmentFilter) departmentFilter.addEventListener('change', filterTable);
+    if (roleFilter) roleFilter.addEventListener('change', filterTable);
 });
 
 function viewEmployeeDetails(employeeId) {
@@ -250,6 +266,15 @@ function viewEmployeeDetails(employeeId) {
                 const employee = data.employee;
                 document.getElementById('employeeModalBody').innerHTML = `
                     <div class="employee-details">
+                        <div class="d-flex align-items-center gap-3 mb-3 pb-2 border-bottom">
+                            <div class="rounded-circle bg-primary text-white fw-bold d-flex align-items-center justify-content-center overflow-hidden flex-shrink-0" style="width: 52px; height: 52px; font-size: 1.15rem;">
+                                ${window._avatarInnerHtml ? window._avatarInnerHtml(employee.has_profile_photo, employee.profile_photo_url, employee.initials || 'EM') : (employee.initials || 'EM')}
+                            </div>
+                            <div>
+                                <h5 class="fw-bold mb-0 text-dark">${employee.name}</h5>
+                                <small class="text-muted">${employee.emp_id} &bull; ${employee.department}</small>
+                            </div>
+                        </div>
                         <div class="row">
                             <div class="col-md-6">
                                 <h6 class="text-primary">Personal Information</h6>

@@ -30,8 +30,12 @@
         <div class="card-body p-4">
             <div class="row align-items-center g-3">
                 <div class="col-auto">
-                    <div style="width: 72px; height: 72px; border-radius: 16px; background: linear-gradient(135deg, #0e8749, #10b981); display: flex; align-items: center; justify-content: center; font-size: 1.8rem; font-weight: 800; color: #ffffff; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);">
+                    <div style="width: 72px; height: 72px; border-radius: 16px; overflow: hidden; background: linear-gradient(135deg, #0e8749, #10b981); display: flex; align-items: center; justify-content: center; font-size: 1.8rem; font-weight: 800; color: #ffffff; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);">
+                        {% if emp.has_profile_photo %}
+                        <img src="{{ emp.profile_photo_url }}" alt="{{ emp.initials }}" class="portal-avatar-img">
+                        {% else %}
                         {{ emp.initials }}
+                        {% endif %}
                     </div>
                 </div>
                 <div class="col">
@@ -51,7 +55,7 @@
                             <i class="fas fa-check-circle me-1"></i>Active Staff
                         </span>
                         {% endif %}
-                        <span class="badge bg-dark border border-secondary text-light px-2 py-1" style="font-size: 0.75rem;">{{ emp.role }}</span>
+                        <span class="badge bg-dark border border-secondary text-light px-2 py-1" style="font-size: 0.75rem;">{{ emp | display_role }}</span>
                     </div>
                     <div class="d-flex flex-wrap gap-3 text-white-50" style="font-size: 0.85rem;">
                         <span><i class="fas fa-briefcase me-1 text-emerald"></i>{{ emp.designation or 'No Designation' }}</span>
@@ -313,7 +317,7 @@
                                     </td>
                                     <td>
                                         <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-1">
-                                            {{ p.role_in_project }}
+                                            {{ 'Employee' if is_hr_masked_viewer else p.role_in_project }}
                                         </span>
                                     </td>
                                     <td>
@@ -400,7 +404,7 @@
                                     </tr>
                                     <tr>
                                         <td class="text-muted">Portal Role:</td>
-                                        <td class="fw-semibold text-dark"><span class="badge bg-secondary">{{ emp.role }}</span></td>
+                                        <td class="fw-semibold text-dark"><span class="badge bg-secondary">{{ emp | display_role }}</span></td>
                                     </tr>
                                     <tr>
                                         <td class="text-muted">Reporting Manager:</td>

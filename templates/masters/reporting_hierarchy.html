@@ -365,9 +365,9 @@ function createTreeNodeElement(node, level) {
         leftWrap.appendChild(emptyDot);
     }
 
-    // Avatar Circle with dynamic initials
+    // Avatar Circle with dynamic photo or initials
     const avatar = document.createElement('div');
-    avatar.className = 'rounded-circle fw-bold d-flex align-items-center justify-content-center text-white';
+    avatar.className = 'rounded-circle fw-bold d-flex align-items-center justify-content-center text-white overflow-hidden';
     if (level === 0) {
         avatar.style.width = '42px';
         avatar.style.height = '42px';
@@ -387,7 +387,11 @@ function createTreeNodeElement(node, level) {
         avatar.style.fontSize = '0.78rem';
         avatar.style.background = '#64748b';
     }
-    avatar.textContent = node.initials || 'EM';
+    if (window._renderPortalAvatar) {
+        window._renderPortalAvatar(avatar, node.has_profile_photo, node.profile_photo_url, node.initials || 'EM');
+    } else {
+        avatar.textContent = node.initials || 'EM';
+    }
     leftWrap.appendChild(avatar);
 
     // Text Wrap

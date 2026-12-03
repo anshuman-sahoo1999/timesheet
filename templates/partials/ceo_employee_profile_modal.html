@@ -13,6 +13,7 @@
         height: 60px;
         min-width: 60px;
         border-radius: 16px;
+        overflow: hidden;
         background: rgba(255, 255, 255, 0.16);
         border: 2px solid rgba(255, 255, 255, 0.35);
         color: #ffffff;
@@ -632,7 +633,12 @@
         _ceoProfPayload = data;
         const emp = data.employee || {};
 
-        document.getElementById('ceoProfAvatar').textContent = emp.initials || '--';
+        const profAvatarEl = document.getElementById('ceoProfAvatar');
+        if (window._renderPortalAvatar) {
+            window._renderPortalAvatar(profAvatarEl, emp.has_profile_photo, emp.profile_photo_url, emp.initials || '--');
+        } else if (profAvatarEl) {
+            profAvatarEl.textContent = emp.initials || '--';
+        }
         document.getElementById('ceoEmployeeProfileModalLabel').textContent = emp.name || 'Employee Profile';
         document.getElementById('ceoProfEmpIdBadge').textContent = emp.emp_id || '-';
         document.getElementById('ceoProfSubtitle').textContent =

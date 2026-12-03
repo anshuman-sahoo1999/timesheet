@@ -114,6 +114,9 @@
                                 </label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light border-end-0 text-muted"><i class="fas fa-user-shield"></i></span>
+                                    {% if is_hr_masked_viewer %}
+                                    <input type="text" class="form-control border-start-0 ps-1 bg-light fw-semibold text-secondary" value="Employee" readonly tabindex="-1">
+                                    {% else %}
                                     <select class="form-select border-start-0 ps-1" id="role" name="role" required>
                                         <option value="EMP" selected>Employee (EMP)</option>
                                         <option value="PM">Project Manager (PM)</option>
@@ -122,6 +125,7 @@
                                         <option value="FINANCE">Finance (FINANCE)</option>
                                         <option value="MD">Management (MD)</option>
                                     </select>
+                                    {% endif %}
                                 </div>
                             </div>
 
@@ -155,7 +159,7 @@
                                         <option value="">-- Select Reporting Manager --</option>
                                         {% for mgr in managers %}
                                         {% if mgr.employment_type != 'DEPARTMENT' %}
-                                        <option value="{{ mgr.id }}" data-emp-id="{{ mgr.emp_id or '' }}" data-dept="{{ mgr.department.name if mgr.department else 'General' }}">{{ mgr.clean_name or mgr.name }} ({{ mgr.emp_id or 'N/A' }}) - {{ mgr.designation or mgr.role }}</option>
+                                        <option value="{{ mgr.id }}" data-emp-id="{{ mgr.emp_id or '' }}" data-dept="{{ mgr.department.name if mgr.department else 'General' }}">{{ mgr.clean_name or mgr.name }} ({{ mgr.emp_id or 'N/A' }}) - {{ mgr.designation or (mgr | display_role) }}</option>
                                         {% endif %}
                                         {% endfor %}
                                     </select>

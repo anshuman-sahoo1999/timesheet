@@ -114,7 +114,7 @@
                 <form method="GET" action="{{ url_for('manage_employees') }}" class="d-flex gap-2 my-1 w-mobile-100" style="max-width: 320px;">
                     <input type="hidden" name="tab" value="{{ current_tab }}">
                     <div class="input-group input-group-sm">
-                        <input type="text" name="q" value="{{ search_query or '' }}" class="form-control" placeholder="Search by name, ID, role...">
+                        <input type="text" name="q" value="{{ search_query or '' }}" class="form-control" placeholder="{{ 'Search by name, ID, designation...' if is_hr_masked_viewer else 'Search by name, ID, role...' }}">
                         <button class="btn btn-outline-secondary" type="submit"><i class="fas fa-search"></i></button>
                         {% if search_query %}
                         <a href="{{ url_for('manage_employees', tab=current_tab) }}" class="btn btn-outline-danger" title="Clear Search"><i class="fas fa-times"></i></a>
@@ -147,8 +147,12 @@
                                     <td class="fw-semibold text-dark">{{ emp.emp_id }}</td>
                                     <td>
                                         <div class="d-flex align-items-center gap-2">
-                                            <div style="width: 32px; height: 32px; border-radius: 8px; background: {% if emp.status == 'Blocked' %}#fee2e2; color: #dc2626{% else %}#eaf7ef; color: #0e8749{% endif %}; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.78rem;">
+                                            <div style="width: 32px; height: 32px; border-radius: 8px; overflow: hidden; background: {% if emp.status == 'Blocked' %}#fee2e2; color: #dc2626{% else %}#eaf7ef; color: #0e8749{% endif %}; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.78rem; flex-shrink: 0;">
+                                                {% if emp.has_profile_photo %}
+                                                <img src="{{ emp.profile_photo_url }}" alt="{{ emp.initials }}" class="portal-avatar-img">
+                                                {% else %}
                                                 {{ emp.initials }}
+                                                {% endif %}
                                             </div>
                                             <div>
                                                 {% if current_user.role == 'MD' %}
@@ -180,7 +184,7 @@
                                         <div class="small text-muted mt-1" title="Reporting Manager"><i class="fas fa-user-tie text-secondary me-1"></i>{{ emp.manager.name }}</div>
                                         {% endif %}
                                     </td>
-                                    <td><span class="badge bg-secondary">{{ emp.role }}</span></td>
+                                    <td><span class="badge bg-secondary">{{ emp | display_role }}</span></td>
                                     <td class="text-center">
                                         {% if emp.status == 'Blocked' %}
                                         <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1" title="Temporarily blocked by HR Admin">
@@ -431,8 +435,12 @@
                                 <td class="fw-semibold text-muted">{{ emp.emp_id }}</td>
                                 <td>
                                     <div class="d-flex align-items-center gap-2">
-                                        <div style="width: 32px; height: 32px; border-radius: 8px; background: #f1f5f9; color: #64748b; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.78rem;">
+                                        <div style="width: 32px; height: 32px; border-radius: 8px; overflow: hidden; background: #f1f5f9; color: #64748b; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.78rem; flex-shrink: 0;">
+                                            {% if emp.has_profile_photo %}
+                                            <img src="{{ emp.profile_photo_url }}" alt="{{ emp.initials }}" class="portal-avatar-img">
+                                            {% else %}
                                             {{ emp.initials }}
+                                            {% endif %}
                                         </div>
                                         <div>
                                             {% if current_user.role == 'MD' %}

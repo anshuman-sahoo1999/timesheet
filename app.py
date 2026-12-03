@@ -203,6 +203,34 @@ def strip_title_filter(name):
     import re
     return re.sub(r'^(Mr\.|Ms\.|Mrs\.|Dr\.|Shri|Smt\.)\s*', '', str(name), flags=re.IGNORECASE).strip()
 
+def _is_hr_role_masked_viewer(viewer=None):
+    """Mask PM/EMP distinction as 'Employee' for HR Department and delegated HR staff."""
+    v = viewer if viewer is not None else current_user
+    if not v or not getattr(v, 'is_authenticated', False):
+        return False
+    role = (getattr(v, 'role', None) or '').strip()
+    if role == 'HR':
+        return True
+    if role not in ('MD', 'Admin', 'IT', 'IT_ADMIN'):
+        if getattr(v, 'hr_delegation', None) is not None:
+            return True
+    return False
+
+@app.template_filter('display_role')
+def display_role_filter(emp_or_role):
+    """Show uniform 'Employee' badge to HR viewers, actual system role to executive/IT viewers."""
+    if _is_hr_role_masked_viewer():
+        return 'Employee'
+    if isinstance(emp_or_role, str):
+        return emp_or_role or 'EMP'
+    return getattr(emp_or_role, 'role', None) or 'EMP'
+
+@app.context_processor
+def inject_hr_mask_flag():
+    if not current_user.is_authenticated:
+        return {'is_hr_masked_viewer': False}
+    return {'is_hr_masked_viewer': _is_hr_role_masked_viewer()}
+
 @app.context_processor
 def inject_notifications():
     if not current_user.is_authenticated:
@@ -2178,6 +2206,8 @@ def compute_workforce_utilization(employees, projects):
             'name': emp.clean_name or emp.name,
             'clean_name': emp.clean_name or emp.name,
             'initials': emp.initials,
+            'has_profile_photo': emp.has_profile_photo,
+            'profile_photo_url': emp.profile_photo_url,
             'designation': emp.designation or 'Team Member',
             'department': emp.department,
             'assigned_projects': len(assigned_projects),
@@ -5918,7 +5948,7 @@ def add_employee():
         manager_id_raw = request.form.get('manager_id')
         place = clean_plain_text(request.form.get('place', ''))
         mobile = clean_plain_text(request.form.get('mobile', ''))
-        role = request.form.get('role', 'EMP').strip()
+        role = 'EMP' if _is_hr_role_masked_viewer() else request.form.get('role', 'EMP').strip()
 
         parsed_mgr_id = int(manager_id_raw) if manager_id_raw and manager_id_raw.isdigit() else None
 
@@ -6013,7 +6043,7 @@ def edit_employee(emp_id):
         designation = clean_plain_text(request.form.get('designation', ''))
         place = clean_plain_text(request.form.get('place', ''))
         mobile = clean_plain_text(request.form.get('mobile', ''))
-        role = request.form.get('role', emp.role).strip()
+        role = emp.role if _is_hr_role_masked_viewer() else request.form.get('role', emp.role).strip()
         department_id = request.form.get('department_id')
         manager_id_raw = request.form.get('manager_id')
 
@@ -6240,7 +6270,7 @@ def export_employee_history(emp_id):
     ws1.append(["Email", emp.email])
     ws1.append(["Designation", emp.designation or "N/A"])
     ws1.append(["Department", emp.department.name if emp.department else "N/A"])
-    ws1.append(["Role", emp.role])
+    ws1.append(["Role", "Employee" if _is_hr_role_masked_viewer() else emp.role])
     ws1.append(["Status", emp.status or "Active"])
     if emp.status == 'Resigned':
         ws1.append(["Resignation Date", emp.resigned_at.strftime("%d-%b-%Y %H:%M") if emp.resigned_at else "N/A"])
@@ -8007,20 +8037,28 @@ def api_hierarchy_tree():
             total += count_total_subordinates(sub.id)
         return total
 
+    mask_hr = _is_hr_role_masked_viewer()
+
     def build_node(emp, depth=0):
         color = palette[(emp.department_id or 1) % len(palette)]
         sub_list = subs_by_mgr.get(emp.id, [])
         # Prioritize subordinates who themselves manage people
         sub_list = sorted(sub_list, key=lambda x: (len(subs_by_mgr.get(x.id, [])) == 0, x.clean_name or x.name))
+        node_role = 'Employee' if mask_hr else emp.role
+        node_designation = emp.designation or (
+            'Employee' if mask_hr else ('Managing Director & CEO' if emp.role == 'MD' else emp.role or 'Team Member')
+        )
         return {
             'id': emp.id,
             'emp_id': emp.emp_id,
             'name': emp.clean_name or emp.name,
             'initials': emp.initials,
-            'designation': emp.designation or ('Managing Director & CEO' if emp.role == 'MD' else emp.role or 'Team Member'),
+            'has_profile_photo': emp.has_profile_photo,
+            'profile_photo_url': emp.profile_photo_url,
+            'designation': node_designation,
             'department': emp.department.name if emp.department else 'General',
             'department_id': emp.department_id,
-            'role': emp.role,
+            'role': node_role,
             'email': emp.email,
             'color': color,
             'depth': depth,
@@ -10462,7 +10500,7 @@ def export_employees_excel():
     if department_filter:
         query = query.join(Department).filter(Department.name == department_filter)
     
-    if role_filter:
+    if role_filter and not _is_hr_role_masked_viewer():
         query = query.filter(Employee.role == role_filter)
     
     employees = query.all()
@@ -10487,7 +10525,7 @@ def export_employees_excel():
         worksheet.cell(row=row, column=4, value=emp.designation or 'N/A')
         worksheet.cell(row=row, column=5, value=emp.department.name if emp.department else 'N/A')
         worksheet.cell(row=row, column=6, value=emp.place or 'N/A')
-        worksheet.cell(row=row, column=7, value=emp.role)
+        worksheet.cell(row=row, column=7, value='Employee' if _is_hr_role_masked_viewer() else emp.role)
         worksheet.cell(row=row, column=8, value=emp.monthly_salary or 0)
         worksheet.cell(row=row, column=9, value='Active' if emp.is_active else 'Inactive')
     
@@ -10518,7 +10556,7 @@ def export_attendance_excel():
     if department_filter:
         query = query.join(Department).filter(Department.name == department_filter)
     
-    if role_filter:
+    if role_filter and not _is_hr_role_masked_viewer():
         query = query.filter(Employee.role == role_filter)
     
     employees = query.all()
@@ -10550,7 +10588,7 @@ def export_attendance_excel():
         
         worksheet.cell(row=row, column=1, value=emp.name)
         worksheet.cell(row=row, column=2, value=emp.department.name if emp.department else 'N/A')
-        worksheet.cell(row=row, column=3, value=emp.role)
+        worksheet.cell(row=row, column=3, value='Employee' if _is_hr_role_masked_viewer() else emp.role)
         worksheet.cell(row=row, column=4, value=total_hours)
         worksheet.cell(row=row, column=5, value=total_projects)
         worksheet.cell(row=row, column=6, value=completed_tasks)
@@ -10587,7 +10625,7 @@ def export_employee_report(employee_id):
         ['Designation', employee.designation or 'N/A'],
         ['Department', employee.department.name if employee.department else 'N/A'],
         ['Place', employee.place or 'N/A'],
-        ['Role', employee.role],
+        ['Role', 'Employee' if _is_hr_role_masked_viewer() else employee.role],
         ['Monthly Salary', employee.monthly_salary or 0],
         ['Status', 'Active' if employee.is_active else 'Inactive']
     ]
@@ -10828,6 +10866,8 @@ def api_timesheet_details(timesheet_id):
         'employee_name': emp.clean_name or emp.name,
         'emp_id': emp.emp_id,
         'initials': emp.initials,
+        'has_profile_photo': emp.has_profile_photo,
+        'profile_photo_url': emp.profile_photo_url or '',
         'department': emp.department.name if emp.department else 'N/A',
         'designation': emp.designation or 'N/A',
         'email': emp.email,
@@ -10917,17 +10957,22 @@ def api_employee_details(employee_id):
         'HR': 'secondary',
         'FINANCE': 'dark'
     }
-    role_color = role_colors.get(employee.role, 'secondary')
+    is_hr_masked = _is_hr_role_masked_viewer()
+    role_color = 'secondary' if is_hr_masked else role_colors.get(employee.role, 'secondary')
     status_color = 'success' if employee.is_active else 'danger'
     status = 'Active' if employee.is_active else 'Inactive'
     
     employee_data = {
+        'id': employee.id,
         'name': employee.name,
         'emp_id': employee.emp_id,
+        'initials': employee.initials,
+        'has_profile_photo': employee.has_profile_photo,
+        'profile_photo_url': employee.profile_photo_url or '',
         'email': employee.email,
         'designation': employee.designation or 'N/A',
         'place': employee.place or 'N/A',
-        'role': employee.role,
+        'role': 'Employee' if is_hr_masked else employee.role,
         'role_color': role_color,
         'department': employee.department.name if employee.department else 'N/A',
         'monthly_salary': f"{employee.monthly_salary:,.2f}" if employee.monthly_salary else 'N/A',
@@ -11241,6 +11286,9 @@ def api_executive_timesheets():
             'id': emp.id,
             'emp_id': emp.emp_id or f'EMP-{emp.id}',
             'name': emp.name,
+            'initials': emp.initials,
+            'has_profile_photo': emp.has_profile_photo,
+            'profile_photo_url': emp.profile_photo_url or '',
             'email': emp.email,
             'mobile': emp.mobile or 'N/A',
             'department': emp.department.name if emp.department else 'General',
@@ -11433,6 +11481,9 @@ def api_executive_employee_drilldown(emp_id):
             'id': emp.id,
             'name': emp.name,
             'emp_id': emp.emp_id or f'EMP-{emp.id}',
+            'initials': emp.initials,
+            'has_profile_photo': emp.has_profile_photo,
+            'profile_photo_url': emp.profile_photo_url or '',
             'email': emp.email,
             'mobile': emp.mobile or 'N/A',
             'designation': emp.designation or 'Associate',
@@ -11536,6 +11587,8 @@ def api_ceo_employee_profile(emp_id):
         'name': emp.clean_name or emp.name,
         'full_name': emp.name,
         'initials': emp.initials,
+        'has_profile_photo': emp.has_profile_photo,
+        'profile_photo_url': emp.profile_photo_url or '',
         'designation': emp.designation or emp.role or 'Employee',
         'role': emp.role or 'EMP',
         'department': emp.department.name if emp.department else 'General',

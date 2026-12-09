@@ -891,47 +891,47 @@
         // Trigger initial calculation
         fetchNextFileNumber();
 
-        // PM Occupancy Checking (for CEO/MD only)
-        {% if current_user.role == 'MD' %}
+        // PM Occupancy Checking (when CEO/MD PM selector exists)
         const pmSelect = document.getElementById('project_manager_id');
         const startDateInput = document.getElementById('contract_start_date');
         const endDateInput = document.getElementById('contract_end_date');
         const occupancyWarning = document.getElementById('pm_occupancy_warning');
         const occupancyMessage = document.getElementById('pm_occupancy_message');
 
-        function triggerPMOccupancyCheck() {
-            const pmId = pmSelect.value;
-            const sDate = startDateInput.value;
-            const eDate = endDateInput.value;
+        if (pmSelect && startDateInput && endDateInput && occupancyWarning && occupancyMessage) {
+            function triggerPMOccupancyCheck() {
+                const pmId = pmSelect.value;
+                const sDate = startDateInput.value;
+                const eDate = endDateInput.value;
 
-            if (pmId && sDate && eDate) {
-                fetch('/api/check-pm-occupancy', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value
-                    },
-                    body: JSON.stringify({ pm_id: pmId, start_date: sDate, end_date: eDate })
-                })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.success && data.occupancy && data.occupancy.is_occupied) {
-                        occupancyMessage.textContent = data.occupancy.message;
-                        occupancyWarning.style.display = 'block';
-                    } else {
-                        occupancyWarning.style.display = 'none';
-                    }
-                })
-                .catch(err => console.error('PM occupancy check error:', err));
-            } else {
-                occupancyWarning.style.display = 'none';
+                if (pmId && sDate && eDate) {
+                    fetch('/api/check-pm-occupancy', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value
+                        },
+                        body: JSON.stringify({ pm_id: pmId, start_date: sDate, end_date: eDate })
+                    })
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data.success && data.occupancy && data.occupancy.is_occupied) {
+                            occupancyMessage.textContent = data.occupancy.message;
+                            occupancyWarning.style.display = 'block';
+                        } else {
+                            occupancyWarning.style.display = 'none';
+                        }
+                    })
+                    .catch(err => console.error('PM occupancy check error:', err));
+                } else {
+                    occupancyWarning.style.display = 'none';
+                }
             }
-        }
 
-        pmSelect.addEventListener('change', triggerPMOccupancyCheck);
-        startDateInput.addEventListener('change', triggerPMOccupancyCheck);
-        endDateInput.addEventListener('change', triggerPMOccupancyCheck);
-        {% endif %}
+            pmSelect.addEventListener('change', triggerPMOccupancyCheck);
+            startDateInput.addEventListener('change', triggerPMOccupancyCheck);
+            endDateInput.addEventListener('change', triggerPMOccupancyCheck);
+        }
     });
 </script>
 {% endblock %}

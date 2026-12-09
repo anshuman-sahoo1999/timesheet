@@ -201,7 +201,7 @@
                                 <div class="progress progress-bar-thin">
                                     <div class="progress-bar {{ 'bg-danger' if util > 100 else 'bg-warning' if util > 85 else 'bg-success' }}" 
                                          role="progressbar" 
-                                         style="width: {{ [util, 100]|min }}%;" 
+                                         data-dyn-width="{{ [util, 100]|min }}%" 
                                          aria-valuenow="{{ util }}" 
                                          aria-valuemin="0" 
                                          aria-valuemax="100">

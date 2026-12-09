@@ -2,8 +2,7 @@ import os
 import re
 import csv
 import sqlite3
-from datetime import datetime, date, timedelta
-from werkzeug.security import generate_password_hash
+from datetime import date
 
 DB_PATH = 'instance/pms.db'
 

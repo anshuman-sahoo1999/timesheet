@@ -54,7 +54,7 @@
                             </div>
                             <div class="progress mb-2" style="height: 8px;">
                                 <div class="progress-bar bg-{{ week_data.status }}" 
-                                     style="width: {{ "%.1f"|format(week_data.performance_percentage) }}%"></div>
+                                     data-dyn-width="{{ '%.1f'|format(week_data.performance_percentage) }}%"></div>
                             </div>
                             <div class="text-center">
                                 <span class="badge bg-{{ week_data.status }}">
@@ -121,8 +121,8 @@
                         <td>{{ timesheet.created_at.strftime('%d %b %Y %H:%M') }}</td>
                         <td>
                             <div class="btn-group" role="group">
-                                <button type="button" class="btn btn-sm btn-outline-primary" 
-                                        onclick="viewTimesheet({{ timesheet.id }})">
+                                <button type="button" class="btn btn-sm btn-outline-primary my-ts-view-btn" 
+                                        data-ts-id="{{ timesheet.id }}">
                                     <i class="fas fa-eye"></i>
                                 </button>
                                 {% if timesheet.status not in ['PM Approved', 'HR Approved', 'CEO Approved', 'Approved'] %}
@@ -264,5 +264,12 @@ function getStatusColor(status) {
         default: return 'secondary';
     }
 }
+
+document.addEventListener('click', function(e) {
+    const btn = e.target.closest('.my-ts-view-btn');
+    if (btn) {
+        viewTimesheet(btn.dataset.tsId);
+    }
+});
 </script>
 {% endblock %} 

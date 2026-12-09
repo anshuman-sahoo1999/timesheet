@@ -156,12 +156,12 @@
                                     </td>
                                     <td>
                                         <div class="btn-group" role="group">
-                                            <button type="button" class="btn btn-sm btn-outline-primary" 
-                                                    onclick="viewEmployeeDetails({{ emp.id }})">
+                                            <button type="button" class="btn btn-sm btn-outline-primary hr-emp-view-btn" 
+                                                    data-emp-id="{{ emp.id }}">
                                                 <i class="fas fa-eye"></i>
                                             </button>
-                                            <button type="button" class="btn btn-sm btn-outline-info" 
-                                                    onclick="viewTimesheets({{ emp.id }})">
+                                            <button type="button" class="btn btn-sm btn-outline-info hr-emp-ts-btn" 
+                                                    data-emp-id="{{ emp.id }}">
                                                 <i class="fas fa-clock"></i>
                                             </button>
                                         </div>
@@ -380,13 +380,14 @@ function viewTimesheets(employeeId) {
 function exportEmployeeData() {
     const departmentFilter = document.getElementById('department_filter')?.value || '';
     const roleFilter = document.getElementById('role_filter')?.value || '';
+    const csrfToken = window._getCsrfToken ? window._getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.content || '');
     
     fetch('/export/employees/excel', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: `department_filter=${departmentFilter}&role_filter=${roleFilter}&csrf_token={{ csrf_token() }}`
+        body: `department_filter=${encodeURIComponent(departmentFilter)}&role_filter=${encodeURIComponent(roleFilter)}&csrf_token=${encodeURIComponent(csrfToken)}`
     })
     .then(response => {
         if (response.ok) {
@@ -409,5 +410,17 @@ function exportEmployeeData() {
         showNotification('Export failed: ' + error.message, 'error');
     });
 }
+
+document.addEventListener('click', function(e) {
+    const viewBtn = e.target.closest('.hr-emp-view-btn');
+    if (viewBtn) {
+        viewEmployeeDetails(viewBtn.dataset.empId);
+        return;
+    }
+    const tsBtn = e.target.closest('.hr-emp-ts-btn');
+    if (tsBtn) {
+        viewTimesheets(tsBtn.dataset.empId);
+    }
+});
 </script>
 {% endblock %} 

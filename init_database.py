@@ -5,7 +5,6 @@ This script creates all database tables and adds initial data.
 """
 
 from app import app, db, Department, Employee
-from datetime import datetime
 
 def init_database():
     """Initialize the database with all tables and initial data."""

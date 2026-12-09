@@ -566,7 +566,7 @@
     <!-- =========================================================================
          VIEW 1: CALENDAR & DAILY PREVIEW (Default View)
     ========================================================================== -->
-    <div class="p-3 p-md-4" id="calendarViewSection" style="display: {{ 'none' if mode == 'add' else 'block' }};">
+    <div class="p-3 p-md-4" id="calendarViewSection" data-dyn-display="{{ 'none' if mode == 'add' else 'block' }}">
         <div class="row g-4">
             <!-- Left Side: Interactive Calendar with 4-Color Status (col-lg-5 ensures generous room) -->
             <div class="col-12 col-lg-5 col-xl-5">
@@ -673,7 +673,7 @@
                     </div>
 
                     <!-- Submissions Table (Shown when entries exist) -->
-                    <div class="table-responsive flex-grow-1" id="dossierTableContainer" style="display: {{ 'none' if not day_entries else 'block' }};">
+                    <div class="table-responsive flex-grow-1" id="dossierTableContainer" data-dyn-display="{{ 'none' if not day_entries else 'block' }}">
                         <table class="table table-modern align-middle mb-0">
                             <thead>
                                 <tr>
@@ -727,7 +727,7 @@
                     </div>
 
                     <!-- Centered Dedicated State Container (Empty, Holiday, Weekend, Locked, Missing) -->
-                    <div class="text-center py-5 my-auto px-4 flex-grow-1 d-flex flex-column justify-content-center align-items-center" id="dossierMessageState" style="display: {{ 'none' if day_entries else 'flex' }};">
+                    <div class="text-center py-5 my-auto px-4 flex-grow-1 d-flex flex-column justify-content-center align-items-center" id="dossierMessageState" data-dyn-display="{{ 'none' if day_entries else 'flex' }}">
                         <div class="p-3 rounded-circle d-inline-flex mb-3 shadow-sm" id="stateIconBox" style="width: 64px; height: 64px; align-items: center; justify-content: center; background: #f8fafc;">
                             <i class="far fa-calendar-times text-muted fs-3" id="stateIcon"></i>
                         </div>
@@ -758,7 +758,7 @@
     <!-- =========================================================================
          VIEW 2: ADD TIMESHEET FORM (Multi-row Entry)
     ========================================================================== -->
-    <div class="p-3 p-md-4" id="addTimesheetSection" style="display: {{ 'block' if mode == 'add' else 'none' }};">
+    <div class="p-3 p-md-4" id="addTimesheetSection" data-dyn-display="{{ 'block' if mode == 'add' else 'none' }}">
         <form action="{{ url_for('log_timesheet') }}" method="POST" id="addTimesheetForm">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 
@@ -878,21 +878,32 @@
 <!-- =========================================================================
      FRONTEND CONTROLLER & 4-COLOR INTERACTIVE CALENDAR ENGINE
 ========================================================================== -->
+<div id="tsViewSeed" hidden
+     data-submitted-dates="{{ submitted_dates|tojson|forceescape }}"
+     data-selected-date="{{ selected_date }}"
+     data-today-date="{{ today_date }}"></div>
 <script>
     (function() {
+        const tsSeedEl = document.getElementById('tsViewSeed');
+        let initialSubmitted = [];
+        try {
+            initialSubmitted = tsSeedEl ? JSON.parse(tsSeedEl.dataset.submittedDates || '[]') : [];
+        } catch (err) {
+            initialSubmitted = [];
+        }
         // State variables
-        let submittedDates = new Set({{ submitted_dates|tojson }});
+        let submittedDates = new Set(initialSubmitted);
         let holidaysMap = {}; // { 'YYYY-MM-DD': 'Holiday Name' }
         let secondSaturdaysSet = new Set();
         let sundaysSet = new Set();
         let missingDatesSet = new Set();
 
-        let selectedDateStr = "{{ selected_date }}"; // format YYYY-MM-DD
+        let selectedDateStr = tsSeedEl ? (tsSeedEl.dataset.selectedDate || '') : ''; // format YYYY-MM-DD
         let currentYear = parseInt(selectedDateStr.split('-')[0]) || 2026;
         let currentMonth = (parseInt(selectedDateStr.split('-')[1]) - 1);
         if (isNaN(currentMonth) || currentMonth < 0) currentMonth = 0;
 
-        let todayStr = "{{ today_date }}";
+        let todayStr = tsSeedEl ? (tsSeedEl.dataset.todayDate || '') : '';
         let nowIsAfter430 = true; // Synced with server API
 
         const monthNames = [

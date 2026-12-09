@@ -414,7 +414,7 @@
                                                     <a href="{{ url_for('edit_employee', emp_id=employee.id) }}" class="btn btn-sm btn-outline-primary">
                                                         <i class="fas fa-edit me-1"></i>Edit
                                                     </a>
-                                                    <button class="btn btn-sm btn-outline-info" onclick="viewEmployeeDetails({{ employee.id }})">
+                                                    <button type="button" class="btn btn-sm btn-outline-info hr-view-emp-btn" data-emp-id="{{ employee.id }}">
                                                         <i class="fas fa-eye me-1"></i>View
                                                     </button>
                                                 </div>
@@ -540,7 +540,7 @@
                                                 </span>
                                             </td>
                                             <td class="text-center">
-                                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 shadow-sm" onclick="openTimesheetReviewModal({{ timesheet.id }})">
+                                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 shadow-sm hr-review-ts-btn" data-ts-id="{{ timesheet.id }}">
                                                     <i class="fas fa-eye me-1"></i>Review
                                                 </button>
                                             </td>
@@ -691,7 +691,7 @@
                                                             <i class="fas fa-lock me-1"></i> No Powers Delegated
                                                         {% endif %}
                                                     </span>
-                                                    <button type="button" class="btn btn-primary btn-sm px-3 py-2 rounded-3 shadow-sm d-flex align-items-center gap-2" id="btn-save-dop-{{ member.id }}" onclick="saveDelegation({{ member.id }})">
+                                                    <button type="button" class="btn btn-primary btn-sm px-3 py-2 rounded-3 shadow-sm d-flex align-items-center gap-2 hr-save-dop-btn" id="btn-save-dop-{{ member.id }}" data-emp-id="{{ member.id }}">
                                                         <i class="fas fa-save"></i>
                                                         <span>Save Powers</span>
                                                     </button>
@@ -705,7 +705,7 @@
                                                     <div class="col-12">
                                                         <div class="p-3 bg-white rounded-3 border border-warning-subtle shadow-sm d-flex align-items-center justify-content-between">
                                                             <div class="form-check form-switch mb-0 d-flex align-items-center gap-3">
-                                                                <input class="form-check-input dop-checkbox dop-all-access" type="checkbox" role="switch" id="perm_all_{{ member.id }}" data-emp-id="{{ member.id }}" data-perm="all_access" {{ 'checked' if del and del.all_access else '' }} onchange="toggleAllAccess({{ member.id }}, this)" style="width: 2.5em; height: 1.3em; cursor: pointer;">
+                                                                <input class="form-check-input dop-checkbox dop-all-access" type="checkbox" role="switch" id="perm_all_{{ member.id }}" data-emp-id="{{ member.id }}" data-perm="all_access" {{ 'checked' if del and del.all_access else '' }} style="width: 2.5em; height: 1.3em; cursor: pointer;">
                                                                 <label class="form-check-label fw-bold text-dark mb-0 cursor-pointer" for="perm_all_{{ member.id }}">
                                                                     <i class="fas fa-crown text-warning me-1"></i> All Access (Full List of HR Access)
                                                                     <span class="d-block small fw-normal text-muted">Overrides individual permissions. Grants unrestricted authority to all HR modules, workflows, and tools.</span>
@@ -840,7 +840,35 @@
     </div>
 </div>
 
+<div id="hrChartDataSeed" hidden
+     data-labels="{{ department_counts.keys()|list|tojson|forceescape }}"
+     data-counts="{{ department_counts.values()|list|tojson|forceescape }}"
+     data-total="{{ (total_employees or 1)|tojson|forceescape }}"></div>
 <script>
+document.addEventListener('click', function(e) {
+    const viewBtn = e.target.closest('.hr-view-emp-btn');
+    if (viewBtn) {
+        viewEmployeeDetails(viewBtn.dataset.empId);
+        return;
+    }
+    const revBtn = e.target.closest('.hr-review-ts-btn');
+    if (revBtn) {
+        openTimesheetReviewModal(revBtn.dataset.tsId);
+        return;
+    }
+    const saveDopBtn = e.target.closest('.hr-save-dop-btn');
+    if (saveDopBtn) {
+        saveDelegation(saveDopBtn.dataset.empId);
+    }
+});
+
+document.addEventListener('change', function(e) {
+    const allChk = e.target.closest('.dop-all-access');
+    if (allChk && allChk.dataset.empId) {
+        toggleAllAccess(allChk.dataset.empId, allChk);
+    }
+});
+
 // Official Corporate Brand Colors Matching Mockup
 const deptColorMap = {
     'Engineering': '#f97316',      // Orange (Mockup 39.2%)
@@ -859,9 +887,20 @@ const modernPalette = [
 ];
 
 // Employee Classification Data
-const empDeptLabels = [{% for dept, count in department_counts.items() %}'{{ dept }}'{% if not loop.last %}, {% endif %}{% endfor %}];
-const empDeptCounts = [{% for dept, count in department_counts.items() %}{{ count }}{% if not loop.last %}, {% endif %}{% endfor %}];
-const totalEmployees = {{ total_employees or 1 }};
+const _hrChartSeed = document.getElementById('hrChartDataSeed');
+let empDeptLabels = [];
+let empDeptCounts = [];
+let totalEmployees = 1;
+if (_hrChartSeed) {
+    try {
+        empDeptLabels = JSON.parse(_hrChartSeed.dataset.labels || '[]');
+        empDeptCounts = JSON.parse(_hrChartSeed.dataset.counts || '[]');
+        totalEmployees = Number(JSON.parse(_hrChartSeed.dataset.total || '1')) || 1;
+    } catch (err) {
+        empDeptLabels = [];
+        empDeptCounts = [];
+    }
+}
 const empDeptPercentages = empDeptCounts.map(c => ((c / totalEmployees) * 100).toFixed(1));
 
 let empClassificationChart = null;

@@ -64,7 +64,7 @@
         <div class="login-card-accent"></div>
         <div class="login-form-content">
             <h2 class="text-center">Employee Portal Login</h2>
-            <form method="POST" action="{{ url_for('employee_login') }}">
+            <form method="POST" action="{{ url_for('login') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                 <div class="mb-3">
                     <label for="email" class="form-label">Work Email</label>
@@ -77,7 +77,7 @@
                 <button type="submit" class="btn btn-primary w-100">Login</button>
             </form>
             <div class="text-center mt-3">
-                <a href="{{ url_for('landing_page') }}">Back to Home</a>
+                <a href="{{ url_for('login') }}">Back to Home</a>
             </div>
         </div>
     </div>

@@ -385,9 +385,27 @@
 {% endblock %}
 
 {% block scripts %}
+<div id="bdChartDataSeed" hidden
+     data-status="{{ [in_progress_count|default(0), approved_only_count|default(0), pending_count|default(0), completed_count|default(0), rejected_count|default(0), draft_count|default(0)]|tojson|forceescape }}"
+     data-dept-labels="{{ dept_project_counts.keys()|list|tojson|forceescape }}"
+     data-dept-counts="{{ dept_project_counts.values()|list|tojson|forceescape }}"></div>
 <script>
 // Initialize charts when page loads
 document.addEventListener('DOMContentLoaded', function() {
+    const chartSeedEl = document.getElementById('bdChartDataSeed');
+    let bdStatusData = [0, 0, 0, 0, 0, 0];
+    let bdDeptLabels = [];
+    let bdDeptCounts = [];
+    if (chartSeedEl) {
+        try {
+            bdStatusData = JSON.parse(chartSeedEl.dataset.status || '[]');
+            bdDeptLabels = JSON.parse(chartSeedEl.dataset.deptLabels || '[]');
+            bdDeptCounts = JSON.parse(chartSeedEl.dataset.deptCounts || '[]');
+        } catch (err) {
+            console.error('Failed to parse BD chart data:', err);
+        }
+    }
+
     // Job Indents Status Chart
     const bdIndentCanvas = document.getElementById('bdIndentChart');
     if (bdIndentCanvas) {
@@ -397,14 +415,7 @@ document.addEventListener('DOMContentLoaded', function() {
             data: {
                 labels: ['In Progress', 'Approved', 'Pending Approval', 'Completed', 'Rejected', 'Draft'],
                 datasets: [{
-                    data: [
-                        {{ in_progress_count|default(0) }},
-                        {{ approved_only_count|default(0) }},
-                        {{ pending_count|default(0) }},
-                        {{ completed_count|default(0) }},
-                        {{ rejected_count|default(0) }},
-                        {{ draft_count|default(0) }}
-                    ],
+                    data: bdStatusData,
                     backgroundColor: [
                         '#0e8749',
                         '#10b981',
@@ -436,10 +447,10 @@ document.addEventListener('DOMContentLoaded', function() {
         const departmentChart = new Chart(departmentCtx, {
             type: 'bar',
             data: {
-                labels: [{% for dept, count in dept_project_counts.items() %}'{{ dept }}'{% if not loop.last %}, {% endif %}{% endfor %}],
+                labels: bdDeptLabels,
                 datasets: [{
                     label: 'Job Indents',
-                    data: [{% for dept, count in dept_project_counts.items() %}{{ count }}{% if not loop.last %}, {% endif %}{% endfor %}],
+                    data: bdDeptCounts,
                     backgroundColor: 'rgba(59, 130, 246, 0.8)',
                     borderColor: 'rgba(59, 130, 246, 1)',
                     borderWidth: 1

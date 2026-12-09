@@ -99,8 +99,8 @@
                         <td>{{ log.record_id or 'N/A' }}</td>
                         <td>{{ log.ip_address or 'N/A' }}</td>
                         <td>
-                            <button type="button" class="btn btn-sm btn-outline-primary" 
-                                    onclick="viewAuditDetails({{ log.id }})">
+                            <button type="button" class="btn btn-sm btn-outline-primary audit-view-btn" 
+                                    data-log-id="{{ log.id }}">
                                 <i class="fas fa-eye"></i> View
                             </button>
                         </td>
@@ -251,6 +251,13 @@ function exportAuditLog() {
     
     window.location.href = `/export/audit-log/excel?${params.toString()}`;
 }
+
+document.addEventListener('click', function(e) {
+    const btn = e.target.closest('.audit-view-btn');
+    if (btn) {
+        viewAuditDetails(btn.dataset.logId);
+    }
+});
 </script>
 
 <style>

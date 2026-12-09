@@ -38,7 +38,7 @@ if current_dir not in sys.path:
 
 try:
     from app import app
-except Exception as e:
+except Exception:
     import traceback
     tb = traceback.format_exc()
     print(f"[IMPORT_ERROR] Failed to import app: {tb}", file=sys.stderr)

@@ -117,7 +117,7 @@
                                 </span>
                             </td>
                             <td class="text-center pe-3 text-nowrap">
-                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 me-1" onclick="openVerifyReviewModal({{ ts.id }})">
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 me-1 vt-review-btn" data-ts-id="{{ ts.id }}">
                                     <i class="fas fa-eye me-1"></i>Review
                                 </button>
                                 {% if ts.status in ['Submitted', 'PM Approved'] %}
@@ -352,12 +352,13 @@ function submitVerifyModalAction(kind) {
     if (!currentVtTimesheetId) return;
     if (kind === 'reject' && !confirm('Reject this timesheet?')) return;
     const url = kind === 'verify' ? `/timesheet/verify/${currentVtTimesheetId}` : `/timesheet/reject/${currentVtTimesheetId}`;
+    const csrfToken = window._getCsrfToken ? window._getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.content || '');
     fetch(url, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRFToken': '{{ csrf_token() }}'
+            'X-CSRFToken': csrfToken
         },
         body: JSON.stringify({})
     }).then(r => r.json()).then(d => {
@@ -368,5 +369,12 @@ function submitVerifyModalAction(kind) {
         }
     });
 }
+
+document.addEventListener('click', function(e) {
+    const btn = e.target.closest('.vt-review-btn');
+    if (btn) {
+        openVerifyReviewModal(btn.dataset.tsId);
+    }
+});
 </script>
 {% endblock %}

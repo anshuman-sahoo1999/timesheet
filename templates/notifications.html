@@ -40,13 +40,13 @@
                         </div>
                         <div class="notification-actions d-flex gap-1 flex-shrink-0">
                             {% if not notification.is_read %}
-                            <button type="button" class="btn btn-sm btn-outline-primary" 
-                                    onclick="markAsRead({{ notification.id }})">
+                            <button type="button" class="btn btn-sm btn-outline-primary notif-mark-read-btn" 
+                                    data-notif-id="{{ notification.id }}">
                                 <i class="fas fa-check"></i>
                             </button>
                             {% endif %}
-                            <button type="button" class="btn btn-sm btn-outline-danger" 
-                                    onclick="deleteNotification({{ notification.id }})">
+                            <button type="button" class="btn btn-sm btn-outline-danger notif-delete-btn" 
+                                    data-notif-id="{{ notification.id }}">
                                 <i class="fas fa-trash"></i>
                             </button>
                         </div>
@@ -94,20 +94,42 @@
 </div>
 
 <script>
+function _notifCsrfToken() {
+    if (window._getCsrfToken) return window._getCsrfToken();
+    const inp = document.querySelector('input[name="csrf_token"]');
+    if (inp) return inp.value;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? (meta.getAttribute('content') || '') : '';
+}
+
+document.addEventListener('click', function(e) {
+    const readBtn = e.target.closest('.notif-mark-read-btn');
+    if (readBtn) {
+        markAsRead(readBtn.dataset.notifId);
+        return;
+    }
+    const delBtn = e.target.closest('.notif-delete-btn');
+    if (delBtn) {
+        deleteNotification(delBtn.dataset.notifId);
+    }
+});
+
 function markAsRead(notificationId) {
     fetch(`/notifications/mark-read/${notificationId}`, {
         method: 'POST',
         headers: {
-            'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value
+            'X-CSRFToken': _notifCsrfToken()
         }
     })
     .then(response => response.json())
     .then(data => {
         if (data.success) {
             const notificationCard = document.querySelector(`[data-notification-id="${notificationId}"]`);
-            notificationCard.classList.remove('border-primary');
-            notificationCard.querySelector('.badge').remove();
-            notificationCard.querySelector('.btn-outline-primary').remove();
+            if (notificationCard) {
+                notificationCard.classList.remove('border-primary');
+                notificationCard.querySelector('.badge')?.remove();
+                notificationCard.querySelector('.btn-outline-primary')?.remove();
+            }
         }
     })
     .catch(error => {
@@ -122,7 +144,7 @@ function markAllAsRead() {
         return fetch(`/notifications/mark-read/${notificationId}`, {
             method: 'POST',
             headers: {
-                'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value
+                'X-CSRFToken': _notifCsrfToken()
             }
         });
     });
@@ -147,14 +169,14 @@ function deleteNotification(notificationId) {
         fetch(`/notifications/delete/${notificationId}`, {
             method: 'DELETE',
             headers: {
-                'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value
+                'X-CSRFToken': _notifCsrfToken()
             }
         })
         .then(response => response.json())
         .then(data => {
             if (data.success) {
                 const notificationCard = document.querySelector(`[data-notification-id="${notificationId}"]`);
-                notificationCard.remove();
+                if (notificationCard) notificationCard.remove();
             }
         })
         .catch(error => {

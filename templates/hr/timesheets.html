@@ -142,8 +142,8 @@
                                         <span class="badge badge-primary">{{ ts.total_hours }} hrs</span>
                                     </td>
                                     <td>
-                                        <button type="button" class="btn btn-sm btn-outline-info" 
-                                                onclick="viewProgress('{{ ts.progress_description|replace("'", "\\'")|replace('"', '\\"') }}')">
+                                        <button type="button" class="btn btn-sm btn-outline-info hr-ts-progress-btn" 
+                                                data-progress="{{ ts.progress_description }}">
                                             <i class="fas fa-eye"></i> View
                                         </button>
                                     </td>
@@ -156,7 +156,7 @@
                                     <td>
                                         <div class="btn-group" role="group">
                                             {% if ts.status in ['Submitted', 'PM Approved'] %}
-                                            <button type="button" class="btn btn-sm btn-outline-success" onclick="verifyTimesheet({{ ts.id }})">
+                                            <button type="button" class="btn btn-sm btn-outline-success hr-ts-verify-btn" data-ts-id="{{ ts.id }}">
                                                 <i class="fas fa-check"></i> Verify
                                             </button>
                                             <form method="POST" action="{{ url_for('reject_timesheet_action', entry_id=ts.id) }}" style="display: inline; margin-left: 4px;">
@@ -166,8 +166,8 @@
                                                 </button>
                                             </form>
                                             {% endif %}
-                                            <button type="button" class="btn btn-sm btn-outline-primary" 
-                                                    onclick="viewTimesheetDetails({{ ts.id }})">
+                                            <button type="button" class="btn btn-sm btn-outline-primary hr-ts-details-btn" 
+                                                    data-ts-id="{{ ts.id }}">
                                                 <i class="fas fa-eye"></i>
                                             </button>
                                         </div>
@@ -333,13 +333,14 @@ function viewTimesheetDetails(timesheetId) {
 
 function verifyTimesheet(timesheetId) {
     if (confirm('Are you sure you want to verify this timesheet?')) {
+        const csrfToken = window._getCsrfToken ? window._getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.content || '');
         fetch(`/timesheet/verify/${timesheetId}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/x-www-form-urlencoded',
                 'X-Requested-With': 'XMLHttpRequest'
             },
-            body: `csrf_token={{ csrf_token() }}`
+            body: `csrf_token=${encodeURIComponent(csrfToken)}`
         })
         .then(response => response.json())
         .then(data => {
@@ -359,13 +360,14 @@ function verifyTimesheet(timesheetId) {
 function exportTimesheetData() {
     const statusFilter = document.getElementById('status_filter')?.value || '';
     const employeeFilter = document.getElementById('employee_filter')?.value || '';
+    const csrfToken = window._getCsrfToken ? window._getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.content || '');
     
     fetch('/export/timesheets/excel', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: `status_filter=${statusFilter}&employee_filter=${employeeFilter}&csrf_token={{ csrf_token() }}`
+        body: `status_filter=${encodeURIComponent(statusFilter)}&employee_filter=${encodeURIComponent(employeeFilter)}&csrf_token=${encodeURIComponent(csrfToken)}`
     })
     .then(response => {
         if (response.ok) {
@@ -388,5 +390,22 @@ function exportTimesheetData() {
         showNotification('Export failed: ' + error.message, 'error');
     });
 }
+
+document.addEventListener('click', function(e) {
+    const pBtn = e.target.closest('.hr-ts-progress-btn');
+    if (pBtn) {
+        viewProgress(pBtn.dataset.progress || '');
+        return;
+    }
+    const vBtn = e.target.closest('.hr-ts-verify-btn');
+    if (vBtn) {
+        verifyTimesheet(vBtn.dataset.tsId);
+        return;
+    }
+    const dBtn = e.target.closest('.hr-ts-details-btn');
+    if (dBtn) {
+        viewTimesheetDetails(dBtn.dataset.tsId);
+    }
+});
 </script>
 {% endblock %} 

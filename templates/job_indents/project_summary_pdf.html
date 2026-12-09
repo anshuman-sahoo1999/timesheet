@@ -14,6 +14,12 @@
         th, td { border: 1px solid #bbb; padding: 6px 8px; text-align: left; }
         th { background: #e0e0e0; }
         .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #1ec773; color: #fff; font-size: 11px; }
+        .ts-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; }
+        .ts-submitted { background: #ffc107; color: #222; }
+        .ts-pm { background: #17a2b8; color: #fff; }
+        .ts-hr { background: #28a745; color: #fff; }
+        .ts-rejected { background: #dc3545; color: #fff; }
+        .ts-default { background: #6c757d; color: #fff; }
         .disclaimer { font-size: 10px; color: #666; margin-top: 24px; border-top: 1px solid #ccc; padding-top: 10px; }
     </style>
 </head>
@@ -118,12 +124,12 @@
                     <td>{{ ts.week_end_date.strftime('%d-%b-%Y') }}</td>
                     <td>{{ ts.total_hours }}</td>
                     <td>
-                        <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;{{
-                            'background:#ffc107;color:#222;' if ts.status == 'Submitted' else
-                            'background:#17a2b8;color:#fff;' if ts.status == 'PM Approved' else
-                            'background:#28a745;color:#fff;' if ts.status == 'HR Approved' else
-                            'background:#dc3545;color:#fff;' if ts.status == 'Rejected' else
-                            'background:#6c757d;color:#fff;'
+                        <span class="ts-badge {{
+                            'ts-submitted' if ts.status == 'Submitted' else
+                            'ts-pm' if ts.status == 'PM Approved' else
+                            'ts-hr' if ts.status == 'HR Approved' else
+                            'ts-rejected' if ts.status == 'Rejected' else
+                            'ts-default'
                         }}">
                             {{ ts.status }}
                             {% if ts.status in ['PM Approved', 'HR Approved'] and ts.approved_by %}

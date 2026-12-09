@@ -189,7 +189,7 @@
                                         <div class="progress progress-thin">
                                             <div class="progress-bar {{ 'bg-danger' if util > 100 else 'bg-warning' if util > 85 else 'bg-success' }}" 
                                                  role="progressbar" 
-                                                 style="width: {{ [util, 100]|min }}%;" 
+                                                 data-dyn-width="{{ [util, 100]|min }}%" 
                                                  aria-valuenow="{{ util }}" 
                                                  aria-valuemin="0" 
                                                  aria-valuemax="100">
@@ -197,7 +197,7 @@
                                         </div>
                                     </td>
                                     <td class="text-end pe-3">
-                                        <button class="btn btn-sm btn-outline-success py-1 px-2" onclick="openBillModalWithCategory('{{ item.category }}')">
+                                        <button type="button" class="btn btn-sm btn-outline-success py-1 px-2 btn-open-bill-cat" data-category="{{ item.category }}">
                                             <i class="fas fa-receipt me-1"></i>+ Bill
                                         </button>
                                     </td>
@@ -321,7 +321,7 @@
                                 <div style="font-size: 0.72rem;">{{ bill.created_at.strftime('%d-%b-%y %H:%M') if bill.created_at else '' }}</div>
                             </td>
                             <td class="text-end pe-3">
-                                <button class="btn btn-sm btn-outline-danger py-1 px-2" onclick="deleteBill({{ bill.id }}, '{{ bill.bill_number }}', {{ bill.amount }})" title="Delete Bill">
+                                <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 btn-delete-bill" data-bill-id="{{ bill.id }}" data-bill-number="{{ bill.bill_number }}" data-bill-amount="{{ bill.amount }}" title="Delete Bill">
                                     <i class="fas fa-trash-alt"></i>
                                 </button>
                             </td>
@@ -424,12 +424,25 @@
     </div>
 </div>
 
+<div id="projFinConfig" hidden data-indent-id="{{ indent.id }}"></div>
 <script>
 // Default date to today
 document.addEventListener("DOMContentLoaded", function() {
     const today = new Date().toISOString().split('T')[0];
     const dateInput = document.getElementById('billDate');
     if (dateInput) dateInput.value = today;
+});
+
+document.addEventListener("click", function(e) {
+    const openBtn = e.target.closest('.btn-open-bill-cat');
+    if (openBtn) {
+        openBillModalWithCategory(openBtn.dataset.category || '');
+        return;
+    }
+    const delBtn = e.target.closest('.btn-delete-bill');
+    if (delBtn) {
+        deleteBill(delBtn.dataset.billId, delBtn.dataset.billNumber || '', parseFloat(delBtn.dataset.billAmount || '0'));
+    }
 });
 
 function openBillModalWithCategory(catName) {
@@ -467,7 +480,8 @@ function submitBill(e) {
         description: document.getElementById('billDescription').value
     };
 
-    fetch('/api/finance/project/{{ indent.id }}/add-bill', {
+    const indentId = document.getElementById('projFinConfig')?.dataset.indentId || '';
+    fetch(`/api/finance/project/${indentId}/add-bill`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

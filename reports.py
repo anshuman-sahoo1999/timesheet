@@ -241,8 +241,8 @@ def generate_employee_load_report_excel(app, month_str=None, from_date_str=None,
         )
         h_map = _load_holiday_map_for_range(start_date, end_date)
         employees = Employee.query.filter(
-            Employee.is_active == True,
-            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+            Employee.is_active.is_(True),
+            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
         ).order_by(Employee.name.asc()).all()
 
         output = io.BytesIO()

@@ -824,6 +824,12 @@
                 });
             }
         }
+        document.addEventListener('click', function(e) {
+            const trigger = e.target.closest('[data-ceo-emp-id]');
+            if (trigger && window.openCeoEmployeeProfileModal) {
+                window.openCeoEmployeeProfileModal(trigger.dataset.ceoEmpId);
+            }
+        });
     });
 })();
 </script>

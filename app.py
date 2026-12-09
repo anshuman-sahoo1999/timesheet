@@ -408,7 +408,7 @@ def get_optimized_dashboard_data(user_role, user_id):
         employees = db.session.query(Employee).options(
             joinedload(Employee.department),
             joinedload(Employee.weekly_timesheets)
-        ).filter(Employee.is_active == True).all()
+        ).filter(Employee.is_active.is_(True)).all()
         
         return {
             'projects': projects,
@@ -3056,8 +3056,8 @@ def create_job_indent():
     # Optimize form data loading
     financial_years = [f"{year}-{str(year+1)[-2:]}" for year in range(2020, 2030)]
     departments = db.session.query(Department).filter(Department.parent_department_id.is_(None)).all()
-    employees = db.session.query(Employee).filter(Employee.is_active == True).all()
-    clients = db.session.query(Client).filter(Client.is_active == True).order_by(Client.client_name).all()
+    employees = db.session.query(Employee).filter(Employee.is_active.is_(True)).all()
+    clients = db.session.query(Client).filter(Client.is_active.is_(True)).order_by(Client.client_name).all()
     
     return render_template('job_indents/create_job_indent.html',
                          financial_years=financial_years,
@@ -3076,7 +3076,7 @@ def manage_clients():
     if current_user.role not in ['BD', 'MD', 'Admin']:
         abort(403)
     
-    clients = db.session.query(Client).filter(Client.is_active == True).order_by(Client.id.asc()).all()
+    clients = db.session.query(Client).filter(Client.is_active.is_(True)).order_by(Client.id.asc()).all()
     return render_template('clients/manage_clients.html', clients=clients)
 
 @app.route('/clients/create', methods=['GET', 'POST'])
@@ -3100,7 +3100,7 @@ def create_client():
                 return redirect(url_for('create_client'))
 
             # Check for existing duplicate client
-            existing = db.session.query(Client).filter(Client.client_name == client_name, Client.is_active == True).first()
+            existing = db.session.query(Client).filter(Client.client_name == client_name, Client.is_active.is_(True)).first()
             if existing:
                 flash(f'Client "{client_name}" already exists in the system.', 'warning')
                 return redirect(url_for('manage_clients'))
@@ -3134,7 +3134,7 @@ def edit_client(client_id):
     if current_user.role not in ['BD', 'MD', 'Admin']:
         abort(403)
     
-    client = db.session.query(Client).filter(Client.id == client_id, Client.is_active == True).first_or_404()
+    client = db.session.query(Client).filter(Client.id == client_id, Client.is_active.is_(True)).first_or_404()
     if request.method == 'POST':
         try:
             client.client_name = clean_plain_text(request.form.get('client_name', ''))
@@ -3175,7 +3175,7 @@ def delete_client(client_id):
 @app.route('/api/clients')
 @login_required
 def api_clients():
-    clients = db.session.query(Client).filter(Client.is_active == True).order_by(Client.client_name).all()
+    clients = db.session.query(Client).filter(Client.is_active.is_(True)).order_by(Client.client_name).all()
     return jsonify([{
         'id': c.id,
         'client_name': c.client_name,
@@ -3390,8 +3390,8 @@ def view_indent_details(indent_id):
 
     # Active human employees for CEO assignment dropdown (exclude synthetic DEPARTMENT records)
     project_managers = Employee.query.filter(
-        Employee.is_active == True,
-        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
     ).order_by(Employee.name).all()
 
     uploaded_docs, docs_by_slot = build_indent_docs_context(indent)
@@ -5027,8 +5027,8 @@ def _get_all_expenditure_categories_ordered():
 def _get_pm_active_expenditure_categories():
     _ensure_expenditure_category_master_seeded()
     return ExpenditureCategory.query.filter(
-        ExpenditureCategory.is_active == True,
-        or_(ExpenditureCategory.is_system_locked == False, ExpenditureCategory.is_system_locked == None),
+        ExpenditureCategory.is_active.is_(True),
+        or_(ExpenditureCategory.is_system_locked.is_(False), ExpenditureCategory.is_system_locked.is_(None)),
         func.lower(ExpenditureCategory.name) != RESOURCE_ESTIMATION_CAT_NAME.lower(),
     ).order_by(
         ExpenditureCategory.sort_order.asc(),
@@ -6251,8 +6251,8 @@ def verify_timesheets():
             WeeklyTimesheet.id.desc()
         ).all()
         employees_list = Employee.query.filter(
-            Employee.is_active == True,
-            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+            Employee.is_active.is_(True),
+            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
         ).order_by(Employee.name).all()
     else:
         pm_projects = JobIndent.query.filter_by(project_manager_id=current_user.id).all()
@@ -6280,8 +6280,8 @@ def manage_employees():
     page = request.args.get('page', 1, type=int)
 
     # Base counts for badges
-    total_active_count = Employee.query.filter(or_(Employee.status == 'Active', Employee.status == None, Employee.status == 'Blocked')).count()
-    active_only_count = Employee.query.filter(or_(Employee.status == 'Active', Employee.status == None)).count()
+    total_active_count = Employee.query.filter(or_(Employee.status == 'Active', Employee.status.is_(None), Employee.status == 'Blocked')).count()
+    active_only_count = Employee.query.filter(or_(Employee.status == 'Active', Employee.status.is_(None))).count()
     blocked_count = Employee.query.filter_by(status='Blocked').count()
     archived_count = Employee.query.filter_by(status='Resigned').count()
 
@@ -6332,7 +6332,7 @@ def manage_employees():
                                archived_count=archived_count)
     else:
         # Active and Blocked tab
-        query = Employee.query.filter(or_(Employee.status == 'Active', Employee.status == None, Employee.status == 'Blocked'))
+        query = Employee.query.filter(or_(Employee.status == 'Active', Employee.status.is_(None), Employee.status == 'Blocked'))
         if search_query:
             query = query.filter(or_(
                 Employee.name.ilike(f'%{search_query}%'),
@@ -6368,7 +6368,7 @@ def add_employee():
     if current_user.role not in ['HR', 'MD'] and not current_user.has_hr_permission('employee_create'):
         abort(403)
     departments = Department.query.order_by(Department.parent_department_id.isnot(None), Department.name).all()
-    managers = Employee.query.filter(Employee.is_active == True).order_by(Employee.name).all()
+    managers = Employee.query.filter(Employee.is_active.is_(True)).order_by(Employee.name).all()
     dept_grades_map = _build_department_grades_map(departments)
 
     def _render_add():
@@ -6465,7 +6465,7 @@ def edit_employee(emp_id):
         abort(403)
     emp = Employee.query.get_or_404(emp_id)
     departments = Department.query.order_by(Department.parent_department_id.isnot(None), Department.name).all()
-    managers = Employee.query.filter(Employee.is_active == True, Employee.id != emp.id).order_by(Employee.name).all()
+    managers = Employee.query.filter(Employee.is_active.is_(True), Employee.id != emp.id).order_by(Employee.name).all()
     dept_grades_map = _build_department_grades_map(departments)
 
     def _render_edit():
@@ -7160,8 +7160,8 @@ def dashboard():
 
         # Active human employees (exclude synthetic DEPARTMENT master accounts)
         active_employees_human = Employee.query.filter(
-            Employee.is_active == True,
-            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+            Employee.is_active.is_(True),
+            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
         ).order_by(Employee.name).all()
         total_employees = len(active_employees_human)
 
@@ -7459,7 +7459,7 @@ def dashboard():
         # HR Dashboard - Employee management and timesheet overview
         employees = Employee.query.filter(Employee.employment_type != 'DEPARTMENT').all()
         total_employees = len(employees)
-        active_employees = Employee.query.filter(Employee.is_active == True, Employee.employment_type != 'DEPARTMENT').count()
+        active_employees = Employee.query.filter(Employee.is_active.is_(True), Employee.employment_type != 'DEPARTMENT').count()
         pending_timesheets = WeeklyTimesheet.query.filter_by(status='Submitted').count()
         
         # Calculate average attendance (simplified)
@@ -7490,7 +7490,7 @@ def dashboard():
         hr_dept_id = hr_dept.id if hr_dept else 16
 
         hr_team_members = Employee.query.filter(
-            Employee.is_active == True,
+            Employee.is_active.is_(True),
             Employee.employment_type != 'DEPARTMENT',
             Employee.email != 'hr@ecometrix.co.in',
             Employee.department_id == hr_dept_id
@@ -7683,7 +7683,11 @@ def hr_employees():
     employee_stats = []
     for emp in employees:
         total_hours = sum(ts.total_hours for ts in emp.weekly_timesheets)
-        project_ids = set(ts.task.job_card.job_indent_id for ts in emp.weekly_timesheets)
+        project_ids = {
+            ts.task.job_card.job_indent_id
+            for ts in emp.weekly_timesheets
+            if ts.task and ts.task.job_card and ts.task.job_card.job_indent_id
+        }
         project_count = len(project_ids)
         
         employee_stats.append({
@@ -7709,8 +7713,8 @@ def hr_timesheets():
     
     timesheets = WeeklyTimesheet.query.order_by(WeeklyTimesheet.week_start_date.desc(), WeeklyTimesheet.id.desc()).all()
     employees = Employee.query.filter(
-        Employee.is_active == True,
-        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
     ).order_by(Employee.name).all()
     return render_template('hr/timesheets.html', timesheets=timesheets, employees=employees)
 
@@ -7730,8 +7734,8 @@ def hr_attendance():
     h_map = _load_holiday_map_for_range(start_date, end_date)
 
     employees = Employee.query.filter(
-        Employee.is_active == True,
-        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
     ).order_by(Employee.name.asc()).all()
     departments = Department.query.order_by(Department.name.asc()).all()
     employee_data = []
@@ -8124,7 +8128,7 @@ def department_master():
                 return redirect(url_for('department_master'))
 
     # Top-level departments only (parent_department_id is None)
-    departments = Department.query.filter(Department.parent_department_id == None).order_by(Department.id).all()
+    departments = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.id).all()
     active_employees = Employee.query.filter_by(is_active=True).order_by(Employee.name).all()
 
     return render_template(
@@ -8225,8 +8229,8 @@ def subdepartment_master():
                     return redirect(url_for('subdepartment_master'))
 
     # Sub-departments only (parent_department_id is NOT None)
-    subdepartments = Department.query.filter(Department.parent_department_id != None).order_by(Department.parent_department_id, Department.name).all()
-    parent_departments = Department.query.filter(Department.parent_department_id == None).order_by(Department.name).all()
+    subdepartments = Department.query.filter(Department.parent_department_id.isnot(None)).order_by(Department.parent_department_id, Department.name).all()
+    parent_departments = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name).all()
 
     return render_template(
         'masters/subdepartment_master.html',
@@ -8312,7 +8316,7 @@ def grade_salary_master():
                 error_msg = 'Please enter a valid numeric salary amount.'
 
     records = GradeSalaryMaster.query.order_by(GradeSalaryMaster.department_id, GradeSalaryMaster.grade_name).all()
-    departments = Department.query.filter(Department.parent_department_id == None).order_by(Department.name).all()
+    departments = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name).all()
 
     return render_template(
         'masters/grade_salary_master.html',
@@ -8541,14 +8545,14 @@ def reporting_hierarchy():
         Employee.employment_type != 'DEPARTMENT',
         ~Employee.name.ilike('%Department%')
     ).order_by(Employee.name).all()
-    departments = Department.query.filter(Department.parent_department_id == None).order_by(Department.name).all()
+    departments = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name).all()
     managers = Employee.query.filter(
-        Employee.is_active == True,
+        Employee.is_active.is_(True),
         Employee.employment_type != 'DEPARTMENT',
         ~Employee.name.ilike('%Department%')
     ).order_by(Employee.name).all()
     ceo = Employee.query.filter(Employee.role == 'MD').first() or Employee.query.filter(
-        Employee.manager_id == None,
+        Employee.manager_id.is_(None),
         Employee.employment_type != 'DEPARTMENT',
         ~Employee.name.ilike('%Department%')
     ).first()
@@ -9665,7 +9669,7 @@ def send_weekly_timesheet_reminder():
 
         employees = Employee.query.filter(
             Employee.role.in_(['EMP', 'PM']),
-            Employee.is_active == True,
+            Employee.is_active.is_(True),
             Employee.employment_type != 'DEPARTMENT'
         ).all()
 
@@ -9723,7 +9727,7 @@ def send_monthly_missing_timesheet_reminder():
 
         employees = Employee.query.filter(
             Employee.role.in_(['EMP', 'PM']),
-            Employee.is_active == True,
+            Employee.is_active.is_(True),
             Employee.employment_type != 'DEPARTMENT'
         ).all()
 
@@ -11032,12 +11036,6 @@ def export_timesheets_excel():
     return send_file(
         output,
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        as_attachment=True,
-        download_name=f'timesheets_{datetime.now().strftime("%Y%m%d")}.xlsx'
-    )
-
-@app.route('/export/employees/excel', methods=['POST'])
-@login_required
 def export_employees_excel():
     """Export employees to Excel"""
     if current_user.role not in ['HR', 'MD']:
@@ -11112,8 +11110,8 @@ def export_attendance_excel():
     mask_hr = _is_hr_role_masked_viewer()
 
     query = Employee.query.filter(
-        Employee.is_active == True,
-        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
     )
     if department_filter:
         query = query.join(Department).filter(Department.name == department_filter)
@@ -11827,8 +11825,8 @@ def api_executive_timesheets():
 
     # Determine employee list based on scope
     all_employees = Employee.query.filter(
-        Employee.is_active == True,
-        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
     ).all()
 
     # Define direct reportees for CEO/MD:
@@ -12024,8 +12022,8 @@ def api_executive_timesheets_export():
     )
     h_map = _load_holiday_map_for_range(start_date, end_date)
     employees = Employee.query.filter(
-        Employee.is_active == True,
-        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
     ).order_by(Employee.name.asc()).all()
 
     if scope == 'reports_to_me':
@@ -13544,26 +13542,26 @@ def api_it_activity_logs():
     logs = query.order_by(AuditLog.created_at.desc()).limit(200).all()
 
     results = []
-    for l in logs:
+    for entry in logs:
         role_label = 'SYSTEM'
         account_name = 'Unknown'
         email = ''
 
-        old_val = l.old_values_dict
-        new_val = l.new_values_dict
+        old_val = entry.old_values_dict
+        new_val = entry.new_values_dict
 
         target_emp = None
-        if l.record_id and l.table_name == 'employee':
-            target_emp = Employee.query.get(l.record_id)
+        if entry.record_id and entry.table_name == 'employee':
+            target_emp = Employee.query.get(entry.record_id)
 
-        if target_emp and l.action in ['PASSWORD_RESET_BY_IT', 'CREDENTIAL_UPDATE', 'CREDENTIAL_EMAIL_SENT', 'TOTP_EXEMPT_GRANTED', 'TOTP_EXEMPT_REVOKED_RESET']:
+        if target_emp and entry.action in ['PASSWORD_RESET_BY_IT', 'CREDENTIAL_UPDATE', 'CREDENTIAL_EMAIL_SENT', 'TOTP_EXEMPT_GRANTED', 'TOTP_EXEMPT_REVOKED_RESET']:
             account_name = f"{target_emp.name} (by IT)"
             role_label = target_emp.role
             email = target_emp.email
-        elif l.user:
-            role_label = l.user.role
-            account_name = l.user.name
-            email = l.user.email
+        elif entry.user:
+            role_label = entry.user.role
+            account_name = entry.user.name
+            email = entry.user.email
         elif old_val.get('account_name'):
             account_name = old_val.get('account_name')
             role_label = old_val.get('role') or 'UNKNOWN'
@@ -13595,14 +13593,14 @@ def api_it_activity_logs():
                 continue
 
         results.append({
-            'id': l.id,
-            'action': l.action,
-            'timestamp': l.created_at.strftime('%d %b %Y, %I:%M:%S %p') if l.created_at else '',
+            'id': entry.id,
+            'action': entry.action,
+            'timestamp': entry.created_at.strftime('%d %b %Y, %I:%M:%S %p') if entry.created_at else '',
             'account_name': account_name,
             'role': role_label,
             'email': email,
-            'ip_address': l.ip_address or '127.0.0.1',
-            'user_agent': l.user_agent or 'Browser Session',
+            'ip_address': entry.ip_address or '127.0.0.1',
+            'user_agent': entry.user_agent or 'Browser Session',
             'details': new_val if new_val else old_val
         })
 
@@ -13972,7 +13970,7 @@ def _totp_eligible_employees_query(active_only=True, load_relations=False):
     ]
     if active_only:
         filters.extend([
-            Employee.is_active == True,
+            Employee.is_active.is_(True),
             func.coalesce(Employee.status, 'Active') == 'Active',
         ])
     return query.filter(*filters)
@@ -14099,7 +14097,7 @@ def api_it_totp_exempt_update():
 
     db.session.commit()
 
-    total_exempt = _totp_eligible_employees_query(active_only=True).filter(Employee.totp_exempt == True).count()
+    total_exempt = _totp_eligible_employees_query(active_only=True).filter(Employee.totp_exempt.is_(True)).count()
 
     msg = (
         f"Enabled TOTP-less authentication for {len(updated_items)} employee(s). They can now log in directly using Employee ID without QR or OTP."
@@ -14354,7 +14352,7 @@ def api_timesheets_top_submitters():
     root_depts = [d for d in all_depts if d.parent_department_id is None]
 
     eligible_emps = Employee.query.filter(
-        Employee.is_active == True,
+        Employee.is_active.is_(True),
         or_(Employee.status == 'Active', Employee.status.is_(None)),
         or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None)),
         Employee.role.in_(['EMP', 'PM'])

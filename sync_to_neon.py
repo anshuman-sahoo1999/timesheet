@@ -21,7 +21,7 @@ def sync_neon(db_url=None):
     print(f"[INFO] Connecting to Neon DB: {db_url.split('@')[-1] if '@' in db_url else 'specified URL'}")
     
     # Override app database URI to point to Neon DB
-    from app import app, db, Employee, Department
+    from app import app, db, Employee
     app.config['SQLALCHEMY_DATABASE_URI'] = db_url
     
     with app.app_context():
@@ -93,7 +93,7 @@ def sync_neon(db_url=None):
                 ceo.role = 'MD'
                 ceo.is_active = True
                 ceo.set_password('PMS@CEO_2026')
-                print(f"[UPDATED CEO] Mr. Chinmaya Tripathy: chinmay.tripathy@ecometrix.co.in (Password: PMS@CEO_2026)")
+                print("[UPDATED CEO] Mr. Chinmaya Tripathy: chinmay.tripathy@ecometrix.co.in (Password: PMS@CEO_2026)")
             else:
                 new_ceo = Employee(
                     emp_id='15M006',
@@ -105,7 +105,7 @@ def sync_neon(db_url=None):
                 )
                 new_ceo.set_password('PMS@CEO_2026')
                 db.session.add(new_ceo)
-                print(f"[CREATED CEO] Mr. Chinmaya Tripathy: chinmay.tripathy@ecometrix.co.in (Password: PMS@CEO_2026)")
+                print("[CREATED CEO] Mr. Chinmaya Tripathy: chinmay.tripathy@ecometrix.co.in (Password: PMS@CEO_2026)")
 
             # 3. Individual Staff Members (Restored to EMP role with personal emails)
             individual_staff = [

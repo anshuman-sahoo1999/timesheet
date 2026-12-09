@@ -11036,6 +11036,12 @@ def export_timesheets_excel():
     return send_file(
         output,
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=f'timesheets_{datetime.now().strftime("%Y%m%d")}.xlsx'
+    )
+
+@app.route('/export/employees/excel', methods=['POST'])
+@login_required
 def export_employees_excel():
     """Export employees to Excel"""
     if current_user.role not in ['HR', 'MD']:

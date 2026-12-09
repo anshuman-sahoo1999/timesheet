@@ -1725,6 +1725,7 @@
                         if (timesheetEntryDate) {
                             if (monthStartStr) timesheetEntryDate.min = monthStartStr;
                             if (todayStr) timesheetEntryDate.max = todayStr;
+                            if (window.syncDatePickerEl) window.syncDatePickerEl(timesheetEntryDate);
                         }
                         nowIsAfter430 = Boolean(data.now_is_after_430);
 
@@ -1941,12 +1942,10 @@
             recalculateAllHours();
         });
 
-        // Preview & Submit Workflow
+        // Preview & Submit Workflow (Lazy Bootstrap Modal lookup because bootstrap.bundle loads at bottom of layout.html)
         const addTimesheetForm = document.getElementById('addTimesheetForm');
         const previewModalEl = document.getElementById('timesheetPreviewModal');
         const successModalEl = document.getElementById('timesheetSuccessModal');
-        const previewModal = (previewModalEl && window.bootstrap) ? new bootstrap.Modal(previewModalEl) : null;
-        const successModal = (successModalEl && window.bootstrap) ? new bootstrap.Modal(successModalEl) : null;
         const previewTableBody = document.getElementById('previewTableBody');
         const previewDateLabel = document.getElementById('previewDateLabel');
         const previewTotalHoursVal = document.getElementById('previewTotalHoursVal');
@@ -1956,6 +1955,45 @@
         const printPreviewSheetBtn = document.getElementById('printPreviewSheetBtn');
         const successModalOkBtn = document.getElementById('successModalOkBtn');
         let lastSubmittedDateKey = '';
+
+        function ensureModalInBody(el) {
+            if (el && el.parentElement !== document.body) {
+                document.body.appendChild(el);
+            }
+        }
+
+        function showModalSafely(el) {
+            if (!el) return;
+            ensureModalInBody(el);
+            if (window.bootstrap && window.bootstrap.Modal) {
+                window.bootstrap.Modal.getOrCreateInstance(el).show();
+            } else {
+                el.classList.add('show');
+                el.style.display = 'block';
+                el.style.backgroundColor = 'rgba(15, 23, 42, 0.55)';
+                el.removeAttribute('aria-hidden');
+            }
+        }
+
+        function hideModalSafely(el) {
+            if (!el) return;
+            if (window.bootstrap && window.bootstrap.Modal) {
+                const inst = window.bootstrap.Modal.getInstance(el) || window.bootstrap.Modal.getOrCreateInstance(el);
+                inst.hide();
+            } else {
+                el.classList.remove('show');
+                el.style.display = 'none';
+                el.setAttribute('aria-hidden', 'true');
+            }
+        }
+
+        if (previewModalEl) {
+            previewModalEl.querySelectorAll('[data-bs-dismiss="modal"]').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    if (!window.bootstrap || !window.bootstrap.Modal) hideModalSafely(previewModalEl);
+                });
+            });
+        }
 
         function openTimesheetPreview() {
             const dateVal = timesheetEntryDate ? timesheetEntryDate.value : '';
@@ -2031,11 +2069,7 @@
                 previewSubmitErrorBox.style.display = 'none';
                 previewSubmitErrorBox.textContent = '';
             }
-            if (previewModal) {
-                previewModal.show();
-            } else if (confirm('Submit this timesheet?')) {
-                addTimesheetForm.submit();
-            }
+            showModalSafely(previewModalEl);
         }
 
         if (submitTimesheetFormBtn) {
@@ -2088,7 +2122,7 @@
                         }
 
                         lastSubmittedDateKey = data.date || (timesheetEntryDate ? timesheetEntryDate.value : todayStr);
-                        if (previewModal) previewModal.hide();
+                        hideModalSafely(previewModalEl);
 
                     const dateParts = lastSubmittedDateKey ? lastSubmittedDateKey.split('-') : [];
                     const slashDate = (dateParts.length === 3)
@@ -2115,11 +2149,7 @@
                         const tickWrap = successModalEl ? successModalEl.querySelector('.ts-tick-circle-wrap') : null;
                         if (tickWrap) tickWrap.innerHTML = tickWrap.innerHTML;
 
-                        if (successModal) {
-                            successModal.show();
-                        } else {
-                            window.location.href = `${window.location.pathname}?date=${encodeURIComponent(lastSubmittedDateKey)}`;
-                        }
+                        showModalSafely(successModalEl);
                     })
                     .catch(err => {
                         previewYesSubmitBtn.disabled = false;

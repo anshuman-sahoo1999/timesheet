@@ -522,6 +522,15 @@
                                     Not Set Yet
                                 {% endif %}
                             </span>
+                            {% if project_fy_splits %}
+                            <div class="d-flex flex-wrap gap-1 mt-1" id="indentFySplitBadges">
+                                {% for sp in project_fy_splits %}
+                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.68rem;">
+                                    FY {{ sp.fy }}: {{ sp.days }}d / {{ sp.hours|int }}h
+                                </span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
                         </div>
                     </div>
                     <div class="p-2 rounded-circle bg-warning-subtle text-warning flex-shrink-0">
@@ -799,7 +808,7 @@
                     <i class="fas fa-receipt text-warning me-2"></i>Detailed Budget: Estimated Expenditure vs. Actual Expenditure
                 </h5>
                 <small class="text-muted">
-                    Tabular operational expenditure tracking • <strong>Resource Estimation excluded as resource allocation is constant</strong>
+                    Tabular operational expenditure tracking • <strong>Resource Estimation shown as constant manpower allocation</strong>
                 </small>
             </div>
             <div class="d-flex align-items-center gap-2">
@@ -835,11 +844,39 @@
                         </tr>
                     </thead>
                     <tbody id="expenditureTableBody">
-                        {% if expenditures|length == 0 %}
+                        {% set show_resource_est_row = (jc is not none) and ((resource_estimation_total|default(0) > 0) or (resource_timesheet_breakdown|length > 0)) %}
+                        {% if show_resource_est_row %}
+                        <tr class="table-light" id="resourceEstimationMergedRow">
+                            <td class="text-muted fw-bold">
+                                <span class="badge bg-success-subtle text-success border border-success-subtle" title="Fixed Manpower Allocation"><i class="fas fa-users-cog"></i></span>
+                            </td>
+                            <td class="fw-bold text-dark">
+                                <i class="fas fa-lock me-1 text-secondary opacity-75"></i>Resource Estimation
+                            </td>
+                            <td colspan="2" class="text-muted small fst-italic">
+                                Constant manpower allocation across assigned project resources (rate &amp; individual breakdown confidential)
+                            </td>
+                            <td class="text-end font-monospace fw-bold text-dark" id="resourceEstimationValueCell">
+                                ₹ {{ '{:,.2f}'.format(resource_estimation_total|default(0)) }}
+                            </td>
+                            <td colspan="3" class="text-center">
+                                <span class="badge bg-light text-secondary border px-2 py-1">
+                                    Constant Allocation &bull; Tracked Outside Operational Variance
+                                </span>
+                            </td>
+                        </tr>
+                        {% endif %}
+                        {% if expenditures|length == 0 and not show_resource_est_row %}
                         <tr>
                             <td colspan="8" class="text-center py-4 text-muted">
                                 <i class="fas fa-receipt fa-2x mb-2 text-secondary opacity-50"></i>
                                 <div>No operational expenditure items recorded in the Job Card.</div>
+                            </td>
+                        </tr>
+                        {% elif expenditures|length == 0 %}
+                        <tr>
+                            <td colspan="8" class="text-center py-3 text-muted small">
+                                No itemized operational expenditure items recorded yet.
                             </td>
                         </tr>
                         {% else %}

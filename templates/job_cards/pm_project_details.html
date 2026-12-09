@@ -843,6 +843,19 @@
                             </div>
                         </div>
 
+                        <div id="actualFySplitRow" class="d-flex flex-wrap align-items-center gap-2 mb-3 {{ '' if project_fy_splits else 'd-none' }}">
+                            <span class="small fw-bold text-secondary">
+                                <i class="fas fa-calendar-week text-primary me-1"></i>FY Allocation (Days &amp; Hours):
+                            </span>
+                            <div id="actualFySplitBadges" class="d-flex flex-wrap gap-1">
+                                {% for sp in project_fy_splits or [] %}
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">
+                                    FY {{ sp.fy }}: {{ sp.days }}d / {{ sp.hours|int }}h
+                                </span>
+                                {% endfor %}
+                            </div>
+                        </div>
+
                         <!-- (iii) Milestone Creation (Image 4 & 5) -->
                         <div class="mb-4">
                             <label class="sub-section-title d-block">
@@ -1779,6 +1792,28 @@
     let _prevActualStart = '';
     let _prevActualEnd = '';
 
+    function _computeClientFySplits(startIso, endIso) {
+        if (!startIso || !endIso || endIso < startIso) return [];
+        const s = new Date(startIso + 'T00:00:00');
+        const e = new Date(endIso + 'T00:00:00');
+        if (isNaN(s.getTime()) || isNaN(e.getTime())) return [];
+        let cur = new Date(s.getTime());
+        const out = [];
+        while (cur <= e) {
+            const yr = cur.getFullYear();
+            const m = cur.getMonth() + 1;
+            const fyStartYr = (m >= 4) ? yr : (yr - 1);
+            const fyEndDate = new Date(fyStartYr + 1, 2, 31); // 31-Mar
+            const sliceEnd = (e < fyEndDate) ? e : fyEndDate;
+            const days = Math.round((sliceEnd - cur) / 86400000) + 1;
+            const fyShort = String(fyStartYr + 1).slice(-2);
+            out.push({ fy: `${fyStartYr}-${fyShort}`, days, hours: days * 8 });
+            cur = new Date(sliceEnd.getTime());
+            cur.setDate(cur.getDate() + 1);
+        }
+        return out;
+    }
+
     function updateActualDurationBadge() {
         const sEl = document.getElementById('actualStartDate');
         const eEl = document.getElementById('actualEndDate');
@@ -1788,6 +1823,21 @@
         const e = toIsoStr(eEl.value);
         const d = calculateDays(s, e);
         badge.textContent = `${d} ${d === 1 ? 'day' : 'days'}`;
+
+        const fyRow = document.getElementById('actualFySplitRow');
+        const fyContainer = document.getElementById('actualFySplitBadges');
+        if (fyRow && fyContainer) {
+            const splits = _computeClientFySplits(s, e);
+            if (splits.length > 0) {
+                fyContainer.innerHTML = splits.map(sp =>
+                    `<span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">FY ${sp.fy}: ${sp.days}d / ${sp.hours}h</span>`
+                ).join('');
+                fyRow.classList.remove('d-none');
+            } else {
+                fyContainer.innerHTML = '';
+                fyRow.classList.add('d-none');
+            }
+        }
     }
 
     function onActualProjectDateChange(which) {
@@ -2246,13 +2296,56 @@
     // -------------------------------------------------------------
     // Section B-2: Project Expenditure Estimation Table Management
     // -------------------------------------------------------------
+    function _isActiveCategoryName(catName) {
+        const target = String(catName || '').trim().toLowerCase();
+        return ALL_CATEGORIES.some(c => String(c || '').trim().toLowerCase() === target);
+    }
+
+    function _syncOthersRowVisual(tr, catVal) {
+        if (!tr) return;
+        const isOthers = String(catVal || '').trim().toLowerCase() === 'others';
+        const descInp = tr.querySelector('.exp-desc');
+        const hintEl = tr.querySelector('.exp-others-hint');
+        if (descInp) {
+            descInp.required = isOthers;
+            descInp.classList.toggle('border-warning', isOthers);
+            descInp.placeholder = isOthers
+                ? "Required: define what this 'Others' expenditure covers..."
+                : "Describe requirement...";
+        }
+        if (hintEl) {
+            hintEl.classList.toggle('d-none', !isOthers);
+        }
+    }
+
+    function validateExpendituresBeforeSave() {
+        collectExpendituresFromDOM();
+        const rows = document.querySelectorAll('#expendituresTableBody tr');
+        for (let idx = 0; idx < savedExpenditures.length; idx++) {
+            const exp = savedExpenditures[idx] || {};
+            const cat = String(exp.category || '').trim();
+            const desc = String(exp.description || '').trim();
+            if (cat.toLowerCase() === 'resource estimation') {
+                alert(`Expenditure Row #${idx + 1}: 'Resource Estimation' is fixed and computed automatically.`);
+                return false;
+            }
+            if (cat.toLowerCase() === 'others' && !desc) {
+                alert(`Expenditure Row #${idx + 1}: Please specify details in Description when selecting 'Others'.`);
+                const descEl = rows[idx] && rows[idx].querySelector('.exp-desc');
+                if (descEl) descEl.focus();
+                return false;
+            }
+        }
+        return true;
+    }
+
     function renderExpenditures() {
         const tbody = document.getElementById('expendituresTableBody');
         tbody.innerHTML = '';
 
         if (savedExpenditures.length === 0) {
             savedExpenditures.push({
-                category: ALL_CATEGORIES[0] || 'Travel & Conveyance',
+                category: ALL_CATEGORIES[0] || 'Survey Expenses',
                 description: 'Site reconnaissance & preliminary survey transit',
                 amount: 15000,
                 unit_days: 1,
@@ -2263,14 +2356,21 @@
 
         savedExpenditures.forEach((exp, idx) => {
             const tr = document.createElement('tr');
+            const curCat = String(exp.category || '').trim();
+            const hasMatchingActive = _isActiveCategoryName(curCat);
+            const isLegacyRow = Boolean(curCat) && !hasMatchingActive;
 
             let catOptions = '';
+            if (isLegacyRow) {
+                catOptions += `<option value="${escapeHtml(curCat)}" selected data-legacy-opt="1">${escapeHtml(curCat)} (Old — Revise)</option>`;
+            }
             ALL_CATEGORIES.forEach(c => {
-                const sel = (exp.category === c) ? 'selected' : '';
+                const sel = (curCat.toLowerCase() === String(c).trim().toLowerCase()) ? 'selected' : '';
                 catOptions += `<option value="${escapeHtml(c)}" ${sel}>${escapeHtml(c)}</option>`;
             });
 
             const unitType = exp.unit_type || 'Unit';
+            const isOthers = curCat.toLowerCase() === 'others';
 
             tr.innerHTML = `
                 <td class="text-center fw-bold text-muted">${idx + 1}</td>
@@ -2278,10 +2378,14 @@
                     <select class="form-select form-select-sm exp-category" onchange="onExpenditureChange(${idx})">
                         ${catOptions}
                     </select>
+                    ${isLegacyRow ? '<small class="text-warning-emphasis d-block mt-1 exp-legacy-note"><i class="fas fa-history me-1"></i>Old category — pick updated head to replace</small>' : ''}
                 </td>
                 <td>
-                    <input type="text" class="form-control form-control-sm exp-desc" 
-                           placeholder="Describe requirement..." value="${escapeHtml(exp.description || '')}" oninput="onExpenditureChange(${idx})">
+                    <input type="text" class="form-control form-control-sm exp-desc ${isOthers ? 'border-warning' : ''}" 
+                           placeholder="${isOthers ? "Required: define what this 'Others' expenditure covers..." : 'Describe requirement...'}"
+                           ${isOthers ? 'required' : ''}
+                           value="${escapeHtml(exp.description || '')}" oninput="onExpenditureChange(${idx})">
+                    <small class="text-warning-emphasis ${isOthers ? '' : 'd-none'} exp-others-hint"><i class="fas fa-asterisk me-1"></i>Specify details for Others expenditure</small>
                 </td>
                 <td>
                     <input type="number" step="0.01" class="form-control form-control-sm text-end exp-amount" 
@@ -2315,7 +2419,7 @@
     function addExpenditureRow() {
         collectExpendituresFromDOM();
         savedExpenditures.push({
-            category: ALL_CATEGORIES[0] || 'Miscellaneous',
+            category: ALL_CATEGORIES[0] || 'Survey Expenses',
             description: '',
             amount: 0,
             unit_days: 1,
@@ -2336,16 +2440,27 @@
     function onExpenditureChange(idx) {
         const rows = document.querySelectorAll('#expendituresTableBody tr');
         if (rows[idx]) {
-            const amt = parseFloat(rows[idx].querySelector('.exp-amount').value) || 0;
-            const qty = parseFloat(rows[idx].querySelector('.exp-qty').value) || 0;
+            const tr = rows[idx];
+            const catSel = tr.querySelector('.exp-category');
+            const selectedOpt = catSel.options[catSel.selectedIndex];
+            // Once PM picks a revised non-legacy category, remove the legacy option so old disappears
+            if (selectedOpt && !selectedOpt.hasAttribute('data-legacy-opt')) {
+                catSel.querySelectorAll('option[data-legacy-opt="1"]').forEach(o => o.remove());
+                const legNote = tr.querySelector('.exp-legacy-note');
+                if (legNote) legNote.remove();
+            }
+            _syncOthersRowVisual(tr, catSel.value);
+
+            const amt = parseFloat(tr.querySelector('.exp-amount').value) || 0;
+            const qty = parseFloat(tr.querySelector('.exp-qty').value) || 0;
             const total = Math.round(amt * qty);
-            rows[idx].querySelector('.exp-total').textContent = formatINR(total);
+            tr.querySelector('.exp-total').textContent = formatINR(total);
             if (savedExpenditures[idx]) {
-                savedExpenditures[idx].category = rows[idx].querySelector('.exp-category').value;
-                savedExpenditures[idx].description = rows[idx].querySelector('.exp-desc').value;
+                savedExpenditures[idx].category = catSel.value;
+                savedExpenditures[idx].description = tr.querySelector('.exp-desc').value;
                 savedExpenditures[idx].amount = amt;
                 savedExpenditures[idx].unit_days = qty;
-                savedExpenditures[idx].unit_type = rows[idx].querySelector('.exp-unit-type').value;
+                savedExpenditures[idx].unit_type = tr.querySelector('.exp-unit-type').value;
                 savedExpenditures[idx].total_amount = total;
             }
         }
@@ -2425,6 +2540,7 @@
         collectMilestonesFromDOM();
         collectResourcesFromDOM();
         collectExpendituresFromDOM();
+        if (!validateExpendituresBeforeSave()) return;
 
         const overview = document.getElementById('projectOverviewEditor').innerHTML;
         const actualStart = toIsoStr(document.getElementById('actualStartDate').value);
@@ -2493,6 +2609,7 @@
         collectMilestonesFromDOM();
         collectResourcesFromDOM();
         collectExpendituresFromDOM();
+        if (!validateExpendituresBeforeSave()) return;
 
         const actualStart = toIsoStr(document.getElementById('actualStartDate').value);
         const actualEnd = toIsoStr(document.getElementById('actualEndDate').value);

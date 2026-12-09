@@ -1,17 +1,14 @@
 # Reports module - Enhanced functions for PMS
 # This file contains comprehensive report generation functions
 
-from flask import send_file, current_app
+from flask import send_file
 import io
-from reportlab.lib.pagesizes import letter, landscape
+from reportlab.lib.pagesizes import letter
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib import colors
-import pandas as pd
-from datetime import datetime
 import openpyxl
-from openpyxl.styles import Font, PatternFill, Alignment
-from openpyxl.utils.dataframe import dataframe_to_rows
+from openpyxl.styles import Font, PatternFill
 
 def generate_project_progress_pdf(project):
     """Generate comprehensive PDF report for project progress"""
@@ -228,55 +225,101 @@ def generate_budget_report_excel(project):
     output.seek(0)
     return send_file(output, as_attachment=True, download_name=f"budget_report_{project.id}.xlsx", mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
-def generate_employee_load_report_excel(app):
-    """Generate employee workload report"""
+def generate_employee_load_report_excel(app, month_str=None, from_date_str=None, to_date_str=None, is_hr_masked=False):
+    """Generate employee workload & holiday-credited hours report (240h/248h monthly standard)."""
     with app.app_context():
-        from app import Employee, Task, WeeklyTimesheet
-        
-        # Get all employees
-        employees = Employee.query.filter_by(is_active=True).all()
-        
+        from app import (
+            Employee, Task, JobIndent,
+            _resolve_report_date_range, _load_holiday_map_for_range,
+            _compute_employee_period_hours_report, _compute_person_fy_allocations,
+            _classify_holiday_or_off_day,
+        )
+        from sqlalchemy import or_
+
+        start_date, end_date, _, period_label = _resolve_report_date_range(
+            month_str, from_date_str, to_date_str, default_full_month=True
+        )
+        h_map = _load_holiday_map_for_range(start_date, end_date)
+        employees = Employee.query.filter(
+            Employee.is_active == True,
+            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+        ).order_by(Employee.name.asc()).all()
+
         output = io.BytesIO()
         workbook = openpyxl.Workbook()
         ws = workbook.active
         ws.title = "Employee Workload"
-        
-        # Headers
-        headers = ['Employee Name', 'Department', 'Role', 'Total Projects', 'Active Tasks', 'Completed Tasks', 'Total Hours', 'Average Hours/Week']
+        ws.append([f"Ecometrix Employee Workload & Holiday Hours Report ({period_label})"])
+        ws.append(["Holiday Rule", "Holidays, Sundays & 2nd Saturdays count as 8.0 hrs/day (30-day month = 240h target; 31-day month = 248h target)."])
+        ws.append([])
+
+        headers = [
+            'Employee ID', 'Employee Name', 'Department', 'Role',
+            'Total Projects', 'Active Tasks', 'Completed Tasks',
+            'Calendar Days', 'Holiday & Off Days', 'Holiday Hours (8h/day)',
+            'Worked Hours', 'Total Counted Hours', 'Standard Period Hours',
+            'FY Allocations (Days / Hrs)'
+        ]
         ws.append(headers)
-        
-        # Data
+        for c in ws[4]:
+            c.font = Font(bold=True, color='FFFFFF')
+            c.fill = PatternFill(start_color='1E293B', end_color='1E293B', fill_type='solid')
+
         for emp in employees:
-            # Get tasks assigned to this employee
             assigned_tasks = Task.query.join(Task.assignees).filter(Employee.id == emp.id).all()
-            total_projects = len(set([task.job_card.job_indent_id for task in assigned_tasks if task.job_card]))
+            proj_ids = {task.job_card.job_indent_id for task in assigned_tasks if task.job_card}
+            for p_ind in JobIndent.query.filter_by(project_manager_id=emp.id).all():
+                proj_ids.add(p_ind.id)
             active_tasks = len([task for task in assigned_tasks if task.status in ['To Do', 'In Progress']])
             completed_tasks = len([task for task in assigned_tasks if task.status == 'Completed'])
-            
-            # Get total hours from timesheets
-            timesheets = WeeklyTimesheet.query.filter_by(employee_id=emp.id).all()
-            total_hours = sum(ts.total_hours for ts in timesheets)
-            avg_hours_per_week = total_hours / max(len(timesheets), 1)
-            
+
+            p_stats = _compute_employee_period_hours_report(emp, start_date, end_date, holiday_map=h_map)
+            fy_alloc = _compute_person_fy_allocations(emp.id)
+            fy_text = '; '.join(
+                f"FY {f['fy']}: {f['unique_days']}d / {f['unique_hours']}h"
+                for f in fy_alloc
+            ) or 'No Active FY Assignment'
+
             ws.append([
+                emp.emp_id or f'EMP-{emp.id}',
                 emp.name,
                 emp.department.name if emp.department else 'N/A',
-                emp.role,
-                total_projects,
+                'Employee' if is_hr_masked else emp.role,
+                len(proj_ids),
                 active_tasks,
                 completed_tasks,
-                total_hours,
-                round(avg_hours_per_week, 2)
+                p_stats['calendar_days'],
+                p_stats['holiday_off_days'],
+                p_stats['holiday_credit_hours'],
+                p_stats['worked_hours'],
+                p_stats['effective_total_hours'],
+                p_stats['standard_period_hours'],
+                fy_text,
             ])
-        
+
+        ws_h = workbook.create_sheet("Holidays Counted (8h)")
+        ws_h.append(["Date", "Day", "Holiday / Off Classification", "Hours Credited"])
+        from datetime import timedelta as td_cls
+        cur_d = start_date
+        while cur_d <= end_date:
+            is_off, off_lbl = _classify_holiday_or_off_day(cur_d, h_map)
+            if is_off:
+                ws_h.append([cur_d.strftime('%d-%b-%Y'), cur_d.strftime('%A'), off_lbl, 8.0])
+            cur_d += td_cls(days=1)
+
         workbook.save(output)
         output.seek(0)
-        return send_file(output, as_attachment=True, download_name=f"employee_workload_{datetime.now().strftime('%Y%m%d')}.xlsx", mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        return send_file(
+            output,
+            as_attachment=True,
+            download_name=f"employee_workload_{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}.xlsx",
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
 
 def generate_daily_progress_report_excel(app, report_date):
     """Generate daily progress report"""
     with app.app_context():
-        from app import WeeklyTimesheet, Employee, Task
+        from app import WeeklyTimesheet
         
         # Get timesheets for the specific date
         timesheets = WeeklyTimesheet.query.filter(

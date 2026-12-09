@@ -12,6 +12,35 @@
                     <p class="text-muted mb-0">Comprehensive view of employee attendance, hours worked, and project participation</p>
                 </div>
                 <div class="card-body">
+                    <!-- Month / Period Filter Banner -->
+                    <form method="GET" action="{{ url_for('hr_attendance') }}" class="p-3 bg-light rounded-3 border mb-3" id="hrAttPeriodForm">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-12 col-sm-6 col-md-3">
+                                <label for="att_month" class="form-label small fw-bold mb-1"><i class="fas fa-calendar-alt me-1 text-primary"></i>Report Month</label>
+                                <input type="month" class="form-control form-control-sm" id="att_month" name="month" value="{{ month_value }}">
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <label for="att_from_date" class="form-label small fw-bold mb-1">From Date</label>
+                                <input type="date" class="form-control form-control-sm" id="att_from_date" name="from_date" value="{{ from_date_str }}">
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <label for="att_to_date" class="form-label small fw-bold mb-1">To Date</label>
+                                <input type="date" class="form-control form-control-sm" id="att_to_date" name="to_date" value="{{ to_date_str }}">
+                            </div>
+                            <div class="col-12 col-md-2">
+                                <button type="submit" class="btn btn-sm btn-outline-primary w-100 fw-semibold">
+                                    <i class="fas fa-sync-alt me-1"></i>Apply Period
+                                </button>
+                            </div>
+                            <div class="col-12 col-md-3 text-md-end">
+                                <div class="small fw-semibold text-dark">{{ period_label }}</div>
+                                <div class="small text-muted">
+                                    Target: <strong>{{ standard_period_hours }} hrs</strong> ({{ calendar_days }} days &times; 8h &bull; Holidays/Sun/2nd Sat = 8h/day)
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+
                     <!-- Summary Statistics -->
                     <div class="row g-2 g-md-3 mb-4">
                         <div class="col-6 col-md-3">
@@ -25,16 +54,18 @@
                         <div class="col-6 col-md-3">
                             <div class="card bg-success text-white h-100 mb-0">
                                 <div class="card-body text-center py-3 px-2">
-                                    <h6 class="mb-1"><i class="fas fa-clock"></i> Total Hours</h6>
+                                    <h6 class="mb-1"><i class="fas fa-clock"></i> Total Counted Hrs</h6>
                                     <h3 class="mb-0">{{ employee_data|sum(attribute='total_hours')|round(1) }}</h3>
+                                    <small class="opacity-75">Worked + 8h Holidays/Offs</small>
                                 </div>
                             </div>
                         </div>
                         <div class="col-6 col-md-3">
                             <div class="card bg-info text-white h-100 mb-0">
                                 <div class="card-body text-center py-3 px-2">
-                                    <h6 class="mb-1"><i class="fas fa-project-diagram"></i> Active Projects</h6>
-                                    <h3 class="mb-0">{{ employee_data|sum(attribute='total_projects') }}</h3>
+                                    <h6 class="mb-1"><i class="fas fa-calendar-check"></i> Standard Target</h6>
+                                    <h3 class="mb-0">{{ standard_period_hours }} hrs</h3>
+                                    <small class="opacity-75">{{ calendar_days }} days &times; 8h ({{ holiday_count }} holidays)</small>
                                 </div>
                             </div>
                         </div>
@@ -139,8 +170,11 @@
                                     <td>{{ data.employee.designation or 'N/A' }}</td>
                                     <td>
                                         <span class="badge badge-{{ 'success' if data.total_hours > 80 else 'warning' if data.total_hours > 40 else 'secondary' }}">
-                                            {{ "%.1f"|format(data.total_hours) }} hrs
+                                            {{ "%.1f"|format(data.total_hours) }} / {{ "%.0f"|format(data.standard_period_hours) }} hrs
                                         </span>
+                                        <div class="small text-muted mt-1" style="font-size: 0.72rem;">
+                                            Worked: {{ "%.1f"|format(data.worked_hours) }}h &bull; Holidays ({{ data.holiday_off_days }}d): +{{ "%.1f"|format(data.holiday_hours) }}h
+                                        </div>
                                     </td>
                                     <td>
                                         <span class="badge badge-primary">{{ data.total_projects }}</span>
@@ -386,13 +420,15 @@ function viewTimesheets(employeeId) {
 }
 
 function generateReport(employeeId) {
-    // Generate detailed employee report
+    const monthVal = document.getElementById('att_month')?.value || '';
+    const fromVal = document.getElementById('att_from_date')?.value || '';
+    const toVal = document.getElementById('att_to_date')?.value || '';
     fetch(`/export/employee/${employeeId}/report`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: `csrf_token=${encodeURIComponent(window._getCsrfToken())}`
+        body: `month=${encodeURIComponent(monthVal)}&from_date=${encodeURIComponent(fromVal)}&to_date=${encodeURIComponent(toVal)}&csrf_token=${encodeURIComponent(window._getCsrfToken())}`
     })
     .then(response => {
         if (response.ok) {
@@ -404,7 +440,7 @@ function generateReport(employeeId) {
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `employee_report_${employeeId}_${new Date().toISOString().split('T')[0]}.xlsx`;
+        a.download = `employee_report_${employeeId}_${monthVal || new Date().toISOString().split('T')[0]}.xlsx`;
         document.body.appendChild(a);
         a.click();
         window.URL.revokeObjectURL(url);
@@ -419,13 +455,16 @@ function generateReport(employeeId) {
 function exportAttendanceData() {
     const departmentFilter = document.getElementById('department_filter')?.value || '';
     const roleFilter = document.getElementById('role_filter')?.value || '';
-    
+    const monthVal = document.getElementById('att_month')?.value || '';
+    const fromVal = document.getElementById('att_from_date')?.value || '';
+    const toVal = document.getElementById('att_to_date')?.value || '';
+
     fetch('/export/attendance/excel', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: `department_filter=${encodeURIComponent(departmentFilter)}&role_filter=${encodeURIComponent(roleFilter)}&csrf_token=${encodeURIComponent(window._getCsrfToken())}`
+        body: `department_filter=${encodeURIComponent(departmentFilter)}&role_filter=${encodeURIComponent(roleFilter)}&month=${encodeURIComponent(monthVal)}&from_date=${encodeURIComponent(fromVal)}&to_date=${encodeURIComponent(toVal)}&csrf_token=${encodeURIComponent(window._getCsrfToken())}`
     })
     .then(response => {
         if (response.ok) {

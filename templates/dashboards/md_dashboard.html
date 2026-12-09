@@ -2094,10 +2094,13 @@
                 <!-- Step 4: Primary Reportees / Employees Table -->
                 <div class="card border-0 shadow-sm" style="border-radius: 12px; background: #ffffff; border: 1px solid #e2e8f0 !important; overflow: hidden;">
                     <div class="card-header bg-white py-3 px-3 border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2">
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
                             <i class="fas fa-table-list text-primary"></i>
                             <h6 class="fw-bold mb-0 text-dark" id="execTableTitle">Reportees Timesheet Directory</h6>
                             <span class="badge bg-light text-dark border px-2 py-1" id="execTableRowCountBadge">0 Records</span>
+                            <button type="button" class="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 ms-1" id="btnExecExportMaster" title="Export Master Hours Excel (includes 8h Holiday & Off-Day credits)">
+                                <i class="fas fa-file-excel"></i> <span>Export Master Hours</span>
+                            </button>
                         </div>
                         <div class="small text-muted">
                             <span class="d-inline-flex align-items-center gap-1 me-2"><span class="badge-soft badge-soft-success">●</span> Regular (≥85%)</span>
@@ -2175,6 +2178,9 @@
                     </div>
                 </div>
                 <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-light text-success fw-bold d-inline-flex align-items-center gap-1 shadow-sm" id="btnDrillExportEmployee" style="border-radius: 8px; padding: 6px 12px;">
+                        <i class="fas fa-file-excel"></i> Export Employee Excel
+                    </button>
                     <button type="button" class="btn btn-sm btn-success fw-bold d-inline-flex align-items-center gap-2 shadow-sm" id="btnBulkApproveTimesheets" style="border-radius: 8px; padding: 6px 14px;">
                         <i class="fas fa-check-double"></i> Verify & Approve All
                     </button>
@@ -2224,6 +2230,7 @@
                         </div>
 
                         <!-- Missing Dates Alert Container -->
+                        <div id="drillHolidayCreditBanner" class="mb-3 d-none"></div>
                         <div id="drillMissingDatesContainer">
                             <!-- Populated via JavaScript: Alert with tags for missing dates -->
                         </div>
@@ -3217,7 +3224,7 @@
             document.getElementById('execMetricActiveSubmitters').innerHTML = `<i class="fas fa-check-circle me-1"></i>${s.active_submitters} active submitters`;
 
             document.getElementById('execMetricTotalSubmissions').textContent = s.total_submissions;
-            document.getElementById('execMetricTotalHours').innerHTML = `<i class="fas fa-clock me-1"></i>${s.total_hours} total hours`;
+            document.getElementById('execMetricTotalHours').innerHTML = `<i class="fas fa-clock me-1"></i>${s.total_hours} total hrs (${s.worked_hours ?? s.total_hours}h worked + ${s.holiday_hours ?? 0}h holidays &bull; Std ${s.standard_period_hours ?? 0}h/${s.calendar_days ?? 0}d)`;
 
             document.getElementById('execMetricSubmissionRate').textContent = `${s.submission_percentage}%`;
             document.getElementById('execMetricWorkingDays').innerHTML = `<i class="fas fa-calendar-day me-1"></i>${s.working_days} working days in period`;
@@ -3379,6 +3386,20 @@
             statusBadge.className = `badge rounded-pill px-3 py-1 ${comp.compliance_badge_class}`;
 
             // Render Missing Dates Alert Banner
+            const holBanner = document.getElementById('drillHolidayCreditBanner');
+            if (holBanner && comp) {
+                holBanner.className = 'alert alert-info py-2 px-3 mb-3 border-0 shadow-sm d-flex flex-wrap align-items-center justify-content-between gap-2';
+                holBanner.innerHTML = `
+                    <div class="small fw-semibold text-dark">
+                        <i class="fas fa-calendar-check text-primary me-1"></i>
+                        Worked: <strong>${comp.worked_hours ?? 0} hrs</strong>
+                        + Holiday &amp; Off-Day Credit (${comp.holiday_off_days ?? 0} days &times; 8h):
+                        <strong class="text-primary">${comp.holiday_hours ?? 0} hrs</strong>
+                    </div>
+                    <div class="small fw-bold text-success">
+                        Effective Total: ${comp.effective_total_hours ?? 0} hrs / Standard Period: ${comp.standard_period_hours ?? 0} hrs (${comp.calendar_days ?? 0} days)
+                    </div>`;
+            }
             const missingContainer = document.getElementById('drillMissingDatesContainer');
             if (comp.missing_dates && comp.missing_dates.length > 0) {
                 let tagsHtml = comp.missing_dates.map(d => `<span class="badge bg-danger-subtle text-danger border border-danger-subtle me-1 mb-1 px-2 py-1"><i class="fas fa-calendar-xmark me-1"></i>${d.display}</span>`).join('');
@@ -3893,6 +3914,47 @@
         if (btnRefresh) {
             btnRefresh.addEventListener('click', function() {
                 fetchExecutiveTimesheets();
+            });
+        }
+
+        // Export Master Hours Excel (includes 8h Holiday & Weekly Off credits)
+        const btnExportMaster = document.getElementById('btnExecExportMaster');
+        if (btnExportMaster) {
+            btnExportMaster.addEventListener('click', function() {
+                const f = document.getElementById('execFromDateInput')?.value || '';
+                const t = document.getElementById('execToDateInput')?.value || '';
+                const params = new URLSearchParams({ scope: currentExecScope || 'all' });
+                if (f) params.set('from_date', f);
+                if (t) params.set('to_date', t);
+                window.location.href = `/api/executive/timesheets/export?${params.toString()}`;
+            });
+        }
+
+        // Export Individual Employee Excel from Drill-down Modal
+        const btnDrillExport = document.getElementById('btnDrillExportEmployee');
+        if (btnDrillExport) {
+            btnDrillExport.addEventListener('click', function() {
+                if (!currentDrillEmployeeId) return;
+                const f = document.getElementById('execFromDateInput')?.value || '';
+                const t = document.getElementById('execToDateInput')?.value || '';
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = `/export/employee/${currentDrillEmployeeId}/report`;
+                form.style.display = 'none';
+                const addField = (k, v) => {
+                    const inp = document.createElement('input');
+                    inp.type = 'hidden';
+                    inp.name = k;
+                    inp.value = v;
+                    form.appendChild(inp);
+                };
+                if (csrf) addField('csrf_token', csrf);
+                if (f) addField('from_date', f);
+                if (t) addField('to_date', t);
+                document.body.appendChild(form);
+                form.submit();
+                setTimeout(() => form.remove(), 1000);
             });
         }
 

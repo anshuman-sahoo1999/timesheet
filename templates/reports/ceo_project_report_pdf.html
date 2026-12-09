@@ -186,6 +186,14 @@
                 Start Date: {{ actual_start_str }} &nbsp;&nbsp;
                 End Date: {{ actual_end_str }} &nbsp;&nbsp;
                 Duration (in Days): {{ actual_days }}
+                {% if project_fy_splits %}
+                <div style="margin-top: 4px; font-size: 8.5pt; color: #0369a1; font-weight: 600;">
+                    FY Breakdown:
+                    {% for sp in project_fy_splits %}
+                        FY {{ sp.fy }} ({{ sp.days }} Days / {{ sp.hours|int }} Hrs){% if not loop.last %} &bull; {% endif %}
+                    {% endfor %}
+                </div>
+                {% endif %}
             </td>
         </tr>
         <tr>

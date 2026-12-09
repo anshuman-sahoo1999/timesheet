@@ -553,24 +553,53 @@
 
 <!-- Reports Tab -->
                         <div class="tab-pane fade" id="reports" role="tabpanel">
+                            <div class="p-3 bg-light rounded-3 border mb-3">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-12 col-md-4">
+                                        <label for="hrReportMonthInput" class="form-label small fw-bold mb-1">
+                                            <i class="fas fa-calendar-alt text-primary me-1"></i>Report Month (240h / 248h Standard)
+                                        </label>
+                                        <input type="month" id="hrReportMonthInput" class="form-control form-control-sm">
+                                    </div>
+                                    <div class="col-12 col-md-5">
+                                        <label for="hrReportEmployeeSelect" class="form-label small fw-bold mb-1">
+                                            <i class="fas fa-user text-success me-1"></i>Particular Employee (Optional Individual Report)
+                                        </label>
+                                        <select id="hrReportEmployeeSelect" class="form-select form-select-sm">
+                                            <option value="">All Employees (Master Data)</option>
+                                            {% for emp in employees %}
+                                            <option value="{{ emp.id }}">{{ emp.name }} ({{ emp.emp_id }})</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-md-3">
+                                        <button type="button" class="btn btn-sm btn-success w-100 fw-semibold" onclick="generateReport('single_employee_report')">
+                                            <i class="fas fa-user-check me-1"></i>Download Selected Employee Excel
+                                        </button>
+                                    </div>
+                                </div>
+                                <small class="text-muted d-block mt-2">
+                                    <i class="fas fa-info-circle me-1 text-primary"></i>Holidays, Sundays &amp; 2nd Saturdays are credited as <strong>8 hours/day</strong> automatically in both individual and master employee reports.
+                                </small>
+                            </div>
                             <div class="row">
                                 <div class="col-md-6 mb-3">
                                     <div class="card">
                                         <div class="card-header">
                                             <h6 class="mb-0">
-                                                <i class="fas fa-file-pdf me-2"></i>Employee Reports
+                                                <i class="fas fa-file-excel text-success me-2"></i>Employee &amp; Master Reports
                                             </h6>
                                         </div>
                                         <div class="card-body">
                                             <div class="d-grid gap-2">
                                                 <button class="btn btn-outline-primary" onclick="generateReport('employee_list')">
-                                                    <i class="fas fa-users me-2"></i>Employee List Report
+                                                    <i class="fas fa-users me-2"></i>Employee Master Directory (Excel)
                                                 </button>
                                                 <button class="btn btn-outline-info" onclick="generateReport('attendance_report')">
-                                                    <i class="fas fa-calendar-check me-2"></i>Attendance Report
+                                                    <i class="fas fa-calendar-check me-2"></i>Master Attendance &amp; Holiday Hours (Excel)
                                                 </button>
                                                 <button class="btn btn-outline-warning" onclick="generateReport('timesheet_summary')">
-                                                    <i class="fas fa-clock me-2"></i>Timesheet Summary
+                                                    <i class="fas fa-clock me-2"></i>Timesheet Summary Export (Excel)
                                                 </button>
                                             </div>
                                         </div>
@@ -580,19 +609,19 @@
                                     <div class="card">
                                         <div class="card-header">
                                             <h6 class="mb-0">
-                                                <i class="fas fa-chart-line me-2"></i>Analytics Reports
+                                                <i class="fas fa-chart-line me-2"></i>Analytics &amp; FY Reports
                                             </h6>
                                         </div>
                                         <div class="card-body">
                                             <div class="d-grid gap-2">
                                                 <button class="btn btn-outline-success" onclick="generateReport('productivity_analysis')">
-                                                    <i class="fas fa-chart-bar me-2"></i>Productivity Analysis
+                                                    <i class="fas fa-chart-bar me-2"></i>Workforce Load &amp; FY Split (Excel)
                                                 </button>
                                                 <button class="btn btn-outline-danger" onclick="generateReport('performance_review')">
-                                                    <i class="fas fa-star me-2"></i>Performance Review
+                                                    <i class="fas fa-star me-2"></i>Monthly Holiday Credit Audit (Excel)
                                                 </button>
                                                 <button class="btn btn-outline-secondary" onclick="generateReport('department_comparison')">
-                                                    <i class="fas fa-building me-2"></i>Department Comparison
+                                                    <i class="fas fa-building me-2"></i>Dept Submission Breakdown (Excel)
                                                 </button>
                                             </div>
                                         </div>
@@ -1540,8 +1569,58 @@ function rejectTimesheet(timesheetId) {
 }
 
 function generateReport(type) {
-    const filename = `${type}_${new Date().toISOString().split('T')[0]}.pdf`;
-    alert(`Generating ${type} report... The file ${filename} will be downloaded shortly.`);
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const monthVal = document.getElementById('hrReportMonthInput')?.value || '';
+    const empIdVal = document.getElementById('hrReportEmployeeSelect')?.value || '';
+
+    if (type === 'department_comparison') {
+        window.location.href = '/api/hr/timesheet-submissions-dept/export?preset=1m';
+        return;
+    }
+
+    let endpoint = '/export/attendance/excel';
+    const params = new URLSearchParams();
+    params.set('csrf_token', csrf);
+    if (monthVal) params.set('month', monthVal);
+
+    if (type === 'employee_list') {
+        endpoint = '/export/employees/excel';
+    } else if (type === 'timesheet_summary') {
+        endpoint = '/export/timesheets/excel';
+    } else if (type === 'productivity_analysis') {
+        endpoint = '/report/generate';
+        params.set('report_type', 'employee_load');
+        params.set('format', 'excel');
+    } else if (type === 'single_employee_report') {
+        if (!empIdVal) {
+            alert('Please choose a specific employee from the dropdown first, or use Master Attendance Report.');
+            return;
+        }
+        endpoint = `/export/employee/${empIdVal}/report`;
+    } else if (empIdVal && (type === 'attendance_report' || type === 'performance_review')) {
+        endpoint = `/export/employee/${empIdVal}/report`;
+    }
+
+    fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString()
+    })
+    .then(resp => {
+        if (!resp.ok) throw new Error('Report export failed');
+        return resp.blob();
+    })
+    .then(blob => {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${type}_${monthVal || new Date().toISOString().split('T')[0]}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+    })
+    .catch(err => alert('Could not download report: ' + err.message));
 }
 
 function toggleAllAccess(empId, masterSwitch) {

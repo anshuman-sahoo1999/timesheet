@@ -9,7 +9,16 @@
          'contractStart': indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '',
          'contractEnd': indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '',
          'scheduleBoundLabel': 'Approved Extended' if indent.has_extended_deadline else 'Contract'
-     }|tojson|forceescape }}">
+     }|tojson|forceescape }}"
+     data-budget-items="{{ (job_card.budget_items | map(attribute='category') | list if job_card and job_card.budget_items else [])|length }}">
+    {% for cat in categories or [] %}
+    <span class="jc-cat-seed" data-cat="{{ cat.name }}"></span>
+    {% endfor %}
+    {% if job_card and job_card.budget_items %}
+    {% for bi in job_card.budget_items %}
+    <span class="jc-budget-seed" data-item="{{ {'category': bi.category, 'description': bi.description or '', 'amount': bi.amount}|tojson|forceescape }}"></span>
+    {% endfor %}
+    {% endif %}
     <select id="jcEmployeeOptionsSeed">
         <option value="">Select Employee</option>
         {% for emp in all_employees %}
@@ -569,33 +578,56 @@ document.addEventListener('DOMContentLoaded', function() {
         }, 5000);
     }
 
-    // Budgeting Section
+    // Budgeting Section (driven by IT Admin Expenditure Category Master)
     let budgetIdx = 0;
     const budgetTbody = document.getElementById('budget-tbody');
     const addBudgetBtn = document.getElementById('add-budget-row-btn');
     const totalBudgetSpan = document.getElementById('total-budget');
     const subtotalBudgetSpan = document.getElementById('subtotal-budget');
-    const budgetCategories = [
-        'Manpower',
-        'Survey',
-        'Local Transportation',
-        'Accommodation',
-        'Air Travel',
-        'Printing & Stationaries',
+    const seededCats = Array.from(document.querySelectorAll('#jobCardFormBootstrap .jc-cat-seed'))
+        .map(el => el.dataset.cat || '').filter(Boolean);
+    const budgetCategories = seededCats.length ? seededCats : [
+        'Survey Expenses',
+        'Tour & Travels',
+        'Logistics & Local Conveyance',
+        'Site Expenses (Rent Office/ Guest House)',
+        'Printing, Stationery & Documentation',
+        'IT & Software Expenses',
         'Others'
     ];
+    function _syncJcOthersField(row) {
+        if (!row) return;
+        const catSel = row.querySelector('.budget-category');
+        const descInp = row.querySelector('.budget-description');
+        const amtInp = row.querySelector('.budget-amount');
+        const isOthers = String(catSel?.value || '').trim().toLowerCase() === 'others';
+        const hasAmt = (parseFloat(amtInp?.value || '0') || 0) > 0;
+        if (descInp) {
+            descInp.required = Boolean(isOthers && hasAmt);
+            descInp.classList.toggle('border-warning', isOthers);
+            descInp.placeholder = isOthers ? "Mandatory: specify 'Others' expenditure details" : 'Enter description';
+        }
+    }
     function createBudgetRow(category = '', description = '', amount = '') {
         const row = document.createElement('tr');
         row.classList.add('budget-row');
+        const isLegacy = category && category !== 'Manpower' && !budgetCategories.some(c => c.toLowerCase() === category.toLowerCase());
+        const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        let optHtml = '<option value="">Select Category</option>';
+        if (category === 'Manpower') {
+            optHtml += `<option value="Manpower" selected>Resource Estimation (Manpower Auto)</option>`;
+        } else if (isLegacy) {
+            optHtml += `<option value="${esc(category)}" selected data-legacy-opt="1">${esc(category)} (Old — Revise)</option>`;
+        }
+        optHtml += budgetCategories.map(cat => `<option value="${esc(cat)}" ${cat.toLowerCase() === String(category || '').toLowerCase() ? 'selected' : ''}>${esc(cat)}</option>`).join('');
         row.innerHTML = `
             <td>
                 <select name="budget_category_${budgetIdx}" class="form-select budget-category" ${category === 'Manpower' ? 'readonly' : ''}>
-                    <option value="">Select Category</option>
-                    ${budgetCategories.map(cat => `<option value="${cat}" ${cat === category ? 'selected' : ''}>${cat}</option>`).join('')}
+                    ${optHtml}
                 </select>
             </td>
             <td>
-                <input type="text" name="budget_description_${budgetIdx}" class="form-control budget-description" value="${description}" placeholder="Enter description">
+                <input type="text" name="budget_description_${budgetIdx}" class="form-control budget-description" value="${esc(description)}" placeholder="Enter description">
             </td>
             <td>
                 <input type="number" name="budget_amount_${budgetIdx}" class="form-control budget-amount" value="${amount}" min="0" step="0.01" placeholder="0.00">
@@ -605,6 +637,17 @@ document.addEventListener('DOMContentLoaded', function() {
             </td>
         `;
         budgetTbody.appendChild(row);
+        const catSel = row.querySelector('.budget-category');
+        const amtInp = row.querySelector('.budget-amount');
+        catSel.addEventListener('change', function() {
+            const selOpt = this.options[this.selectedIndex];
+            if (selOpt && !selOpt.hasAttribute('data-legacy-opt')) {
+                this.querySelectorAll('option[data-legacy-opt="1"]').forEach(o => o.remove());
+            }
+            _syncJcOthersField(row);
+        });
+        amtInp.addEventListener('input', () => _syncJcOthersField(row));
+        _syncJcOthersField(row);
         budgetIdx++;
         calculateTotalBudget();
     }
@@ -673,14 +716,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 updateManpowerRow();
             }
         });
-        // Add initial budget rows
-        createBudgetRow('Manpower', 'Team manpower cost (auto-calculated)', '0.00');
-        createBudgetRow('Survey', '', '');
-        createBudgetRow('Local Transportation', '', '');
-        createBudgetRow('Accommodation', '', '');
-        createBudgetRow('Air Travel', '', '');
-        createBudgetRow('Printing & Stationaries', '', '');
-        createBudgetRow('Others', '', '');
+        // Seed existing budget items on edit or initial active categories on create
+        const existingBudgetSeeds = Array.from(document.querySelectorAll('#jobCardFormBootstrap .jc-budget-seed')).map(el => {
+            try { return JSON.parse(el.dataset.item || '{}'); } catch (e) { return null; }
+        }).filter(Boolean);
+        createBudgetRow('Manpower', 'Resource Estimation (auto-calculated manpower)', '0.00');
+        if (existingBudgetSeeds.length) {
+            existingBudgetSeeds.filter(b => b.category !== 'Manpower').forEach(b => {
+                createBudgetRow(b.category, b.description || '', b.amount || '');
+            });
+        } else {
+            budgetCategories.forEach(c => createBudgetRow(c, '', ''));
+        }
         updateManpowerRow();
     } else {
         console.error('Budgeting DOM elements not found.');

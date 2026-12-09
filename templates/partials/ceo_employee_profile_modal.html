@@ -484,6 +484,11 @@
                 ? '<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1"><i class="fas fa-crown me-1"></i>Project Manager</span>'
                 : '<span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1"><i class="fas fa-user me-1"></i>Team Member</span>';
             const statusClass = p.status === 'Completed' || p.status === 'Closed' ? 'bg-success' : 'bg-info text-dark';
+            const fySplitHtml = (Array.isArray(p.fy_splits) && p.fy_splits.length > 0)
+                ? `<div class="d-flex flex-wrap gap-1 mt-1">${p.fy_splits.map(sp =>
+                    `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.66rem;">FY ${_esc(sp.fy)}: ${sp.days}d / ${sp.hours}h</span>`
+                ).join('')}</div>`
+                : '';
             return `
                 <tr>
                     <td class="text-center fw-bold text-muted">${idx + 1}</td>
@@ -495,6 +500,7 @@
                             <span class="badge ${statusClass}" style="font-size: 0.68rem;">${_esc(p.status)}</span>
                             <small class="text-muted ms-1">${_esc(p.client_name)}</small>
                         </div>
+                        ${fySplitHtml}
                     </td>
                     <td>${roleBadge}</td>
                     <td>
@@ -518,8 +524,41 @@
         const ongoingAll = (_ceoProfPayload.projects && _ceoProfPayload.projects.ongoing) || [];
         const completedAll = (_ceoProfPayload.projects && _ceoProfPayload.projects.completed) || [];
 
-        const ongoingFiltered = selectedFy ? ongoingAll.filter(p => p.financial_year === selectedFy) : ongoingAll;
-        const completedFiltered = selectedFy ? completedAll.filter(p => p.financial_year === selectedFy) : completedAll;
+        const matchFy = (p) => {
+            if (!selectedFy) return true;
+            if (Array.isArray(p.financial_years) && p.financial_years.includes(selectedFy)) return true;
+            return p.financial_year === selectedFy;
+        };
+        const ongoingFiltered = ongoingAll.filter(matchFy);
+        const completedFiltered = completedAll.filter(matchFy);
+
+        // Render unique non-overlapping FY allocation summary strip above tables
+        const ongoingTbody = document.getElementById('ceoProfOngoingTbody');
+        if (ongoingTbody) {
+            const tabContent = ongoingTbody.closest('.tab-content');
+            if (tabContent && tabContent.parentElement) {
+                let fyCapStrip = document.getElementById('ceoProfFyCapStrip');
+                if (!fyCapStrip) {
+                    fyCapStrip = document.createElement('div');
+                    fyCapStrip.id = 'ceoProfFyCapStrip';
+                    fyCapStrip.className = 'mb-2';
+                    tabContent.parentElement.insertBefore(fyCapStrip, tabContent);
+                }
+                const allocs = (_ceoProfPayload && Array.isArray(_ceoProfPayload.fy_allocations))
+                    ? _ceoProfPayload.fy_allocations.filter(a => !selectedFy || a.fy === selectedFy)
+                    : [];
+                if (allocs.length > 0) {
+                    fyCapStrip.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-2 p-2 rounded-3 bg-light border">
+                        <span class="small fw-bold text-secondary"><i class="fas fa-calendar-check text-primary me-1"></i>Unique FY Engagement (Max 365/366d per FY):</span>
+                        ${allocs.map(a => `<span class="badge bg-white text-dark border font-monospace">FY ${_esc(a.fy)}: <strong>${a.unique_days}/${a.fy_capacity_days}d</strong> (${a.unique_hours}h)</span>`).join('')}
+                    </div>`;
+                    fyCapStrip.classList.remove('d-none');
+                } else {
+                    fyCapStrip.innerHTML = '';
+                    fyCapStrip.classList.add('d-none');
+                }
+            }
+        }
 
         document.getElementById('ceoProfOngoingCount').textContent = ongoingFiltered.length;
         document.getElementById('ceoProfCompletedCount').textContent = completedFiltered.length;
@@ -545,9 +584,14 @@
             `${tsData.submitted_working_days || 0} / ${tsData.expected_working_days || 0} working days submitted`;
 
         const br = tsData.breakdown || {};
-        document.getElementById('ceoProfKpiHours').textContent = `${tsData.hours_logged || 0} Hrs`;
+        const effHrs = (tsData.effective_total_hours !== undefined && tsData.effective_total_hours !== null)
+            ? tsData.effective_total_hours
+            : (tsData.hours_logged || 0);
+        const holHrs = tsData.holiday_hours || 0;
+        const stdHrs = tsData.standard_period_hours || 0;
+        document.getElementById('ceoProfKpiHours').textContent = `${effHrs} Hrs`;
         document.getElementById('ceoProfKpiHoursSub').textContent =
-            `Project: ${br.project_hours || 0}h • General: ${br.general_hours || 0}h`;
+            `Worked: ${tsData.worked_hours ?? tsData.hours_logged ?? 0}h • Holidays (${tsData.holiday_off_days || 0}d×8h): ${holHrs}h • Std: ${stdHrs}h • Project: ${br.project_hours || 0}h • General: ${br.general_hours || 0}h`;
 
         const pct = Number(tsData.submission_percentage || 0);
         const pctEl = document.getElementById('ceoProfKpiPct');

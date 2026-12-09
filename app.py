@@ -43,6 +43,7 @@ from datetime import datetime, timedelta, date, time as dt_time
 import json
 import tempfile
 import hmac
+import calendar
 import hashlib
 import struct
 import base64
@@ -991,6 +992,8 @@ class ExpenditureCategory(db.Model):
     name = db.Column(db.String(100), unique=True, nullable=False)
     description = db.Column(db.String(255), nullable=True)
     is_active = db.Column(db.Boolean, default=True)
+    is_system_locked = db.Column(db.Boolean, default=False)
+    sort_order = db.Column(db.Integer, default=100)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class ProjectChangeRequest(db.Model):
@@ -1476,6 +1479,8 @@ def _ensure_text_column_migrations():
                     ("employee", "profile_photo_data", "BYTEA"),
                     ("employee", "profile_photo_mime", "VARCHAR(50)"),
                     ("employee", "profile_photo_updated_at", "TIMESTAMP"),
+                    ("expenditure_category", "is_system_locked", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                    ("expenditure_category", "sort_order", "INTEGER DEFAULT 100"),
                 ]
                 for tbl, col, ddl in extra_cols:
                     conn.execute(sa_text(f'ALTER TABLE "{tbl}" ADD COLUMN IF NOT EXISTS "{col}" {ddl}'))
@@ -1513,6 +1518,8 @@ def _ensure_text_column_migrations():
                 ("employee", "profile_photo_data", "BLOB"),
                 ("employee", "profile_photo_mime", "VARCHAR(50)"),
                 ("employee", "profile_photo_updated_at", "DATETIME"),
+                ("expenditure_category", "is_system_locked", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("expenditure_category", "sort_order", "INTEGER DEFAULT 100"),
             ]
             with db.engine.begin() as conn:
                 for tbl, col, ddl in extra_sqlite:
@@ -2233,74 +2240,129 @@ def compute_workforce_utilization(employees, projects):
 
 
 def check_employee_occupancy(employee_id, start_date, end_date, exclude_task_id=None):
-    """Check if employee is already assigned to another project within the given timeline"""
-    from datetime import timedelta
-    
-    # Add 1 week buffer to end date
+    """Check if employee is already assigned to another project within the given timeline and compute FY breakdown."""
+    if start_date and end_date and end_date < start_date:
+        start_date, end_date = end_date, start_date
     buffer_end_date = end_date + timedelta(days=7)
-    
-    # Check for existing assignments
+
     existing_assignments = db.session.query(Task).join(Task.assignees).filter(
         Task.assignees.any(id=employee_id),
         Task.timeline_start <= buffer_end_date,
         Task.timeline_end >= start_date
     )
-    
     if exclude_task_id:
         existing_assignments = existing_assignments.filter(Task.id != exclude_task_id)
-    
+
     occupied_tasks = existing_assignments.all()
-    
+    requested_fy_splits = _split_span_by_indian_fy(start_date, end_date)
+    fy_alloc = _compute_person_fy_allocations(
+        employee_id,
+        candidate_intervals=[(start_date, end_date)],
+        include_pm_projects=False,
+        include_resource_tasks=True,
+    )
+    fy_summary_str = ', '.join(
+        f"FY {f['fy']}: {f['days']} days ({f['hours']} hrs)"
+        for f in requested_fy_splits
+    )
+
     if occupied_tasks:
-        # Get the most relevant assignment
         primary_assignment = occupied_tasks[0]
         project = primary_assignment.job_card.indent
-        
+        emp_obj = Employee.query.get(employee_id)
+        emp_name = emp_obj.name if emp_obj else primary_assignment.assignees[0].name
+        overlap_fys = [f for f in fy_alloc if f.get('overlap_days', 0) > 0]
+        msg = (
+            f"The {emp_name} is already engaged for a project {project.project_name} "
+            f"since {primary_assignment.timeline_start.strftime('%d-%b-%Y')} and his/her project will be complete on "
+            f"{primary_assignment.timeline_end.strftime('%d-%b-%Y')}."
+        )
+        if overlap_fys:
+            msg += " Overlapping FY engagements are capped against the 365-day annual limit (" + ', '.join(
+                f"FY {f['fy']}: {f['unique_days']}/{f['fy_capacity_days']} unique days ({f['unique_hours']} hrs)"
+                for f in overlap_fys
+            ) + ")."
         return {
             'is_occupied': True,
-            'employee_name': primary_assignment.assignees[0].name,
+            'employee_name': emp_name,
             'project_name': project.project_name,
             'assignment_start': primary_assignment.timeline_start.strftime('%d-%b-%Y'),
             'assignment_end': primary_assignment.timeline_end.strftime('%d-%b-%Y'),
-            'message': f"The {primary_assignment.assignees[0].name} is already engaged for a project {project.project_name} since {primary_assignment.timeline_start.strftime('%d-%b-%Y')} and his/her project will be complete on {primary_assignment.timeline_end.strftime('%d-%b-%Y')}."
+            'fy_splits': requested_fy_splits,
+            'fy_allocations': fy_alloc,
+            'fy_summary': fy_summary_str,
+            'message': msg
         }
-    
-    return {'is_occupied': False}
+
+    return {
+        'is_occupied': False,
+        'fy_splits': requested_fy_splits,
+        'fy_allocations': fy_alloc,
+        'fy_summary': fy_summary_str
+    }
+
 
 def check_pm_occupancy(pm_id, start_date, end_date, exclude_indent_id=None):
-    """Check if Project Manager is already managing another project within the given timeline"""
-    from datetime import timedelta
-    
-    # Add 1 week buffer to end date
+    """Check if Project Manager is already managing another project within the given timeline and return FY day/hour allocations."""
+    if start_date and end_date and end_date < start_date:
+        start_date, end_date = end_date, start_date
     buffer_end_date = end_date + timedelta(days=7)
-    
-    # Check for existing PM assignments
+
     existing_projects = db.session.query(JobIndent).filter(
         JobIndent.project_manager_id == pm_id,
+        ~JobIndent.status.in_(['Rejected', 'Cancelled']),
         JobIndent.contract_start_date <= buffer_end_date,
         JobIndent.contract_end_date >= start_date
     )
-    
     if exclude_indent_id:
         existing_projects = existing_projects.filter(JobIndent.id != exclude_indent_id)
-    
+
     occupied_projects = existing_projects.all()
-    
+    requested_fy_splits = _split_span_by_indian_fy(start_date, end_date)
+    fy_alloc = _compute_person_fy_allocations(
+        pm_id,
+        candidate_intervals=[(start_date, end_date)],
+        exclude_indent_id=exclude_indent_id,
+        include_pm_projects=True,
+        include_resource_tasks=False,
+    )
+    fy_summary_str = ', '.join(
+        f"FY {f['fy']}: {f['days']} days ({f['hours']} hrs)"
+        for f in requested_fy_splits
+    )
+
     if occupied_projects:
-        # Get the most relevant project
         primary_project = occupied_projects[0]
         pm = Employee.query.get(pm_id)
-        
+        overlap_fys = [f for f in fy_alloc if f.get('overlap_days', 0) > 0]
+        msg = (
+            f"The {pm.name} is already engaged for a project {primary_project.project_name} "
+            f"since {primary_project.contract_start_date.strftime('%d-%b-%Y')} and his/her project will be complete on "
+            f"{primary_project.contract_end_date.strftime('%d-%b-%Y')}."
+        )
+        if overlap_fys:
+            msg += " Annual FY limit is 365 days/year (" + ', '.join(
+                f"FY {f['fy']}: {f['unique_days']}/{f['fy_capacity_days']} merged days ({f['unique_hours']} hrs)"
+                for f in overlap_fys
+            ) + ")."
         return {
             'is_occupied': True,
             'pm_name': pm.name,
             'project_name': primary_project.project_name,
             'project_start': primary_project.contract_start_date.strftime('%d-%b-%Y'),
             'project_end': primary_project.contract_end_date.strftime('%d-%b-%Y'),
-            'message': f"The {pm.name} is already engaged for a project {primary_project.project_name} since {primary_project.contract_start_date.strftime('%d-%b-%Y')} and his/her project will be complete on {primary_project.contract_end_date.strftime('%d-%b-%Y')}."
+            'fy_splits': requested_fy_splits,
+            'fy_allocations': fy_alloc,
+            'fy_summary': fy_summary_str,
+            'message': msg
         }
-    
-    return {'is_occupied': False}
+
+    return {
+        'is_occupied': False,
+        'fy_splits': requested_fy_splits,
+        'fy_allocations': fy_alloc,
+        'fy_summary': fy_summary_str
+    }
 
 def generate_financial_years():
     """
@@ -3263,13 +3325,22 @@ def view_indent_details(indent_id):
     # 3. Parse Resources & Timesheet Submission
     resources = []
     total_allocated_days = 0.0
+    calculated_res_total = 0.0
     if jc and jc.resources_json:
         try:
             resources = json.loads(jc.resources_json)
             for r in resources:
-                total_allocated_days += float(r.get('days', 0) or 0)
+                r_days = _resolve_resource_days(r)
+                total_allocated_days += r_days
+                r_emp_id = r.get('employee_id')
+                if r_emp_id and r_days > 0:
+                    r_emp = Employee.query.get(int(r_emp_id))
+                    if r_emp:
+                        m_sal = r_emp.monthly_salary if r_emp.monthly_salary and r_emp.monthly_salary > 0 else 30000.0
+                        calculated_res_total += round((m_sal / 30.0) * r_days)
         except Exception:
             resources = []
+    resource_estimation_total = round(float(jc.resource_total), 2) if (jc and jc.resource_total and jc.resource_total > 0) else round(calculated_res_total, 2)
 
     total_allocated_hours = round(total_allocated_days * 8.0, 1)
 
@@ -3324,6 +3395,11 @@ def view_indent_details(indent_id):
     ).order_by(Employee.name).all()
 
     uploaded_docs, docs_by_slot = build_indent_docs_context(indent)
+    exec_start_disp, exec_end_disp = indent.display_execution_dates
+    project_fy_splits = _split_span_by_indian_fy(
+        exec_start_disp or indent.contract_start_date,
+        exec_end_disp or indent.contract_end_date,
+    )
 
     return render_template(
         'job_indents/view_indent_details.html',
@@ -3342,6 +3418,8 @@ def view_indent_details(indent_id):
         total_actual_expenditure=total_actual_expenditure,
         total_expenditure_variance=total_expenditure_variance,
         overall_expenditure_utilization=overall_expenditure_utilization,
+        resource_estimation_total=resource_estimation_total,
+        project_fy_splits=project_fy_splits,
         total_allocated_hours=total_allocated_hours,
         total_logged_hours=total_logged_hours,
         approved_hours=approved_hours,
@@ -3831,8 +3909,8 @@ def pm_project_details(indent_id):
         db.session.add(jc)
         db.session.commit()
 
-    # Active categories from Category Master
-    categories = ExpenditureCategory.query.filter_by(is_active=True).order_by(ExpenditureCategory.name).all()
+    # Active operational categories from IT Admin Expenditure Category Master
+    categories = _get_pm_active_expenditure_categories()
     
     # All active employees for Resource dropdown
     employees = Employee.query.filter_by(is_active=True).order_by(Employee.name).all()
@@ -3848,6 +3926,7 @@ def pm_project_details(indent_id):
 
     uploaded_docs, docs_by_slot = build_indent_docs_context(indent)
     display_start_date, display_end_date = indent.display_execution_dates
+    project_fy_splits = _split_span_by_indian_fy(display_start_date, display_end_date)
 
     return render_template(
         'job_cards/pm_project_details.html',
@@ -3866,6 +3945,7 @@ def pm_project_details(indent_id):
         effective_end_date=indent.effective_end_date,
         display_start_date=display_start_date,
         display_end_date=display_end_date,
+        project_fy_splits=project_fy_splits,
         approved_timeline_cr=indent.latest_approved_timeline_cr,
         pending_timeline_cr=indent.pending_timeline_cr
     )
@@ -3962,6 +4042,12 @@ def api_save_job_card_draft(indent_id):
     resources = data.get('resources', [])
     expenditures = data.get('expenditures', [])
 
+    exp_err = _validate_job_card_expenditures(expenditures)
+    if exp_err:
+        return jsonify({'success': False, 'error': exp_err}), 400
+
+    prev_exp_cats = _extract_exp_category_names(jc.expenditures_json)
+
     actual_start = _parse_iso_date_safe(actual_start_str)
     actual_end = _parse_iso_date_safe(actual_end_str)
 
@@ -3978,14 +4064,24 @@ def api_save_job_card_draft(indent_id):
         if m_err:
             return jsonify({'success': False, 'error': m_err}), 400
     for idx, r in enumerate(resources or [], start=1):
+        rs_dt = _parse_iso_date_safe(r.get('start_date'))
+        re_dt = _parse_iso_date_safe(r.get('end_date'))
         r_err = _validate_dates_within_contract(
             indent,
-            _parse_iso_date_safe(r.get('start_date')),
-            _parse_iso_date_safe(r.get('end_date')),
+            rs_dt,
+            re_dt,
             f"Resource #{idx}"
         )
         if r_err:
             return jsonify({'success': False, 'error': r_err}), 400
+        fy_err = _validate_single_fy_days_bound(
+            rs_dt or actual_start or indent.contract_start_date,
+            re_dt or actual_end or indent.contract_end_date,
+            _resolve_resource_days(r),
+            f"Resource #{idx}"
+        )
+        if fy_err:
+            return jsonify({'success': False, 'error': fy_err}), 400
 
     jc.overview = overview
     jc.actual_start_date = actual_start
@@ -4033,10 +4129,14 @@ def api_save_job_card_draft(indent_id):
     for exp in expenditures:
         cat = exp.get('category') or 'Operational'
         desc = exp.get('description') or ''
-        amt = float(exp.get('total_amount', 0) or 0)
+        amt = float(exp.get('total_amount', 0) or (float(exp.get('amount', 0) or 0) * float(exp.get('unit_days', 1) or 1)) or 0)
         if amt > 0:
             db.session.add(BudgetItem(job_card_id=jc.id, category=cat, description=desc, amount=amt))
 
+    db.session.flush()
+    new_exp_cats = { (e.get('category') or '').strip().lower() for e in (expenditures or []) if (e.get('category') or '').strip() }
+    removed_exp_cats = [c for c in prev_exp_cats if c.lower() not in new_exp_cats]
+    _cleanup_unused_legacy_expenditure_categories(removed_exp_cats)
     db.session.commit()
     return jsonify({'success': True, 'message': 'Section draft saved successfully! You can resume editing anytime.'})
 
@@ -4066,6 +4166,12 @@ def api_submit_job_card(indent_id):
     resources = data.get('resources', [])
     expenditures = data.get('expenditures', [])
 
+    exp_err = _validate_job_card_expenditures(expenditures)
+    if exp_err:
+        return jsonify({'success': False, 'error': exp_err}), 400
+
+    prev_exp_cats = _extract_exp_category_names(jc.expenditures_json)
+
     parsed_start = _parse_iso_date_safe(actual_start_str)
     parsed_end = _parse_iso_date_safe(actual_end_str)
     date_err = _validate_dates_within_contract(
@@ -4086,14 +4192,24 @@ def api_submit_job_card(indent_id):
         if m_err:
             return jsonify({'success': False, 'error': m_err}), 400
     for idx, r in enumerate(resources or [], start=1):
+        rs_dt = _parse_iso_date_safe(r.get('start_date'))
+        re_dt = _parse_iso_date_safe(r.get('end_date'))
         r_err = _validate_dates_within_contract(
             indent,
-            _parse_iso_date_safe(r.get('start_date')),
-            _parse_iso_date_safe(r.get('end_date')),
+            rs_dt,
+            re_dt,
             f"Resource #{idx}"
         )
         if r_err:
             return jsonify({'success': False, 'error': r_err}), 400
+        fy_err = _validate_single_fy_days_bound(
+            rs_dt or parsed_start or jc.actual_start_date or indent.contract_start_date,
+            re_dt or parsed_end or jc.actual_end_date or indent.contract_end_date,
+            _resolve_resource_days(r),
+            f"Resource #{idx}"
+        )
+        if fy_err:
+            return jsonify({'success': False, 'error': fy_err}), 400
 
     if parsed_start:
         jc.actual_start_date = parsed_start
@@ -4133,8 +4249,20 @@ def api_submit_job_card(indent_id):
     jc.grand_total = grand_total
     jc.estimated_value = grand_total
 
+    # Keep BudgetItem report table in sync on submit/resubmit as well
+    BudgetItem.query.filter_by(job_card_id=jc.id).delete()
+    if resource_total > 0:
+        db.session.add(BudgetItem(job_card_id=jc.id, category='Resource Manpower', description='Project Resources & Engineering', amount=resource_total))
+    for exp in expenditures:
+        cat = exp.get('category') or 'Operational'
+        desc = exp.get('description') or ''
+        amt = float(exp.get('total_amount', 0) or (float(exp.get('amount', 0) or 0) * float(exp.get('unit_days', 1) or 1)) or 0)
+        if amt > 0:
+            db.session.add(BudgetItem(job_card_id=jc.id, category=cat, description=desc, amount=amt))
+
     is_resubmission = (
         jc.status in ('Rejected', 'Hold', 'On Hold', 'Approved')
+        or (jc.status == 'Submitted' and jc.submitted_at is not None)
         or jc.budget_status == 'Revision Requested'
         or bool(jc.change_request_unlocked)
     )
@@ -4143,6 +4271,10 @@ def api_submit_job_card(indent_id):
     jc.budget_status = 'Pending Approval'
     jc.change_request_unlocked = False
     jc.submitted_at = datetime.utcnow()
+
+    new_exp_cats = { (e.get('category') or '').strip().lower() for e in (expenditures or []) if (e.get('category') or '').strip() }
+    removed_exp_cats = [c for c in prev_exp_cats if c.lower() not in new_exp_cats]
+    _cleanup_unused_legacy_expenditure_categories(removed_exp_cats)
 
     # Clear and recreate tasks for assignees
     for old_t in Task.query.filter_by(job_card_id=jc.id).all():
@@ -4306,6 +4438,12 @@ def download_ceo_project_report(indent_id):
     overview_html = (jc.overview if jc and jc.overview else indent.description) or ''
     clean_overview = bleach.clean(overview_html, tags=['p', 'b', 'i', 'u', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'br', 'strong', 'em'], strip=True)
 
+    render_args_exec_s, render_args_exec_e = indent.display_execution_dates
+    project_fy_splits = _split_span_by_indian_fy(
+        render_args_exec_s or indent.contract_start_date,
+        render_args_exec_e or indent.contract_end_date,
+    )
+
     rendered_html = render_template(
         'reports/ceo_project_report_pdf.html',
         indent=indent,
@@ -4314,6 +4452,7 @@ def download_ceo_project_report(indent_id):
         actual_start_str=actual_start_str,
         actual_end_str=actual_end_str,
         actual_days=actual_days,
+        project_fy_splits=project_fy_splits,
         overview_clean=clean_overview,
         milestones=milestones,
         resource_rows=resource_rows,
@@ -4800,51 +4939,327 @@ def api_verify_timesheet(indent_id):
     db.session.commit()
     return jsonify({'success': True, 'status': ts.status, 'rm_status': ts.rm_status})
 
-# --- IT Admin Category Master CRUD ---
+# --- IT Admin Expenditure Category Master CRUD & Standard Seed ---
+RESOURCE_ESTIMATION_CAT_NAME = 'Resource Estimation'
+STANDARD_EXPENDITURE_CATEGORIES = [
+    (
+        RESOURCE_ESTIMATION_CAT_NAME,
+        'Fixed system header — automatically calculated from Resource Estimation (B-1). Visible only as disabled master reference.',
+        False, True, 1
+    ),
+    ('Survey Expenses', 'Site reconnaissance, field investigation, and technical survey costs.', True, False, 2),
+    ('Tour & Travels', 'Outstation travel, air/rail tickets, and accommodation expenses.', True, False, 3),
+    ('Logistics & Local Conveyance', 'Local transport, equipment movement, and vehicle hire charges.', True, False, 4),
+    ('Site Expenses (Rent Office/ Guest House)', 'Field office setup, guest house rent, and site utility costs.', True, False, 5),
+    ('Printing, Stationery & Documentation', 'Report printing, binding, stationery, and submission sets.', True, False, 6),
+    ('IT & Software Expenses', 'Software licenses, cloud/GIS tools, and IT project peripherals.', True, False, 7),
+    ('Others', 'Miscellaneous operational expenditure (mandatory description required from PM).', True, False, 999),
+]
+_STANDARD_EXP_LOWER = {item[0].lower() for item in STANDARD_EXPENDITURE_CATEGORIES}
+
+
+def _is_locked_expenditure_category(cat):
+    if not cat:
+        return False
+    return bool(getattr(cat, 'is_system_locked', False) or ((cat.name or '').strip().lower() == RESOURCE_ESTIMATION_CAT_NAME.lower()))
+
+
+def _ensure_expenditure_category_master_seeded():
+    """Ensure the 8 standard Expenditure Categories exist with Resource Estimation locked & disabled, and archive old legacy heads until PMs re-edit."""
+    _ensure_text_column_migrations()
+    existing_rows = ExpenditureCategory.query.all()
+    by_lower = {(c.name or '').strip().lower(): c for c in existing_rows}
+    first_time_standard_migration = (RESOURCE_ESTIMATION_CAT_NAME.lower() not in by_lower)
+    changed = False
+
+    if first_time_standard_migration and existing_rows:
+        for row in existing_rows:
+            if (row.name or '').strip().lower() not in _STANDARD_EXP_LOWER:
+                if row.is_active:
+                    row.is_active = False
+                    changed = True
+
+    for name, desc, default_active, locked, order_idx in STANDARD_EXPENDITURE_CATEGORIES:
+        key = name.lower()
+        existing = by_lower.get(key)
+        if existing:
+            if locked:
+                if not existing.is_system_locked or existing.is_active or existing.sort_order != order_idx or existing.name != name:
+                    existing.name = name
+                    existing.is_system_locked = True
+                    existing.is_active = False
+                    existing.sort_order = order_idx
+                    if not existing.description:
+                        existing.description = desc
+                    changed = True
+            else:
+                if existing.sort_order != order_idx:
+                    existing.sort_order = order_idx
+                    changed = True
+                if first_time_standard_migration and not existing.is_active:
+                    existing.is_active = True
+                    changed = True
+                if existing.name != name:
+                    existing.name = name
+                    changed = True
+        else:
+            db.session.add(ExpenditureCategory(
+                name=name,
+                description=desc,
+                is_active=default_active,
+                is_system_locked=locked,
+                sort_order=order_idx,
+            ))
+            changed = True
+
+    if changed:
+        db.session.commit()
+
+
+def _get_all_expenditure_categories_ordered():
+    _ensure_expenditure_category_master_seeded()
+    return ExpenditureCategory.query.order_by(
+        ExpenditureCategory.sort_order.asc(),
+        ExpenditureCategory.name.asc(),
+    ).all()
+
+
+def _get_pm_active_expenditure_categories():
+    _ensure_expenditure_category_master_seeded()
+    return ExpenditureCategory.query.filter(
+        ExpenditureCategory.is_active == True,
+        or_(ExpenditureCategory.is_system_locked == False, ExpenditureCategory.is_system_locked == None),
+        func.lower(ExpenditureCategory.name) != RESOURCE_ESTIMATION_CAT_NAME.lower(),
+    ).order_by(
+        ExpenditureCategory.sort_order.asc(),
+        ExpenditureCategory.name.asc(),
+    ).all()
+
+
+def _extract_exp_category_names(expenditures_json_str):
+    if not expenditures_json_str:
+        return []
+    try:
+        items = json.loads(expenditures_json_str)
+        return [
+            (it.get('category') or '').strip()
+            for it in (items or [])
+            if isinstance(it, dict) and (it.get('category') or '').strip()
+        ]
+    except Exception:
+        return []
+
+
+def _cleanup_unused_legacy_expenditure_categories(candidate_names=None):
+    """Remove inactive non-standard legacy categories once no unapproved Job Card still references them."""
+    if not candidate_names:
+        return
+    clean_candidates = {str(c).strip().lower() for c in candidate_names if str(c).strip()}
+    clean_candidates -= _STANDARD_EXP_LOWER
+    if not clean_candidates:
+        return
+
+    # Collect all category names still active inside non-CEO-approved Job Cards
+    still_in_use = set()
+    open_cards = JobCard.query.filter(JobCard.status != 'Approved').all()
+    for open_jc in open_cards:
+        for cname in _extract_exp_category_names(open_jc.expenditures_json):
+            still_in_use.add(cname.lower())
+        for bi in (open_jc.budget_items or []):
+            if bi.category:
+                still_in_use.add(bi.category.strip().lower())
+
+    deleted_any = False
+    for cname in clean_candidates:
+        if cname in still_in_use:
+            continue
+        cat_row = ExpenditureCategory.query.filter(func.lower(ExpenditureCategory.name) == cname).first()
+        if (
+            cat_row
+            and not cat_row.is_active
+            and not _is_locked_expenditure_category(cat_row)
+            and (cat_row.name or '').strip().lower() not in _STANDARD_EXP_LOWER
+        ):
+            db.session.delete(cat_row)
+            deleted_any = True
+    if deleted_any:
+        db.session.flush()
+
+
+def _validate_job_card_expenditures(expenditures):
+    """Validate manual operational expenditure rows: block locked Resource Estimation and enforce description for 'Others'."""
+    for idx, exp in enumerate(expenditures or [], start=1):
+        cat = (exp.get('category') or '').strip()
+        desc = (exp.get('description') or '').strip()
+        if cat.lower() == RESOURCE_ESTIMATION_CAT_NAME.lower():
+            return f"Row #{idx}: 'Resource Estimation' is a fixed system-computed cost and cannot be entered manually."
+        if cat.lower() == 'others' and not desc:
+            return f"Row #{idx}: Please specify details in the Description field when selecting 'Others' expenditure category."
+    return None
+
+
 @app.route('/masters/expenditure-categories', methods=['GET', 'POST'])
 @login_required
 def expenditure_categories():
-    if current_user.role not in ['IT', 'MD', 'Admin']:
+    if current_user.role not in ['IT', 'IT_ADMIN', 'MD', 'Admin']:
         abort(403)
+    _ensure_expenditure_category_master_seeded()
     if request.method == 'POST':
-        name = request.form.get('name', '').strip()
-        description = request.form.get('description', '').strip()
+        name = clean_plain_text(request.form.get('name', '').strip())
+        description = clean_plain_text(request.form.get('description', '').strip())
+        if name.lower() == RESOURCE_ESTIMATION_CAT_NAME.lower():
+            flash("'Resource Estimation' is a fixed system master header and cannot be modified.", "warning")
+            return redirect(url_for('expenditure_categories'))
         if name:
-            existing = ExpenditureCategory.query.filter_by(name=name).first()
+            existing = ExpenditureCategory.query.filter(func.lower(ExpenditureCategory.name) == name.lower()).first()
             if existing:
                 flash(f"Category '{name}' already exists.", "warning")
             else:
-                db.session.add(ExpenditureCategory(name=name, description=description, is_active=True))
+                db.session.add(ExpenditureCategory(
+                    name=name, description=description, is_active=True, is_system_locked=False, sort_order=50
+                ))
                 db.session.commit()
                 flash(f"Category '{name}' created successfully.", "success")
         return redirect(url_for('expenditure_categories'))
 
-    categories = ExpenditureCategory.query.order_by(ExpenditureCategory.name).all()
+    categories = _get_all_expenditure_categories_ordered()
     return render_template('masters/expenditure_categories.html', categories=categories)
+
 
 @app.route('/masters/expenditure-categories/edit/<int:id>', methods=['POST'])
 @login_required
 def edit_expenditure_category(id):
-    if current_user.role not in ['IT', 'MD', 'Admin']:
+    if current_user.role not in ['IT', 'IT_ADMIN', 'MD', 'Admin']:
         abort(403)
+    _ensure_expenditure_category_master_seeded()
     cat = ExpenditureCategory.query.get_or_404(id)
-    cat.name = request.form.get('name', cat.name).strip()
-    cat.description = request.form.get('description', '').strip()
+    if _is_locked_expenditure_category(cat):
+        flash("'Resource Estimation' is fixed and cannot be edited or enabled for manual entry.", "warning")
+        return redirect(url_for('expenditure_categories'))
+    new_name = clean_plain_text(request.form.get('name', cat.name).strip())
+    if new_name.lower() == RESOURCE_ESTIMATION_CAT_NAME.lower():
+        flash("'Resource Estimation' is a reserved system header.", "warning")
+        return redirect(url_for('expenditure_categories'))
+    cat.name = new_name or cat.name
+    cat.description = clean_plain_text(request.form.get('description', '').strip())
     cat.is_active = 'is_active' in request.form
     db.session.commit()
     flash(f"Category '{cat.name}' updated successfully.", "success")
     return redirect(url_for('expenditure_categories'))
 
+
 @app.route('/masters/expenditure-categories/delete/<int:id>', methods=['POST'])
 @login_required
 def delete_expenditure_category(id):
-    if current_user.role not in ['IT', 'MD', 'Admin']:
+    if current_user.role not in ['IT', 'IT_ADMIN', 'MD', 'Admin']:
         abort(403)
+    _ensure_expenditure_category_master_seeded()
     cat = ExpenditureCategory.query.get_or_404(id)
+    if _is_locked_expenditure_category(cat):
+        flash("'Resource Estimation' is a fixed system header and cannot be deleted.", "warning")
+        return redirect(url_for('expenditure_categories'))
     db.session.delete(cat)
     db.session.commit()
     flash(f"Category '{cat.name}' deleted successfully.", "success")
     return redirect(url_for('expenditure_categories'))
+
+
+def _serialize_exp_category(cat):
+    return {
+        'id': cat.id,
+        'name': cat.name,
+        'description': cat.description or '',
+        'is_active': bool(cat.is_active),
+        'is_system_locked': _is_locked_expenditure_category(cat),
+        'is_standard': (cat.name or '').strip().lower() in _STANDARD_EXP_LOWER,
+        'sort_order': cat.sort_order or 100,
+        'created_at': cat.created_at.strftime('%d-%b-%Y') if cat.created_at else 'N/A',
+    }
+
+
+@app.route('/api/it/expenditure-categories/save', methods=['POST'])
+@login_required
+def api_it_save_expenditure_category():
+    if current_user.role not in ['IT', 'IT_ADMIN', 'MD', 'Admin']:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_expenditure_category_master_seeded()
+    data = request.get_json() or {}
+    cat_id = data.get('id')
+    name = clean_plain_text((data.get('name') or '').strip())
+    description = clean_plain_text((data.get('description') or '').strip())
+
+    if not name:
+        return jsonify({'success': False, 'error': 'Category name is required.'}), 400
+    if name.lower() == RESOURCE_ESTIMATION_CAT_NAME.lower():
+        return jsonify({'success': False, 'error': "'Resource Estimation' is fixed and cannot be added or modified."}), 400
+
+    if cat_id:
+        cat = ExpenditureCategory.query.get_or_404(int(cat_id))
+        if _is_locked_expenditure_category(cat):
+            return jsonify({'success': False, 'error': "'Resource Estimation' is fixed and not editable."}), 400
+        dup = ExpenditureCategory.query.filter(
+            func.lower(ExpenditureCategory.name) == name.lower(),
+            ExpenditureCategory.id != cat.id
+        ).first()
+        if dup:
+            return jsonify({'success': False, 'error': f"Category '{name}' already exists."}), 400
+        cat.name = name
+        cat.description = description
+        if 'is_active' in data:
+            cat.is_active = bool(data.get('is_active'))
+        msg = f"Category '{cat.name}' updated successfully."
+    else:
+        dup = ExpenditureCategory.query.filter(func.lower(ExpenditureCategory.name) == name.lower()).first()
+        if dup:
+            return jsonify({'success': False, 'error': f"Category '{name}' already exists."}), 400
+        cat = ExpenditureCategory(
+            name=name,
+            description=description,
+            is_active=bool(data.get('is_active', True)),
+            is_system_locked=False,
+            sort_order=50,
+        )
+        db.session.add(cat)
+        msg = f"Category '{name}' created successfully."
+
+    db.session.commit()
+    all_cats = [_serialize_exp_category(c) for c in _get_all_expenditure_categories_ordered()]
+    return jsonify({'success': True, 'message': msg, 'category': _serialize_exp_category(cat), 'categories': all_cats})
+
+
+@app.route('/api/it/expenditure-categories/<int:cat_id>/toggle', methods=['POST'])
+@login_required
+def api_it_toggle_expenditure_category(cat_id):
+    if current_user.role not in ['IT', 'IT_ADMIN', 'MD', 'Admin']:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_expenditure_category_master_seeded()
+    cat = ExpenditureCategory.query.get_or_404(cat_id)
+    if _is_locked_expenditure_category(cat):
+        return jsonify({'success': False, 'error': "'Resource Estimation' stays fixed in disabled format."}), 400
+    cat.is_active = not bool(cat.is_active)
+    db.session.commit()
+    all_cats = [_serialize_exp_category(c) for c in _get_all_expenditure_categories_ordered()]
+    return jsonify({
+        'success': True,
+        'message': f"Category '{cat.name}' is now {'Active' if cat.is_active else 'Inactive'}.",
+        'categories': all_cats,
+    })
+
+
+@app.route('/api/it/expenditure-categories/<int:cat_id>/delete', methods=['POST'])
+@login_required
+def api_it_delete_expenditure_category(cat_id):
+    if current_user.role not in ['IT', 'IT_ADMIN', 'MD', 'Admin']:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_expenditure_category_master_seeded()
+    cat = ExpenditureCategory.query.get_or_404(cat_id)
+    if _is_locked_expenditure_category(cat):
+        return jsonify({'success': False, 'error': "'Resource Estimation' is a fixed system header and cannot be deleted."}), 400
+    name = cat.name
+    db.session.delete(cat)
+    db.session.commit()
+    all_cats = [_serialize_exp_category(c) for c in _get_all_expenditure_categories_ordered()]
+    return jsonify({'success': True, 'message': f"Category '{name}' deleted.", 'categories': all_cats})
 
 @app.route('/job-card/create/<int:indent_id>', methods=['GET', 'POST'])
 @login_required
@@ -4890,6 +5305,10 @@ def create_job_card(indent_id):
             if t_err:
                 flash(t_err, 'danger')
                 return redirect(url_for('create_job_card', indent_id=indent_id))
+            fy_t_err = _validate_single_fy_days_bound(timeline_start or p_start, timeline_end or p_end, man_days, f'Task #{task_idx + 1}')
+            if fy_t_err:
+                flash(fy_t_err, 'danger')
+                return redirect(url_for('create_job_card', indent_id=indent_id))
             assignee_id = request.form.get(f'team_member_{task_idx}')
             # Only add if not already present (avoid duplicates)
             if desc and assignee_id:
@@ -4908,7 +5327,7 @@ def create_job_card(indent_id):
             task_idx += 1
         # --- Save Budget Items ---
         # Remove any existing budget items (shouldn't be any on create, but for safety)
-        job_card.budget_items.clear()
+        pending_budget_rows = []
         budget_idx = 0
         while f'budget_category_{budget_idx}' in request.form:
             category = request.form.get(f'budget_category_{budget_idx}', '').strip()
@@ -4918,10 +5337,15 @@ def create_job_card(indent_id):
                 amount = float(amount_str)
             except ValueError:
                 amount = 0.0
+            if category.lower() == 'others' and amount > 0 and not description:
+                flash(f"Budget row #{budget_idx + 1}: Please enter a Description when selecting 'Others' category.", 'danger')
+                return redirect(url_for('create_job_card', indent_id=indent_id))
             if category and amount > 0:
-                budget_item = BudgetItem(category=category, description=description, amount=amount)
-                job_card.budget_items.append(budget_item)
+                pending_budget_rows.append((category, description, amount))
             budget_idx += 1
+        job_card.budget_items.clear()
+        for category, description, amount in pending_budget_rows:
+            job_card.budget_items.append(BudgetItem(category=category, description=description, amount=amount))
         db.session.commit()
         
         # Create notifications for MD and BD team
@@ -4992,7 +5416,8 @@ def create_job_card(indent_id):
         all_employees = Employee.query.filter_by(department_id=indent.sub_department_id, is_active=True).all()
     else:
         all_employees = Employee.query.filter_by(department_id=indent.department_id, is_active=True).all()
-    return render_template('job_cards/job_card_form.html', indent=indent, all_employees=all_employees, job_card=None)
+    categories = _get_pm_active_expenditure_categories()
+    return render_template('job_cards/job_card_form.html', indent=indent, all_employees=all_employees, job_card=None, categories=categories)
 
 @app.route('/job-card/edit/<int:card_id>', methods=['GET', 'POST'])
 @login_required
@@ -5001,8 +5426,12 @@ def edit_job_card(card_id):
     indent = job_card.indent
     if indent.project_manager_id != current_user.id:
         abort(403)
+    if job_card.status == 'Approved' and not job_card.change_request_unlocked:
+        flash('Job Card is approved by CEO. Please raise a Change Request to modify it.', 'warning')
+        return redirect(url_for('pm_project_details', indent_id=indent.id))
     if request.method == 'POST':
-        was_revision = (job_card.status == 'Rejected' or job_card.budget_status == 'Revision Requested')
+        was_revision = (job_card.status in ('Rejected', 'Submitted', 'Hold', 'On Hold') or job_card.budget_status == 'Revision Requested')
+        prev_cats = [bi.category for bi in (job_card.budget_items or []) if bi.category]
         p_start = _parse_iso_date_safe(request.form.get('project_start_date'))
         p_end = _parse_iso_date_safe(request.form.get('project_end_date'))
         p_date_err = _validate_dates_within_contract(indent, p_start, p_end, 'Project Schedule')
@@ -5034,6 +5463,10 @@ def edit_job_card(card_id):
             if t_err:
                 flash(t_err, 'danger')
                 return redirect(url_for('edit_job_card', card_id=card_id))
+            fy_t_err = _validate_single_fy_days_bound(timeline_start or p_start, timeline_end or p_end, man_days, f'Task #{task_idx + 1}')
+            if fy_t_err:
+                flash(fy_t_err, 'danger')
+                return redirect(url_for('edit_job_card', card_id=card_id))
             assignee_id = request.form.get(f'team_member_{task_idx}')
             # Only add if not already present (avoid duplicates)
             if desc and assignee_id:
@@ -5047,8 +5480,7 @@ def edit_job_card(card_id):
                     job_card.tasks.append(task)
             task_idx += 1
         # --- Save Budget Items (Edit) ---
-        # Remove all old budget items
-        job_card.budget_items.clear()
+        pending_budget_rows = []
         budget_idx = 0
         while f'budget_category_{budget_idx}' in request.form:
             category = request.form.get(f'budget_category_{budget_idx}', '').strip()
@@ -5058,10 +5490,19 @@ def edit_job_card(card_id):
                 amount = float(amount_str)
             except ValueError:
                 amount = 0.0
+            if category.lower() == 'others' and amount > 0 and not description:
+                flash(f"Budget row #{budget_idx + 1}: Please enter a Description when selecting 'Others' category.", 'danger')
+                return redirect(url_for('edit_job_card', card_id=card_id))
             if category and amount > 0:
-                budget_item = BudgetItem(category=category, description=description, amount=amount)
-                job_card.budget_items.append(budget_item)
+                pending_budget_rows.append((category, description, amount))
             budget_idx += 1
+        # Remove all old budget items and apply revised categories
+        job_card.budget_items.clear()
+        for category, description, amount in pending_budget_rows:
+            job_card.budget_items.append(BudgetItem(category=category, description=description, amount=amount))
+        db.session.flush()
+        new_cat_lowers = {c.lower() for c, _, _ in pending_budget_rows}
+        _cleanup_unused_legacy_expenditure_categories([c for c in prev_cats if c.lower() not in new_cat_lowers])
         db.session.commit()
         ceo_email = get_ceo_email()
         if ceo_email:
@@ -5090,7 +5531,8 @@ def edit_job_card(card_id):
         all_employees = Employee.query.filter_by(department_id=indent.sub_department_id, is_active=True).all()
     else:
         all_employees = Employee.query.filter_by(department_id=indent.department_id, is_active=True).all()
-    return render_template('job_cards/job_card_form.html', indent=indent, all_employees=all_employees, job_card=job_card)
+    categories = _get_pm_active_expenditure_categories()
+    return render_template('job_cards/job_card_form.html', indent=indent, all_employees=all_employees, job_card=job_card, categories=categories)
 
 @app.route('/job-cards/manage')
 @login_required
@@ -5209,6 +5651,8 @@ def view_job_card_details(card_id):
     total_milestone_pct = sum(float(m.get('percentage', 0) or 0) for m in milestones)
     
     uploaded_docs, docs_by_slot = build_indent_docs_context(indent)
+    exec_s, exec_e = indent.display_execution_dates if indent else (job_card.actual_start_date, job_card.actual_end_date)
+    project_fy_splits = _split_span_by_indian_fy(exec_s, exec_e)
 
     return render_template(
         'job_cards/view_job_card_details.html',
@@ -5227,7 +5671,8 @@ def view_job_card_details(card_id):
         contract_val=contract_val,
         profit=profit,
         profit_margin=profit_margin,
-        total_milestone_pct=total_milestone_pct
+        total_milestone_pct=total_milestone_pct,
+        project_fy_splits=project_fy_splits
     )
 
 @app.route('/job-card/process/<int:card_id>', methods=['POST'])
@@ -6202,28 +6647,34 @@ def employee_history(emp_id):
     # Indents managed as PM
     pm_indents = JobIndent.query.filter_by(project_manager_id=emp.id).all()
     for ind in pm_indents:
+        d_s, d_e = ind.display_execution_dates
         project_dict[ind.id] = {
             'indent': ind,
             'role_in_project': 'Project Manager (PM)',
             'tasks': ind.job_card.tasks if (ind.job_card and ind.job_card.tasks) else [],
-            'logged_hours': 0.0
+            'logged_hours': 0.0,
+            'fy_splits': _split_span_by_indian_fy(d_s or ind.contract_start_date, d_e or ind.contract_end_date),
         }
-    
+
+
     # Tasks assigned
     for t in getattr(emp, 'tasks_assigned', []):
         if t.job_card and t.job_card.indent:
             ind = t.job_card.indent
             if ind.id not in project_dict:
+                d_s, d_e = ind.display_execution_dates
                 project_dict[ind.id] = {
                     'indent': ind,
                     'role_in_project': 'Team Member / Assignee',
                     'tasks': [t],
-                    'logged_hours': 0.0
+                    'logged_hours': 0.0,
+                    'fy_splits': _split_span_by_indian_fy(d_s or ind.contract_start_date, d_e or ind.contract_end_date),
                 }
             else:
                 if t not in project_dict[ind.id]['tasks']:
                     project_dict[ind.id]['tasks'].append(t)
-    
+
+
     # Calculate hours logged per project from timesheets
     for ts in timesheets:
         if ts.task and ts.task.job_card and ts.task.job_card.indent:
@@ -6231,20 +6682,33 @@ def employee_history(emp_id):
             if ind.id in project_dict:
                 project_dict[ind.id]['logged_hours'] += ts.total_hours
             else:
+                d_s, d_e = ind.display_execution_dates
                 project_dict[ind.id] = {
                     'indent': ind,
                     'role_in_project': 'Contributor',
                     'tasks': [ts.task],
-                    'logged_hours': ts.total_hours
+                    'logged_hours': ts.total_hours,
+                    'fy_splits': _split_span_by_indian_fy(d_s or ind.contract_start_date, d_e or ind.contract_end_date),
                 }
-    
+
+
     project_list = list(project_dict.values())
-    
+    fy_allocations = _compute_person_fy_allocations(emp.id)
+    m_start, m_end, month_val, m_label = _resolve_report_date_range(
+        request.args.get('month'), request.args.get('from_date'), request.args.get('to_date'), default_full_month=True
+    )
+    h_map_hist = _load_holiday_map_for_range(m_start, m_end)
+    month_hours_summary = _compute_employee_period_hours_report(emp, m_start, m_end, holiday_map=h_map_hist)
+
     return render_template('employees/employee_history.html',
                            emp=emp,
                            timesheets=timesheets,
                            total_hours=round(total_hours, 2),
                            project_list=project_list,
+                           fy_allocations=fy_allocations,
+                           month_hours_summary=month_hours_summary,
+                           month_label=m_label,
+                           month_value=month_val,
                            total_projects=len(project_list),
                            total_timesheets=len(timesheets))
 
@@ -6256,7 +6720,16 @@ def export_employee_history(emp_id):
         abort(403)
     emp = Employee.query.get_or_404(emp_id)
     timesheets = WeeklyTimesheet.query.filter_by(employee_id=emp.id).order_by(WeeklyTimesheet.week_start_date.desc()).all()
-    
+    p_start, p_end, month_val, period_label = _resolve_report_date_range(
+        request.args.get('month'),
+        request.args.get('from_date'),
+        request.args.get('to_date'),
+        default_full_month=True,
+    )
+    h_map = _load_holiday_map_for_range(p_start, p_end)
+    period_stats = _compute_employee_period_hours_report(emp, p_start, p_end, holiday_map=h_map, include_daily_timeline=True)
+    fy_allocations = _compute_person_fy_allocations(emp.id)
+
     import openpyxl
     wb = openpyxl.Workbook()
     # Sheet 1: Summary
@@ -6279,9 +6752,16 @@ def export_employee_history(emp_id):
     elif emp.status == 'Blocked':
         ws1.append(["Blocked Date", emp.blocked_at.strftime("%d-%b-%Y %H:%M") if emp.blocked_at else "N/A"])
         ws1.append(["Block Reason", emp.blocked_reason or "N/A"])
-    ws1.append(["Total Hours Logged", sum(ts.total_hours for ts in timesheets)])
-    ws1.append(["Total Timesheet Submissions", len(timesheets)])
-    
+    ws1.append(["Report Period", period_label])
+    ws1.append(["Calendar Days in Period", period_stats['calendar_days']])
+    ws1.append(["Period Standard Hours (Days x 8)", period_stats['standard_period_hours']])
+    ws1.append(["Worked Hours (Period)", period_stats['worked_hours']])
+    ws1.append(["Holiday & Weekly Off Days (Period)", period_stats['holiday_off_days']])
+    ws1.append(["Holiday / Off Credit Hours (8 hrs/day)", period_stats['holiday_credit_hours']])
+    ws1.append(["Total Counted Hours (Worked + Holiday Credit)", period_stats['effective_total_hours']])
+    ws1.append(["All-Time Weekly Timesheet Hours Logged", sum(ts.total_hours for ts in timesheets)])
+    ws1.append(["Total Weekly Submissions", len(timesheets)])
+
     # Sheet 2: Timesheet History
     ws2 = wb.create_sheet(title="Timesheet History")
     ws2.append(["Timesheet ID", "Week Start", "Week End", "Project / Indent", "Task Description", "Hours", "Status", "Approval Level", "Progress Note", "Submitted Date"])
@@ -6299,6 +6779,34 @@ def export_employee_history(emp_id):
             ts.approval_level or "N/A",
             ts.progress_description or "",
             ts.created_at.strftime("%d-%b-%Y") if ts.created_at else "N/A"
+        ])
+
+    # Sheet 3: Day-wise Work & Holidays (8h credit)
+    ws3 = wb.create_sheet(title="Period Daily & Holiday Hours")
+    ws3.append(["Date", "Day", "Classification", "Details / Holiday Name", "Worked Hours", "Holiday Credit (8h)", "Total Counted Hours"])
+    for drow in period_stats['daily_timeline']:
+        ws3.append([
+            drow['date_formatted'],
+            drow['day_name'],
+            drow['classification'],
+            drow['label'],
+            drow['worked_hours'],
+            drow['holiday_hours'],
+            drow['total_counted_hours'],
+        ])
+
+    # Sheet 4: Financial Year Engagement Split (Days & Hours, <= 365/366 cap per FY)
+    ws4 = wb.create_sheet(title="FY Allocation (Days & Hrs)")
+    ws4.append(["Financial Year", "Unique Non-Overlapping Days", "Unique Hours (Days x 8)", "Max FY Days", "Max FY Hours", "Remaining Days", "Overlap Merged Days"])
+    for frow in fy_allocations:
+        ws4.append([
+            frow['fy'],
+            frow['unique_days'],
+            frow['unique_hours'],
+            frow['fy_capacity_days'],
+            frow['fy_capacity_hours'],
+            frow['remaining_days'],
+            frow['overlap_days'],
         ])
     
     out = BytesIO()
@@ -6463,7 +6971,13 @@ def generate_report():
 
     elif report_type == 'employee_load':
         if file_format == 'excel':
-            return reports.generate_employee_load_report_excel(app)
+            return reports.generate_employee_load_report_excel(
+                app,
+                month_str=request.form.get('month'),
+                from_date_str=request.form.get('from_date'),
+                to_date_str=request.form.get('to_date'),
+                is_hr_masked=_is_hr_role_masked_viewer(),
+            )
         # Add PDF generation later if needed
     
     elif report_type == 'daily_progress':
@@ -6589,8 +7103,10 @@ def dashboard():
         pending_tickets_count = AuthTicket.query.filter_by(status='Pending').count()
 
         _ensure_email_master_tables_and_seed()
+        _ensure_expenditure_category_master_seeded()
         email_config = EmailSystemConfig.query.first()
         email_templates = EmailTemplateMaster.query.order_by(EmailTemplateMaster.sort_order.asc(), EmailTemplateMaster.id.asc()).all()
+        exp_categories = _get_all_expenditure_categories_ordered()
 
         return render_template(
             'dashboards/it_dashboard.html',
@@ -6604,6 +7120,7 @@ def dashboard():
             pending_tickets_count=pending_tickets_count,
             email_config=email_config,
             email_templates=email_templates,
+            exp_categories=exp_categories,
             totp_dept_groups=totp_dept_groups,
             totp_total_employees=len(totp_employees),
             totp_exempt_count=totp_exempt_count
@@ -7203,24 +7720,59 @@ def hr_timesheets():
 def hr_attendance():
     if current_user.role not in ['HR', 'MD']:
         abort(403)
-    
-    # Get all employees with their timesheet data
-    employees = Employee.query.filter_by(is_active=True).all()
-    departments = Department.query.all()
+
+    month_param = request.args.get('month')
+    from_param = request.args.get('from_date')
+    to_param = request.args.get('to_date')
+    start_date, end_date, month_value, period_label = _resolve_report_date_range(
+        month_param, from_param, to_param, default_full_month=True
+    )
+    h_map = _load_holiday_map_for_range(start_date, end_date)
+
+    employees = Employee.query.filter(
+        Employee.is_active == True,
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+    ).order_by(Employee.name.asc()).all()
+    departments = Department.query.order_by(Department.name.asc()).all()
     employee_data = []
-    
+
+    calendar_days = (end_date - start_date).days + 1
+    standard_period_hours = round(calendar_days * 8.0, 1)
+
     for emp in employees:
-        total_hours = db.session.query(db.func.sum(WeeklyTimesheet.total_hours)).filter_by(employee_id=emp.id).scalar() or 0
-        total_projects = len(set([ts.task.job_card.job_indent_id for ts in emp.weekly_timesheets]))
-        
+        assigned_tasks = Task.query.join(Task.assignees).filter(Employee.id == emp.id).all()
+        proj_ids = {t.job_card.job_indent_id for t in assigned_tasks if t.job_card}
+        for ts in emp.weekly_timesheets:
+            if ts.task and ts.task.job_card:
+                proj_ids.add(ts.task.job_card.job_indent_id)
+        for p_ind in JobIndent.query.filter_by(project_manager_id=emp.id).all():
+            proj_ids.add(p_ind.id)
+
+        period_stats = _compute_employee_period_hours_report(emp, start_date, end_date, holiday_map=h_map)
         employee_data.append({
             'employee': emp,
-            'total_hours': total_hours,
-            'total_projects': total_projects,
-            'department': emp.department.name if emp.department else 'N/A'
+            'worked_hours': period_stats['worked_hours'],
+            'holiday_off_days': period_stats['holiday_off_days'],
+            'holiday_hours': period_stats['holiday_credit_hours'],
+            'total_hours': period_stats['effective_total_hours'],
+            'standard_period_hours': period_stats['standard_period_hours'],
+            'calendar_days': period_stats['calendar_days'],
+            'total_projects': len(proj_ids),
+            'department': emp.department.name if emp.department else 'N/A',
         })
-    
-    return render_template('hr/attendance.html', employee_data=employee_data, departments=departments)
+
+    return render_template(
+        'hr/attendance.html',
+        employee_data=employee_data,
+        departments=departments,
+        month_value=month_value,
+        from_date_str=start_date.strftime('%Y-%m-%d'),
+        to_date_str=end_date.strftime('%Y-%m-%d'),
+        period_label=period_label,
+        calendar_days=calendar_days,
+        standard_period_hours=standard_period_hours,
+        holiday_count=len(h_map),
+    )
 
 # --- HR Department-wise Timesheet Submissions API & Report ---
 def get_hr_timesheet_submissions_breakdown(preset='1m', from_date_str=None, to_date_str=None):
@@ -10543,82 +11095,139 @@ def export_employees_excel():
 @app.route('/export/attendance/excel', methods=['POST'])
 @login_required
 def export_attendance_excel():
-    """Export attendance data to Excel"""
+    """Export master employee attendance & holiday-credited hours report to Excel."""
     if current_user.role not in ['HR', 'MD']:
         abort(403)
-    
-    # Get filter parameters
+
     department_filter = request.form.get('department_filter', '')
     role_filter = request.form.get('role_filter', '')
-    
-    # Build query with filters
-    query = Employee.query.filter_by(is_active=True)
-    
+    month_param = request.form.get('month') or request.args.get('month')
+    from_param = request.form.get('from_date') or request.args.get('from_date')
+    to_param = request.form.get('to_date') or request.args.get('to_date')
+
+    start_date, end_date, _, period_label = _resolve_report_date_range(
+        month_param, from_param, to_param, default_full_month=True
+    )
+    h_map = _load_holiday_map_for_range(start_date, end_date)
+    mask_hr = _is_hr_role_masked_viewer()
+
+    query = Employee.query.filter(
+        Employee.is_active == True,
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+    )
     if department_filter:
         query = query.join(Department).filter(Department.name == department_filter)
-    
-    if role_filter and not _is_hr_role_masked_viewer():
+    if role_filter and not mask_hr:
         query = query.filter(Employee.role == role_filter)
-    
-    employees = query.all()
-    
-    # Create Excel file
+
+    employees = query.order_by(Employee.name.asc()).all()
+
     output = BytesIO()
     import openpyxl
+    from openpyxl.styles import Font, PatternFill
     workbook = openpyxl.Workbook()
     worksheet = workbook.active
-    worksheet.title = "Attendance"
-    
-    # Headers
-    headers = ['Employee Name', 'Department', 'Role', 'Total Hours', 'Total Projects', 'Completed Tasks', 'Pending Tasks', 'Average Hours/Week']
+    worksheet.title = "Attendance Master Report"
+
+    worksheet.append([f"Ecometrix PMS - Master Attendance & Holiday Hours Report ({period_label})"])
+    worksheet['A1'].font = Font(bold=True, size=12)
+    worksheet.append(["Holiday & Off Policy", "Sundays, 2nd Saturdays & Holiday Master dates remain holidays and count as 8.0 hrs/day in HR & CEO reports."])
+    worksheet.append([])
+
+    headers = [
+        'Employee ID', 'Employee Name', 'Department', 'Role',
+        'Calendar Days', 'Holiday & Off Days', 'Holiday Credit Hours (8h/day)',
+        'Worked Hours', 'Total Counted Hours', 'Monthly Standard Hours (Days x 8)',
+        'Total Projects', 'Completed Tasks', 'Pending Tasks', 'FY Allocations (Days / Hrs)'
+    ]
+    header_row_idx = 4
     for col, header in enumerate(headers, 1):
-        worksheet.cell(row=1, column=col, value=header)
-    
-    # Data
-    for row, emp in enumerate(employees, 2):
-        # Calculate statistics
+        c = worksheet.cell(row=header_row_idx, column=col, value=header)
+        c.font = Font(bold=True, color='FFFFFF')
+        c.fill = PatternFill(start_color='1E293B', end_color='1E293B', fill_type='solid')
+
+    for row, emp in enumerate(employees, header_row_idx + 1):
         assigned_tasks = Task.query.join(Task.assignees).filter(Employee.id == emp.id).all()
-        total_projects = len(set([task.job_card.job_indent_id for task in assigned_tasks if task.job_card]))
+        proj_ids = {task.job_card.job_indent_id for task in assigned_tasks if task.job_card}
+        for p_ind in JobIndent.query.filter_by(project_manager_id=emp.id).all():
+            proj_ids.add(p_ind.id)
         completed_tasks = len([task for task in assigned_tasks if task.status == 'Completed'])
         pending_tasks = len([task for task in assigned_tasks if task.status in ['To Do', 'In Progress']])
-        
-        # Get total hours from timesheets
-        timesheets = WeeklyTimesheet.query.filter_by(employee_id=emp.id).all()
-        total_hours = sum(ts.total_hours for ts in timesheets)
-        avg_hours_per_week = total_hours / max(len(timesheets), 1)
-        
-        worksheet.cell(row=row, column=1, value=emp.name)
-        worksheet.cell(row=row, column=2, value=emp.department.name if emp.department else 'N/A')
-        worksheet.cell(row=row, column=3, value='Employee' if _is_hr_role_masked_viewer() else emp.role)
-        worksheet.cell(row=row, column=4, value=total_hours)
-        worksheet.cell(row=row, column=5, value=total_projects)
-        worksheet.cell(row=row, column=6, value=completed_tasks)
-        worksheet.cell(row=row, column=7, value=pending_tasks)
-        worksheet.cell(row=row, column=8, value=round(avg_hours_per_week, 2))
-    
+
+        p_stats = _compute_employee_period_hours_report(emp, start_date, end_date, holiday_map=h_map)
+        fy_alloc = _compute_person_fy_allocations(emp.id)
+        fy_text = '; '.join(
+            f"FY {f['fy']}: {f['unique_days']}d / {f['unique_hours']}h (cap {f['fy_capacity_days']}d)"
+            for f in fy_alloc
+        ) or 'No Active FY Assignment'
+
+        vals = [
+            emp.emp_id or f'EMP-{emp.id}',
+            emp.name,
+            emp.department.name if emp.department else 'N/A',
+            'Employee' if mask_hr else emp.role,
+            p_stats['calendar_days'],
+            p_stats['holiday_off_days'],
+            p_stats['holiday_credit_hours'],
+            p_stats['worked_hours'],
+            p_stats['effective_total_hours'],
+            p_stats['standard_period_hours'],
+            len(proj_ids),
+            completed_tasks,
+            pending_tasks,
+            fy_text,
+        ]
+        for col, val in enumerate(vals, 1):
+            worksheet.cell(row=row, column=col, value=val)
+
+    # Sheet 2: Holiday Dates Counted at 8 hrs
+    ws_hol = workbook.create_sheet("Holidays Counted (8h)")
+    ws_hol.append(["Date", "Day", "Holiday / Off Classification", "Hours Credited per Employee"])
+    cur_d = start_date
+    while cur_d <= end_date:
+        is_off, off_lbl = _classify_holiday_or_off_day(cur_d, h_map)
+        if is_off:
+            ws_hol.append([cur_d.strftime('%d-%b-%Y'), cur_d.strftime('%A'), off_lbl, 8.0])
+        cur_d += timedelta(days=1)
+
     workbook.save(output)
     output.seek(0)
-    return send_file(output, as_attachment=True, download_name=f'attendance_{datetime.now().strftime("%Y%m%d")}.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return send_file(
+        output,
+        as_attachment=True,
+        download_name=f'attendance_master_{start_date.strftime("%Y%m%d")}_{end_date.strftime("%Y%m%d")}.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
 
 @app.route('/export/employee/<int:employee_id>/report', methods=['POST'])
 @login_required
 def export_employee_report(employee_id):
-    """Export detailed employee report"""
+    """Export detailed single-employee report including 8h holiday credit & FY breakdown."""
     if current_user.role not in ['HR', 'MD']:
         abort(403)
-    
+
     employee = Employee.query.get_or_404(employee_id)
-    
-    # Create Excel file
+    month_param = request.form.get('month') or request.args.get('month')
+    from_param = request.form.get('from_date') or request.args.get('from_date')
+    to_param = request.form.get('to_date') or request.args.get('to_date')
+
+    start_date, end_date, _, period_label = _resolve_report_date_range(
+        month_param, from_param, to_param, default_full_month=True
+    )
+    h_map = _load_holiday_map_for_range(start_date, end_date)
+    p_stats = _compute_employee_period_hours_report(
+        employee, start_date, end_date, holiday_map=h_map, include_daily_timeline=True
+    )
+    fy_alloc = _compute_person_fy_allocations(employee.id)
+
     output = BytesIO()
     import openpyxl
     workbook = openpyxl.Workbook()
-    
-    # Employee Information Sheet
+
+    # Sheet 1: Employee Information
     ws1 = workbook.active
     ws1.title = "Employee Information"
-    
-    # Add employee details
     employee_data = [
         ['Employee Name', employee.name],
         ['Employee ID', employee.emp_id],
@@ -10630,50 +11239,73 @@ def export_employee_report(employee_id):
         ['Monthly Salary', employee.monthly_salary or 0],
         ['Status', 'Active' if employee.is_active else 'Inactive']
     ]
-    
     for row in employee_data:
         ws1.append(row)
-    
-    # Performance Statistics Sheet
-    ws2 = workbook.create_sheet("Performance Statistics")
-    
-    # Calculate statistics
+
+    # Sheet 2: Period Hours & Holiday Summary (240h / 248h standard)
+    ws2 = workbook.create_sheet("Hours & Holiday Summary")
     assigned_tasks = Task.query.join(Task.assignees).filter(Employee.id == employee_id).all()
-    total_projects = len(set([task.job_card.job_indent_id for task in assigned_tasks if task.job_card]))
+    proj_ids = {task.job_card.job_indent_id for task in assigned_tasks if task.job_card}
+    for p_ind in JobIndent.query.filter_by(project_manager_id=employee_id).all():
+        proj_ids.add(p_ind.id)
     completed_tasks = len([task for task in assigned_tasks if task.status == 'Completed'])
     pending_tasks = len([task for task in assigned_tasks if task.status in ['To Do', 'In Progress']])
-    
-    # Get total hours from timesheets
     timesheets = WeeklyTimesheet.query.filter_by(employee_id=employee_id).all()
-    total_hours = sum(ts.total_hours for ts in timesheets)
-    avg_hours_per_week = total_hours / max(len(timesheets), 1)
-    
-    performance_data = [
+
+    summary_rows = [
         ['Metric', 'Value'],
-        ['Total Projects', total_projects],
+        ['Report Period', period_label],
+        ['Calendar Days in Period', p_stats['calendar_days']],
+        ['Standard Monthly Hours (Calendar Days x 8)', p_stats['standard_period_hours']],
+        ['Working Days in Period', p_stats['working_days_in_period']],
+        ['Working Days Submitted', p_stats['submitted_working_days']],
+        ['Worked Hours (Period)', p_stats['worked_hours']],
+        ['Holiday & Weekly Off Days', p_stats['holiday_off_days']],
+        ['Holiday / Off Credit Hours (8 hrs/day)', p_stats['holiday_credit_hours']],
+        ['Total Counted Hours (Worked + Holiday Credit)', p_stats['effective_total_hours']],
+        ['Total Projects', len(proj_ids)],
         ['Completed Tasks', completed_tasks],
         ['Pending Tasks', pending_tasks],
-        ['Total Hours', total_hours],
-        ['Average Hours/Week', round(avg_hours_per_week, 2)]
     ]
-    
-    for row in performance_data:
+    for row in summary_rows:
         ws2.append(row)
-    
-    # Timesheets Sheet
+
+    # Sheet 3: Day-wise Work & Holidays
+    ws_daily = workbook.create_sheet("Day-wise Work & Holidays")
+    ws_daily.append(['Date', 'Day', 'Classification', 'Details / Holiday Name', 'Worked Hours', 'Holiday Credit (8h)', 'Total Counted Hours'])
+    for drow in p_stats['daily_timeline']:
+        ws_daily.append([
+            drow['date_formatted'],
+            drow['day_name'],
+            drow['classification'],
+            drow['label'],
+            drow['worked_hours'],
+            drow['holiday_hours'],
+            drow['total_counted_hours'],
+        ])
+
+    # Sheet 4: FY Engagement Breakdown (Days & Hours)
+    ws_fy = workbook.create_sheet("FY Breakdown (Days & Hrs)")
+    ws_fy.append(['Financial Year', 'Unique Days Allocated', 'Unique Hours (Days x 8)', 'Max FY Days', 'Max FY Hours', 'Remaining Days', 'Overlap Merged Days'])
+    for frow in fy_alloc:
+        ws_fy.append([
+            frow['fy'],
+            frow['unique_days'],
+            frow['unique_hours'],
+            frow['fy_capacity_days'],
+            frow['fy_capacity_hours'],
+            frow['remaining_days'],
+            frow['overlap_days'],
+        ])
+
+    # Sheet 5: Weekly Timesheets History
     if timesheets:
         ws3 = workbook.create_sheet("Timesheets")
-        
-        # Headers
-        timesheet_headers = ['Week Start', 'Week End', 'Project', 'Task', 'Hours', 'Status', 'Progress Description']
-        ws3.append(timesheet_headers)
-        
-        # Data
+        ws3.append(['Week Start', 'Week End', 'Project', 'Task', 'Hours', 'Status', 'Progress Description'])
         for ts in timesheets:
             project_name = "N/A"
             if ts.task and ts.task.job_card and ts.task.job_card.indent:
                 project_name = ts.task.job_card.indent.project_name
-            
             ws3.append([
                 ts.week_start_date.strftime('%d-%b-%Y'),
                 ts.week_end_date.strftime('%d-%b-%Y'),
@@ -10683,10 +11315,15 @@ def export_employee_report(employee_id):
                 ts.status,
                 ts.progress_description
             ])
-    
+
     workbook.save(output)
     output.seek(0)
-    return send_file(output, as_attachment=True, download_name=f'employee_report_{employee_id}_{datetime.now().strftime("%Y%m%d")}.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return send_file(
+        output,
+        as_attachment=True,
+        download_name=f'employee_report_{employee_id}_{start_date.strftime("%Y%m%d")}.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
 
 def log_audit_trail(action, table_name, record_id, old_values=None, new_values=None, user_id=None):
     """Log audit trail entry"""
@@ -11175,18 +11812,24 @@ def api_executive_timesheets():
     except ValueError:
         to_date = today
 
-    # Calculate total expected working days (Monday - Friday) in the range up to today
-    calc_end_date = min(to_date, today)
+    # Calculate total expected working days up to today (excluding Sundays, 2nd Saturdays & HolidayMaster holidays)
+    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+    calc_end_date = min(to_date, today_ist)
+    h_map_range = _load_holiday_map_for_range(from_date, max(to_date, calc_end_date))
     working_days = 0
     if from_date <= calc_end_date:
         cur = from_date
         while cur <= calc_end_date:
-            if cur.weekday() < 5:  # Mon-Fri
+            is_off, _ = _classify_holiday_or_off_day(cur, h_map_range)
+            if not is_off:
                 working_days += 1
             cur += timedelta(days=1)
 
     # Determine employee list based on scope
-    all_employees = Employee.query.filter_by(is_active=True).all()
+    all_employees = Employee.query.filter(
+        Employee.is_active == True,
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+    ).all()
 
     # Define direct reportees for CEO/MD:
     # Specifically employees whose manager_id points to CEO, or top leadership with no manager
@@ -11224,6 +11867,8 @@ def api_executive_timesheets():
     processed_list = []
     total_submissions_count = 0
     total_hours_all = 0
+    total_holiday_hours_all = 0
+    total_effective_hours_all = 0
     active_submitters_count = 0
 
     for emp in target_employees:
@@ -11232,10 +11877,18 @@ def api_executive_timesheets():
 
         # Submitted dates
         submitted_dates = set(ts.date for ts in ts_list)
-        # Unique submitted working days
-        submitted_working_days = sum(1 for d in submitted_dates if d.weekday() < 5 and d <= calc_end_date)
-        total_hours = sum(ts.hours_worked or 0 for ts in ts_list)
-        total_hours_all += total_hours
+        # Unique submitted working days (excluding Sundays, 2nd Saturdays & declared holidays)
+        submitted_working_days = sum(
+            1 for d in submitted_dates
+            if d <= calc_end_date and not _classify_holiday_or_off_day(d, h_map_range)[0]
+        )
+        period_hours_stats = _compute_employee_period_hours_report(
+            emp, from_date, to_date, holiday_map=h_map_range, daily_ts_rows=ts_list
+        )
+        total_hours = period_hours_stats['effective_total_hours']
+        total_hours_all += period_hours_stats['worked_hours']
+        total_holiday_hours_all += period_hours_stats['holiday_credit_hours']
+        total_effective_hours_all += period_hours_stats['effective_total_hours']
 
         if ts_list:
             active_submitters_count += 1
@@ -11298,7 +11951,13 @@ def api_executive_timesheets():
             'is_direct_reportee': is_direct,
             'projects': list(project_names),
             'total_submissions': len(ts_list),
+            'worked_hours': period_hours_stats['worked_hours'],
+            'holiday_off_days': period_hours_stats['holiday_off_days'],
+            'holiday_hours': period_hours_stats['holiday_credit_hours'],
             'total_hours': round(total_hours, 1),
+            'effective_total_hours': period_hours_stats['effective_total_hours'],
+            'standard_period_hours': period_hours_stats['standard_period_hours'],
+            'calendar_days': period_hours_stats['calendar_days'],
             'working_days': working_days,
             'submitted_working_days': submitted_working_days,
             'missing_working_days': missing_days,
@@ -11326,6 +11985,7 @@ def api_executive_timesheets():
     else:
         overall_pct = round(sum(item['submission_percentage'] for item in processed_list) / len(processed_list), 1) if processed_list else 0.0
 
+    period_cal_days = (to_date - from_date).days + 1 if to_date >= from_date else 0
     return jsonify({
         'success': True,
         'summary': {
@@ -11333,15 +11993,100 @@ def api_executive_timesheets():
             'scope_label': 'Direct Reportees (CEO)' if scope == 'reports_to_me' else 'All Employees (Company-wide)',
             'from_date': from_date.strftime('%Y-%m-%d'),
             'to_date': to_date.strftime('%Y-%m-%d'),
+            'calendar_days': period_cal_days,
+            'standard_period_hours': round(period_cal_days * 8.0, 1),
             'working_days': working_days,
             'total_reportees': total_reportees_count,
             'active_submitters': active_submitters_count,
             'total_submissions': total_submissions_count,
             'submission_percentage': overall_pct,
-            'total_hours': round(total_hours_all, 1)
+            'worked_hours': round(total_hours_all, 1),
+            'holiday_hours': round(total_holiday_hours_all, 1),
+            'total_hours': round(total_effective_hours_all, 1),
         },
         'employees': processed_list
     })
+
+
+@app.route('/api/executive/timesheets/export', methods=['GET'])
+@login_required
+def api_executive_timesheets_export():
+    """CEO Excel export of Master Employee Hours including 8h Holiday & Weekly Off credits (240h/248h monthly standard)."""
+    if current_user.role != 'MD':
+        abort(403)
+
+    scope = request.args.get('scope', 'all')
+    from_param = request.args.get('from_date')
+    to_param = request.args.get('to_date')
+    month_param = request.args.get('month')
+    start_date, end_date, _, period_label = _resolve_report_date_range(
+        month_param, from_param, to_param, default_full_month=True
+    )
+    h_map = _load_holiday_map_for_range(start_date, end_date)
+    employees = Employee.query.filter(
+        Employee.is_active == True,
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type == None)
+    ).order_by(Employee.name.asc()).all()
+
+    if scope == 'reports_to_me':
+        employees = [
+            e for e in employees
+            if e.manager_id == current_user.id or (e.manager_id is None and e.role in ['PM', 'BD', 'HR'])
+        ]
+
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "CEO Executive Hours"
+    ws.append([f"Ecometrix CEO Master Employee Hours & Holiday Report ({period_label})"])
+    ws['A1'].font = Font(bold=True, size=12)
+    ws.append(["Policy", "Holidays, Sundays & 2nd Saturdays count as 8.0 hrs/day (30-day month = 240h target; 31-day month = 248h target)."])
+    ws.append([])
+
+    headers = [
+        'Employee ID', 'Employee Name', 'Department', 'Role',
+        'Calendar Days', 'Holiday & Off Days', 'Holiday Credit Hours (8h/day)',
+        'Worked Hours', 'Total Counted Hours', 'Standard Target Hours (Days x 8)',
+        'FY Allocations (Days / Hrs)'
+    ]
+    for col_i, h in enumerate(headers, 1):
+        c = ws.cell(row=4, column=col_i, value=h)
+        c.font = Font(bold=True, color='FFFFFF')
+        c.fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+
+    for r_idx, emp in enumerate(employees, 5):
+        p_stats = _compute_employee_period_hours_report(emp, start_date, end_date, holiday_map=h_map)
+        fy_alloc = _compute_person_fy_allocations(emp.id)
+        fy_text = '; '.join(
+            f"FY {f['fy']}: {f['unique_days']}d / {f['unique_hours']}h"
+            for f in fy_alloc
+        ) or 'No Active FY Assignment'
+        vals = [
+            emp.emp_id or f'EMP-{emp.id}',
+            emp.name,
+            emp.department.name if emp.department else 'General',
+            emp.role or 'EMP',
+            p_stats['calendar_days'],
+            p_stats['holiday_off_days'],
+            p_stats['holiday_credit_hours'],
+            p_stats['worked_hours'],
+            p_stats['effective_total_hours'],
+            p_stats['standard_period_hours'],
+            fy_text,
+        ]
+        for col_i, val in enumerate(vals, 1):
+            ws.cell(row=r_idx, column=col_i, value=val)
+
+    out = BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return send_file(
+        out,
+        as_attachment=True,
+        download_name=f'ceo_master_hours_{start_date.strftime("%Y%m%d")}_{end_date.strftime("%Y%m%d")}.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
 
 @app.route('/api/executive/employee-timesheets/<int:emp_id>', methods=['GET'])
 @login_required
@@ -11431,8 +12176,10 @@ def api_executive_employee_drilldown(emp_id):
             'is_direct_reportee': is_direct
         })
 
-    # Missing Dates & Consistency Analysis
-    calc_end_date = min(to_date, today)
+    # Missing Dates, Holiday Credits (8h/day) & Consistency Analysis
+    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+    calc_end_date = min(to_date, today_ist)
+    h_map_drill = _load_holiday_map_for_range(from_date, max(to_date, calc_end_date))
     expected_working_days = 0
     missing_dates = []
     missing_by_month = defaultdict(list)
@@ -11441,7 +12188,8 @@ def api_executive_employee_drilldown(emp_id):
     if from_date <= calc_end_date:
         cur = from_date
         while cur <= calc_end_date:
-            if cur.weekday() < 5:  # Mon-Fri
+            is_off, _ = _classify_holiday_or_off_day(cur, h_map_drill)
+            if not is_off:
                 expected_working_days += 1
                 if cur in submitted_dates_map:
                     submitted_working_days_count += 1
@@ -11455,6 +12203,10 @@ def api_executive_employee_drilldown(emp_id):
                     missing_dates.append(date_info)
                     missing_by_month[month_key].append(date_info)
             cur += timedelta(days=1)
+
+    period_hours_stats = _compute_employee_period_hours_report(
+        emp, from_date, to_date, holiday_map=h_map_drill, daily_ts_rows=timesheets
+    )
 
     # Regularity Score
     if expected_working_days > 0:
@@ -11494,7 +12246,9 @@ def api_executive_employee_drilldown(emp_id):
         },
         'period': {
             'from_date': from_date.strftime('%d-%b-%Y'),
-            'to_date': to_date.strftime('%d-%b-%Y')
+            'to_date': to_date.strftime('%d-%b-%Y'),
+            'from_date_iso': from_date.strftime('%Y-%m-%d'),
+            'to_date_iso': to_date.strftime('%Y-%m-%d'),
         },
         'compliance': {
             'expected_working_days': expected_working_days,
@@ -11504,7 +12258,14 @@ def api_executive_employee_drilldown(emp_id):
             'compliance_status': compliance_status,
             'compliance_badge_class': compliance_badge_class,
             'missing_dates': missing_dates,
-            'missing_by_month': {k: [d['display'] for d in v] for k, v in missing_by_month.items()}
+            'missing_by_month': {k: [d['display'] for d in v] for k, v in missing_by_month.items()},
+            'calendar_days': period_hours_stats['calendar_days'],
+            'holiday_off_days': period_hours_stats['holiday_off_days'],
+            'holiday_hours': period_hours_stats['holiday_credit_hours'],
+            'worked_hours': period_hours_stats['worked_hours'],
+            'effective_total_hours': period_hours_stats['effective_total_hours'],
+            'standard_period_hours': period_hours_stats['standard_period_hours'],
+            'holiday_days': period_hours_stats['holiday_rows'],
         },
         'timesheets': timesheet_items
     })
@@ -11548,6 +12309,363 @@ def _fy_start_end(fy_str):
         ref = _current_indian_fy()
         start_y = int(ref.split('-')[0])
         return date(start_y, 4, 1), date(start_y + 1, 3, 31)
+
+
+def _split_span_by_indian_fy(start_date, end_date):
+    """Split an inclusive date span across Indian Financial Years (Apr 1 - Mar 31) in Days and Hours (Days x 8)."""
+    s = _parse_iso_date_safe(start_date) if not isinstance(start_date, date) else start_date
+    e = _parse_iso_date_safe(end_date) if not isinstance(end_date, date) else end_date
+    if not s and not e:
+        return []
+    if not s:
+        s = e
+    if not e:
+        e = s
+    if e < s:
+        s, e = e, s
+
+    start_fy_year = s.year if s.month >= 4 else s.year - 1
+    end_fy_year = e.year if e.month >= 4 else e.year - 1
+    splits = []
+    for y in range(start_fy_year, end_fy_year + 1):
+        fy_s = date(y, 4, 1)
+        fy_e = date(y + 1, 3, 31)
+        ov_s = max(s, fy_s)
+        ov_e = min(e, fy_e)
+        if ov_s <= ov_e:
+            ov_days = (ov_e - ov_s).days + 1
+            fy_cap_days = (fy_e - fy_s).days + 1
+            splits.append({
+                'fy': f"{y}-{str(y + 1)[-2:]}",
+                'fy_start': fy_s,
+                'fy_end': fy_e,
+                'overlap_start': ov_s,
+                'overlap_end': ov_e,
+                'overlap_start_str': ov_s.strftime('%d/%m/%Y'),
+                'overlap_end_str': ov_e.strftime('%d/%m/%Y'),
+                'days': ov_days,
+                'hours': ov_days * 8,
+                'fy_capacity_days': fy_cap_days,
+                'fy_capacity_hours': fy_cap_days * 8,
+            })
+    return splits
+
+
+def _compute_person_fy_allocations(
+    person_id,
+    candidate_intervals=None,
+    exclude_indent_id=None,
+    exclude_job_card_id=None,
+    include_pm_projects=True,
+    include_resource_tasks=True,
+):
+    """Compute per-FY unique non-overlapping days & hours for a PM/Employee (capped to 365/366 per FY)."""
+    existing_intervals = []
+    if person_id:
+        if include_pm_projects:
+            pm_indents = JobIndent.query.filter(
+                JobIndent.project_manager_id == person_id,
+                ~JobIndent.status.in_(['Rejected', 'Cancelled']),
+            ).all()
+            for ind in pm_indents:
+                if exclude_indent_id and ind.id == int(exclude_indent_id):
+                    continue
+                s_d, e_d = ind.display_execution_dates
+                if s_d or e_d:
+                    existing_intervals.append((s_d or e_d, e_d or s_d))
+
+        if include_resource_tasks:
+            emp_tasks = Task.query.join(Task.assignees).filter(Employee.id == person_id).all()
+            for t in emp_tasks:
+                if exclude_job_card_id and t.job_card_id == int(exclude_job_card_id):
+                    continue
+                if t.timeline_start or t.timeline_end:
+                    existing_intervals.append((t.timeline_start or t.timeline_end, t.timeline_end or t.timeline_start))
+
+    cand_list = []
+    for cs, ce in (candidate_intervals or []):
+        if cs or ce:
+            s_d = cs or ce
+            e_d = ce or cs
+            if e_d < s_d:
+                s_d, e_d = e_d, s_d
+            cand_list.append((s_d, e_d))
+
+    fy_keys = set()
+    for iv_s, iv_e in existing_intervals + cand_list:
+        for sp in _split_span_by_indian_fy(iv_s, iv_e):
+            fy_keys.add(sp['fy'])
+
+    results = []
+    for fy_lbl in sorted(fy_keys):
+        fy_s, fy_e = _fy_start_end(fy_lbl)
+        fy_cap = (fy_e - fy_s).days + 1
+        ex_slices = []
+        for s_d, e_d in existing_intervals:
+            if e_d < s_d:
+                s_d, e_d = e_d, s_d
+            ov_s = max(s_d, fy_s)
+            ov_e = min(e_d, fy_e)
+            if ov_s <= ov_e:
+                ex_slices.append((ov_s, ov_e))
+
+        cand_slices = []
+        for s_d, e_d in cand_list:
+            ov_s = max(s_d, fy_s)
+            ov_e = min(e_d, fy_e)
+            if ov_s <= ov_e:
+                cand_slices.append((ov_s, ov_e))
+
+        ex_unique_d, _, _ = _count_unique_interval_days(ex_slices)
+        cand_unique_d, _, _ = _count_unique_interval_days(cand_slices)
+        comb_slices = ex_slices + cand_slices
+        comb_unique_d, _, _ = _count_unique_interval_days(comb_slices)
+        raw_comb_d = sum((e - s).days + 1 for s, e in comb_slices)
+        overlap_d = max(0, raw_comb_d - comb_unique_d)
+
+        results.append({
+            'fy': fy_lbl,
+            'fy_capacity_days': fy_cap,
+            'fy_capacity_hours': fy_cap * 8,
+            'existing_days': ex_unique_d,
+            'existing_hours': ex_unique_d * 8,
+            'candidate_days': cand_unique_d,
+            'candidate_hours': cand_unique_d * 8,
+            'unique_days': comb_unique_d,
+            'unique_hours': comb_unique_d * 8,
+            'raw_days': raw_comb_d,
+            'raw_hours': raw_comb_d * 8,
+            'overlap_days': overlap_d,
+            'overlap_hours': overlap_d * 8,
+            'remaining_days': max(0, fy_cap - comb_unique_d),
+            'remaining_hours': max(0, (fy_cap - comb_unique_d) * 8),
+        })
+    return results
+
+
+def _validate_single_fy_days_bound(start_date, end_date, days_val, label='Assignment'):
+    """Enforce <= 365 (366 leap) days within one FY, while allowing >365 when spanning multiple FYs."""
+    try:
+        d_num = float(days_val or 0)
+    except (TypeError, ValueError):
+        d_num = 0.0
+    if d_num <= 0 or not start_date or not end_date:
+        return None
+    splits = _split_span_by_indian_fy(start_date, end_date)
+    if len(splits) == 1:
+        cap = splits[0]['fy_capacity_days']
+        if d_num > cap:
+            return (
+                f"{label}: Assignment lies within single FY {splits[0]['fy']} and cannot exceed "
+                f"{cap} days (entered {int(d_num)} days). Split across multiple Financial Years to extend beyond {cap} days."
+            )
+    return None
+
+
+def _resolve_report_date_range(month_str=None, from_date_str=None, to_date_str=None, default_full_month=True):
+    """Resolve (start_date, end_date, month_value_str, period_label) supporting month (YYYY-MM) or explicit bounds."""
+    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+    m_clean = (month_str or '').strip()
+    if m_clean:
+        m = re.match(r'^(\d{4})-(\d{1,2})$', m_clean)
+        if m:
+            yr, mo = int(m.group(1)), int(m.group(2))
+            if 1 <= mo <= 12:
+                last_day = calendar.monthrange(yr, mo)[1]
+                s_d = date(yr, mo, 1)
+                e_d = date(yr, mo, last_day)
+                return s_d, e_d, s_d.strftime('%Y-%m'), f"{s_d.strftime('%B %Y')} ({s_d.strftime('%d-%b-%Y')} to {e_d.strftime('%d-%b-%Y')})"
+
+    parsed_s = _parse_iso_date_safe(from_date_str)
+    parsed_e = _parse_iso_date_safe(to_date_str)
+    if parsed_s and parsed_e:
+        if parsed_e < parsed_s:
+            parsed_s, parsed_e = parsed_e, parsed_s
+        return parsed_s, parsed_e, parsed_s.strftime('%Y-%m'), f"{parsed_s.strftime('%d-%b-%Y')} to {parsed_e.strftime('%d-%b-%Y')}"
+
+    if default_full_month:
+        last_day = calendar.monthrange(today_ist.year, today_ist.month)[1]
+        s_d = today_ist.replace(day=1)
+        e_d = date(today_ist.year, today_ist.month, last_day)
+        return s_d, e_d, s_d.strftime('%Y-%m'), f"{s_d.strftime('%B %Y')} ({s_d.strftime('%d-%b-%Y')} to {e_d.strftime('%d-%b-%Y')})"
+
+    s_d = today_ist.replace(day=1)
+    return s_d, today_ist, s_d.strftime('%Y-%m'), f"{s_d.strftime('%d-%b-%Y')} to {today_ist.strftime('%d-%b-%Y')}"
+
+
+def _load_holiday_map_for_range(start_date, end_date):
+    if not start_date or not end_date or end_date < start_date:
+        return {}
+    rows = HolidayMaster.query.filter(
+        HolidayMaster.holiday_date >= start_date,
+        HolidayMaster.holiday_date <= end_date,
+    ).all()
+    return {
+        h.holiday_date: (h.holiday_name or 'Company Holiday', h.holiday_type or 'Public Holiday')
+        for h in rows
+    }
+
+
+def _classify_holiday_or_off_day(d_val, holiday_map):
+    """Return (is_holiday_or_off: bool, label: str) without double-counting overlapping holiday/weekend dates."""
+    if d_val in holiday_map:
+        h_name, h_type = holiday_map[d_val]
+        return True, f"{h_name} ({h_type})"
+    if d_val.weekday() == 6:
+        return True, 'Sunday (Weekly Off)'
+    if d_val.weekday() == 5 and (8 <= d_val.day <= 14):
+        return True, 'Second Saturday (Company Off)'
+    return False, 'Working Day'
+
+
+def _compute_employee_period_hours_report(
+    emp,
+    start_date,
+    end_date,
+    holiday_map=None,
+    daily_ts_rows=None,
+    weekly_ts_rows=None,
+    include_daily_timeline=False,
+):
+    """
+    Compute HR/CEO period hours where every HolidayMaster holiday, Sunday, and 2nd Saturday
+    counts as 8.0 hours (yielding 240h for a 30-day month / 248h for a 31-day month with full working days).
+    """
+    if holiday_map is None:
+        holiday_map = _load_holiday_map_for_range(start_date, end_date)
+
+    if end_date < start_date:
+        start_date, end_date = end_date, start_date
+
+    eff_start = start_date
+    if emp.date_of_joining and emp.date_of_joining > end_date:
+        return {
+            'calendar_days': 0,
+            'standard_period_hours': 0.0,
+            'working_days_in_period': 0,
+            'submitted_working_days': 0,
+            'holiday_off_days': 0,
+            'holiday_credit_hours': 0.0,
+            'worked_hours': 0.0,
+            'effective_total_hours': 0.0,
+            'holiday_rows': [],
+            'daily_timeline': [],
+        }
+    if emp.date_of_joining and start_date < emp.date_of_joining <= end_date:
+        eff_start = emp.date_of_joining
+
+    if daily_ts_rows is None:
+        daily_ts_rows = Timesheet.query.filter(
+            Timesheet.employee_id == emp.id,
+            Timesheet.date >= eff_start,
+            Timesheet.date <= end_date,
+        ).all()
+    if weekly_ts_rows is None:
+        weekly_ts_rows = WeeklyTimesheet.query.filter(
+            WeeklyTimesheet.employee_id == emp.id,
+            WeeklyTimesheet.week_end_date >= eff_start,
+            WeeklyTimesheet.week_start_date <= end_date,
+        ).all()
+
+    worked_by_date = defaultdict(float)
+    for ts in daily_ts_rows:
+        if not ts.date or ts.date < eff_start or ts.date > end_date:
+            continue
+        pname = (ts.project_name or '').strip().lower()
+        pdesc = (ts.progress_description or '').strip().lower()
+        if pname in ('leave', 'on leave', 'casual leave', 'sick leave', 'earned leave') or pdesc in ('leave', 'on leave'):
+            continue
+        worked_by_date[ts.date] += float(ts.hours_worked or 0.0)
+
+    # Fallback ONLY for legacy WeeklyTimesheet weeks that have zero daily Timesheet entries for the employee
+    for wt in weekly_ts_rows:
+        if not wt.week_start_date or not wt.week_end_date or not wt.total_hours:
+            continue
+        has_daily_in_week = any(wt.week_start_date <= d <= wt.week_end_date for d in worked_by_date.keys())
+        if has_daily_in_week:
+            continue
+        week_work_days = []
+        w_cur = wt.week_start_date
+        while w_cur <= wt.week_end_date:
+            is_off, _ = _classify_holiday_or_off_day(w_cur, holiday_map)
+            if not is_off:
+                week_work_days.append(w_cur)
+            w_cur += timedelta(days=1)
+        if week_work_days:
+            per_day_h = float(wt.total_hours or 0.0) / len(week_work_days)
+            for wd in week_work_days:
+                if eff_start <= wd <= end_date:
+                    worked_by_date[wd] += per_day_h
+
+    calendar_days = (end_date - eff_start).days + 1 if end_date >= eff_start else 0
+    standard_period_hours = round(calendar_days * 8.0, 1)
+    working_days_in_period = 0
+    submitted_working_days = 0
+    holiday_off_days = 0
+    holiday_credit_hours = 0.0
+    worked_hours = 0.0
+    holiday_rows = []
+    daily_timeline = []
+
+    cur = eff_start
+    while cur <= end_date:
+        day_logged = round(worked_by_date.get(cur, 0.0), 2)
+        is_off, off_lbl = _classify_holiday_or_off_day(cur, holiday_map)
+        if is_off:
+            holiday_off_days += 1
+            holiday_credit_hours += 8.0
+            extra_worked = max(0.0, day_logged - 8.0) if day_logged > 0 else 0.0
+            worked_hours += extra_worked
+            h_entry = {
+                'date': cur.strftime('%Y-%m-%d'),
+                'date_formatted': cur.strftime('%d-%b-%Y'),
+                'day_name': cur.strftime('%A'),
+                'label': off_lbl,
+                'holiday_hours': 8.0,
+            }
+            holiday_rows.append(h_entry)
+            if include_daily_timeline:
+                daily_timeline.append({
+                    'date_formatted': cur.strftime('%d-%b-%Y'),
+                    'day_name': cur.strftime('%A'),
+                    'classification': 'Holiday / Weekly Off',
+                    'label': off_lbl,
+                    'worked_hours': round(extra_worked, 1),
+                    'holiday_hours': 8.0,
+                    'total_counted_hours': round(8.0 + extra_worked, 1),
+                })
+        else:
+            working_days_in_period += 1
+            if day_logged > 0:
+                submitted_working_days += 1
+            worked_hours += day_logged
+            if include_daily_timeline:
+                daily_timeline.append({
+                    'date_formatted': cur.strftime('%d-%b-%Y'),
+                    'day_name': cur.strftime('%A'),
+                    'classification': 'Working Day (Submitted)' if day_logged > 0 else 'Working Day (No Log)',
+                    'label': 'Submitted Timesheet' if day_logged > 0 else 'No Submission Logged',
+                    'worked_hours': round(day_logged, 1),
+                    'holiday_hours': 0.0,
+                    'total_counted_hours': round(day_logged, 1),
+                })
+        cur += timedelta(days=1)
+
+    worked_hours = round(worked_hours, 1)
+    holiday_credit_hours = round(holiday_credit_hours, 1)
+    effective_total_hours = round(worked_hours + holiday_credit_hours, 1)
+    return {
+        'calendar_days': calendar_days,
+        'standard_period_hours': standard_period_hours,
+        'working_days_in_period': working_days_in_period,
+        'submitted_working_days': submitted_working_days,
+        'holiday_off_days': holiday_off_days,
+        'holiday_credit_hours': holiday_credit_hours,
+        'worked_hours': worked_hours,
+        'effective_total_hours': effective_total_hours,
+        'holiday_rows': holiday_rows,
+        'daily_timeline': daily_timeline,
+    }
 
 
 @app.route('/api/ceo/employee-profile/<int:emp_id>', methods=['GET'])
@@ -11704,7 +12822,10 @@ def api_ceo_employee_profile(emp_id):
             role_label = 'Project Manager'
 
         fy_val = (ind.financial_year or '').strip() or _current_indian_fy(ind.contract_start_date or today_ist)
-        fy_set.add(fy_val)
+        fy_splits = _split_span_by_indian_fy(span_start, span_end) if (span_start or span_end) else []
+        proj_fy_list = [f['fy'] for f in fy_splits] if fy_splits else [fy_val]
+        for fk in proj_fy_list:
+            fy_set.add(fk)
 
         item = {
             'indent_id': ind.id,
@@ -11712,6 +12833,17 @@ def api_ceo_employee_profile(emp_id):
             'file_number': ind.file_number,
             'client_name': ind.client_name,
             'financial_year': fy_val,
+            'financial_years': proj_fy_list,
+            'fy_splits': [
+                {
+                    'fy': f['fy'],
+                    'days': f['days'],
+                    'hours': f['hours'],
+                    'from': f['overlap_start_str'],
+                    'to': f['overlap_end_str'],
+                }
+                for f in fy_splits
+            ],
             'status': ind.status,
             'role': role_label,
             'from_date': span_start.strftime('%d-%b-%Y') if span_start else 'N/A',
@@ -11855,10 +12987,22 @@ def api_ceo_employee_profile(emp_id):
     else:
         submission_pct = 100.0 if days_logged > 0 else 0.0
 
+    # Full-month or selected-window Holiday 8h Credit + FY Allocations (<=365/366 per FY)
+    if ts_period == 'this_month':
+        rep_end = date(today_ist.year, today_ist.month, calendar.monthrange(today_ist.year, today_ist.month)[1])
+    else:
+        rep_end = p_end
+    h_map_ceo = _load_holiday_map_for_range(p_start, rep_end)
+    period_hours_stats = _compute_employee_period_hours_report(
+        emp, p_start, rep_end, holiday_map=h_map_ceo, daily_ts_rows=all_emp_timesheets
+    )
+    fy_allocations = _compute_person_fy_allocations(emp.id)
+
     return jsonify({
         'success': True,
         'employee': profile_data,
         'financial_years': available_fys,
+        'fy_allocations': fy_allocations,
         'projects': {
             'ongoing': ongoing_projects,
             'completed': completed_projects,
@@ -11871,6 +13015,12 @@ def api_ceo_employee_profile(emp_id):
             'submitted_working_days': submitted_working_days,
             'days_logged': days_logged,
             'hours_logged': round(total_hours_logged, 1),
+            'worked_hours': period_hours_stats['worked_hours'],
+            'holiday_off_days': period_hours_stats['holiday_off_days'],
+            'holiday_hours': period_hours_stats['holiday_credit_hours'],
+            'effective_total_hours': period_hours_stats['effective_total_hours'],
+            'standard_period_hours': period_hours_stats['standard_period_hours'],
+            'calendar_days': period_hours_stats['calendar_days'],
             'submission_percentage': submission_pct,
             'breakdown': {
                 'project_days': round(proj_day_units, 1),
@@ -11882,6 +13032,8 @@ def api_ceo_employee_profile(emp_id):
                 'missed_leave_days': missed_leave_days,
                 'missed_days': missed_days,
                 'leave_days': leave_days,
+                'holiday_off_days': period_hours_stats['holiday_off_days'],
+                'holiday_hours': period_hours_stats['holiday_credit_hours'],
             }
         }
     })

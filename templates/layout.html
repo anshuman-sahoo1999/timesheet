@@ -1645,6 +1645,15 @@
                 </a>
             </div>
             <div class="nav-item-tab">
+                <a class="nav-tab-link" id="sideLinkExpCategories" href="{{ url_for('dashboard') }}#expCategories"
+                    onclick="if(window.switchItTab){switchItTab('expCategories');return false;}">
+                    <div class="nav-tab-left">
+                        <i class="fas fa-tags nav-icon"></i>
+                        <span>Expenditure Category Master</span>
+                    </div>
+                </a>
+            </div>
+            <div class="nav-item-tab">
                 <a class="nav-tab-link" id="sideLinkActivity" href="{{ url_for('dashboard') }}#activity"
                     onclick="if(window.switchItTab){switchItTab('activity');return false;}">
                     <div class="nav-tab-left">

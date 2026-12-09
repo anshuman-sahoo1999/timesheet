@@ -422,6 +422,15 @@
                     <i class="far fa-calendar-check text-info me-1"></i> As Per Contract: 
                     {{ indent.contract_start_date.strftime('%d/%m/%Y') if indent.contract_start_date else 'N/A' }} - 
                     {{ indent.contract_end_date.strftime('%d/%m/%Y') if indent.contract_end_date else 'N/A' }}
+                    {% if project_fy_splits %}
+                    <div class="d-flex flex-wrap gap-1 mt-1" id="jcFySplitBadges">
+                        {% for sp in project_fy_splits %}
+                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.66rem;">
+                            FY {{ sp.fy }}: {{ sp.days }}d / {{ sp.hours|int }}h
+                        </span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                 </div>
             </div>
         </div>

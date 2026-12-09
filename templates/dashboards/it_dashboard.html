@@ -701,6 +701,11 @@
             <span>TOTP-Less Auth Master</span>
             <span class="badge rounded-pill ms-1 {{ 'bg-success' if totp_exempt_count and totp_exempt_count > 0 else 'bg-secondary' }}" id="totpExemptNavBadge">{{ totp_exempt_count or 0 }}</span>
         </button>
+        <button type="button" class="it-tab-btn" id="tabBtnExpCategories" onclick="switchItTab('expCategories')">
+            <i class="fas fa-tags"></i>
+            <span>Expenditure Category Master</span>
+            <span class="badge rounded-pill ms-1 bg-success" id="expCatNavBadge">{{ exp_categories|length if exp_categories else 0 }}</span>
+        </button>
         <button type="button" class="it-tab-btn" id="tabBtnActivity" onclick="switchItTab('activity')">
             <i class="fas fa-history"></i>
             <span>Master Security & Activity Monitor</span>
@@ -1111,6 +1116,56 @@
         <div id="totpDeptContainer" class="d-flex flex-column gap-3 mb-4">
             <div class="text-center py-5 text-muted bg-white rounded-4 border">
                 <div class="spinner-border text-teal spinner-border-sm me-2"></div> Loading department-wise employees...
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= TAB: EXPENDITURE CATEGORY MASTER ================= -->
+    <div id="paneExpCategories" class="it-pane" style="display: none;">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+            <div>
+                <h5 class="fw-bold mb-1" style="color: #0f172a;">
+                    <i class="fas fa-tags text-success me-2"></i>Expenditure Category Master
+                </h5>
+                <p class="text-muted small mb-0">
+                    Manage standardized expenditure heads shown in PM Job Card estimation dropdowns.
+                    <strong>Resource Estimation</strong> stays fixed &amp; disabled here as manpower allocation cost is auto-calculated.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ url_for('expenditure_categories') }}" class="btn btn-sm btn-outline-secondary px-3">
+                    <i class="fas fa-external-link-alt me-1"></i> Full Master Page
+                </a>
+                <button type="button" class="btn btn-sm btn-success fw-semibold px-3 shadow-sm" onclick="openItExpCatModal()">
+                    <i class="fas fa-plus me-1"></i> Add Expenditure Category
+                </button>
+            </div>
+        </div>
+
+        <div class="it-table-card">
+            <div class="it-table-header">
+                <div>
+                    <h6 class="fw-bold mb-0" style="color: #0f172a;">Standard &amp; Custom Expenditure Headers</h6>
+                    <small class="text-muted">Active categories appear directly in PM Job Cards under "Estimated Expenditure vs. Actual Expenditure".</small>
+                </div>
+                <div class="it-table-filters">
+                    <input type="text" id="itExpCatSearch" class="form-control form-control-sm" placeholder="Search categories..." oninput="renderItExpCategories()" style="width: 240px;">
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="it-table" id="itExpCategoryTable">
+                    <thead>
+                        <tr>
+                            <th style="width: 60px;" class="text-center">#</th>
+                            <th style="width: 260px;">Master Header / Category</th>
+                            <th>Description</th>
+                            <th style="width: 170px;" class="text-center">State / Visibility</th>
+                            <th style="width: 110px;" class="text-center">Created</th>
+                            <th style="width: 190px;" class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="itExpCatTbody"></tbody>
+                </table>
             </div>
         </div>
     </div>
@@ -1546,6 +1601,39 @@
     </div>
 </div>
 
+<!-- Expenditure Category Add / Edit Modal (IT Dashboard) -->
+<div class="modal fade" id="itExpCategoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title fw-bold text-dark" id="itExpCatModalTitle">Add Expenditure Category</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <input type="hidden" id="itExpCatEditId" value="">
+                <div class="mb-3">
+                    <label class="form-label fw-bold small text-secondary">Category Name <span class="text-danger">*</span></label>
+                    <input type="text" id="itExpCatNameInput" class="form-control" placeholder="e.g. Field Testing & Calibration" maxlength="100">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold small text-secondary">Description</label>
+                    <textarea id="itExpCatDescInput" class="form-control" rows="3" placeholder="Brief summary of expenses covered by this category..." maxlength="255"></textarea>
+                </div>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="itExpCatActiveInput" checked>
+                    <label class="form-check-label fw-semibold" for="itExpCatActiveInput">Active (visible in PM Job Card dropdown)</label>
+                </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-success px-4 fw-semibold" id="btnSaveItExpCat" onclick="saveItExpCategory()">
+                    <i class="fas fa-save me-1"></i> Save Category
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Toast Feedback Container -->
 <div class="it-toast" id="itToast">
     <div id="toastIcon" class="fs-4"></div>
@@ -1566,6 +1654,19 @@
         'subject_template': tpl.subject_template,
         'body_template': tpl.body_template,
         'available_placeholders': tpl.available_placeholders or ''
+    }|tojson|forceescape }}"></span>
+    {% endfor %}
+</div>
+<div id="itExpCatSeeds" hidden>
+    {% for cat in exp_categories %}
+    <span class="it-exp-cat-seed" data-cat="{{ {
+        'id': cat.id,
+        'name': cat.name,
+        'description': cat.description or '',
+        'is_active': (True if cat.is_active else False),
+        'is_system_locked': (True if (cat.is_system_locked or (cat.name|lower == 'resource estimation')) else False),
+        'sort_order': cat.sort_order or 100,
+        'created_at': cat.created_at.strftime('%d-%b-%Y') if cat.created_at else 'N/A'
     }|tojson|forceescape }}"></span>
     {% endfor %}
 </div>
@@ -1624,6 +1725,13 @@
             if (btnTB) btnTB.classList.add('active');
             window.location.hash = 'totpBypass';
             renderTotpDeptList();
+        } else if (tabName === 'expCategories') {
+            const paneEC = document.getElementById('paneExpCategories');
+            const btnEC = document.getElementById('tabBtnExpCategories');
+            if (paneEC) paneEC.style.display = 'block';
+            if (btnEC) btnEC.classList.add('active');
+            window.location.hash = 'expCategories';
+            renderItExpCategories();
         } else if (tabName === 'activity') {
             document.getElementById('paneActivity').style.display = 'block';
             document.getElementById('tabBtnActivity').classList.add('active');
@@ -1638,10 +1746,12 @@
         // Sync sidebar active status
         const sideMasters = document.getElementById('sideLinkMasters');
         const sideTotpBypass = document.getElementById('sideLinkTotpBypass');
+        const sideExpCategories = document.getElementById('sideLinkExpCategories');
         const sideActivity = document.getElementById('sideLinkActivity');
         const sideProjects = document.getElementById('sideLinkProjects');
         if (sideMasters) sideMasters.classList.toggle('active', tabName === 'masters');
         if (sideTotpBypass) sideTotpBypass.classList.toggle('active', tabName === 'totpBypass');
+        if (sideExpCategories) sideExpCategories.classList.toggle('active', tabName === 'expCategories');
         if (sideActivity) sideActivity.classList.toggle('active', tabName === 'activity');
         if (sideProjects) sideProjects.classList.toggle('active', tabName === 'projects');
     }
@@ -2315,13 +2425,147 @@
     // Check initial hash on page load
     document.addEventListener('DOMContentLoaded', function() {
         populateTotpDeptDropdown();
+        renderItExpCategories();
         const hash = window.location.hash.replace('#', '');
-        if (['activity', 'projects', 'emailer', 'authTickets', 'totpBypass', 'masters'].includes(hash)) {
+        if (['activity', 'projects', 'emailer', 'authTickets', 'totpBypass', 'expCategories', 'masters'].includes(hash)) {
             switchItTab(hash);
         } else {
             switchItTab('masters');
         }
     });
+
+    // ================= EXPENDITURE CATEGORY MASTER CONTROLLER =================
+    let IT_EXP_CATEGORIES = Array.from(document.querySelectorAll('.it-exp-cat-seed')).map(function (el) {
+        try { return JSON.parse(el.dataset.cat || '{}'); } catch (e) { return null; }
+    }).filter(Boolean);
+
+    function renderItExpCategories() {
+        const tbody = document.getElementById('itExpCatTbody');
+        if (!tbody) return;
+        const q = (document.getElementById('itExpCatSearch')?.value || '').trim().toLowerCase();
+        const filtered = IT_EXP_CATEGORIES.filter(c => {
+            if (!q) return true;
+            return (c.name || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q);
+        });
+        const navBadge = document.getElementById('expCatNavBadge');
+        if (navBadge) navBadge.textContent = IT_EXP_CATEGORIES.length;
+
+        if (!filtered.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">No expenditure categories match your filter.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = filtered.map((cat, idx) => {
+            const locked = Boolean(cat.is_system_locked);
+            const rowClass = locked ? 'style="background:#f1f5f9; opacity:0.86;"' : '';
+            const statusHtml = locked
+                ? '<span class="badge bg-secondary-subtle text-secondary border"><i class="fas fa-lock me-1"></i>Fixed / Disabled</span>'
+                : (cat.is_active
+                    ? '<span class="badge bg-success-subtle text-success border border-success"><i class="fas fa-check-circle me-1"></i>Active</span>'
+                    : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Legacy / Inactive</span>');
+            const nameHtml = locked
+                ? `<span class="fw-bold text-secondary"><i class="fas fa-lock me-1"></i>${_escTotp(cat.name)}</span><div><small class="text-muted">Auto manpower estimation (non-editable)</small></div>`
+                : `<span class="fw-bold text-dark">${_escTotp(cat.name)}</span>`;
+            const actionsHtml = locked
+                ? '<button type="button" class="btn btn-sm btn-outline-secondary me-1" disabled title="Fixed system header — not editable"><i class="fas fa-lock"></i> Locked</button>'
+                : `<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="openItExpCatModal(${cat.id})" title="Edit Category"><i class="fas fa-edit"></i></button>`
+                  + `<button type="button" class="btn btn-sm ${cat.is_active ? 'btn-outline-warning' : 'btn-outline-success'} me-1" onclick="toggleItExpCat(${cat.id})" title="${cat.is_active ? 'Disable' : 'Activate'}"><i class="fas ${cat.is_active ? 'fa-eye-slash' : 'fa-check'}"></i></button>`
+                  + `<button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteItExpCat(${cat.id}, '${_escTotp(cat.name).replace(/'/g, "\\'")}')" title="Delete"><i class="fas fa-trash-alt"></i></button>`;
+            return `<tr ${rowClass}>
+                <td class="text-center fw-bold text-muted">${idx + 1}</td>
+                <td>${nameHtml}</td>
+                <td class="small text-muted">${_escTotp(cat.description || '—')}</td>
+                <td class="text-center">${statusHtml}</td>
+                <td class="text-center small text-muted">${_escTotp(cat.created_at || 'N/A')}</td>
+                <td class="text-end">${actionsHtml}</td>
+            </tr>`;
+        }).join('');
+    }
+
+    function openItExpCatModal(catId) {
+        const modalEl = document.getElementById('itExpCategoryModal');
+        if (!modalEl) return;
+        const editIdEl = document.getElementById('itExpCatEditId');
+        const nameEl = document.getElementById('itExpCatNameInput');
+        const descEl = document.getElementById('itExpCatDescInput');
+        const actEl = document.getElementById('itExpCatActiveInput');
+        const titleEl = document.getElementById('itExpCatModalTitle');
+
+        if (catId) {
+            const cat = IT_EXP_CATEGORIES.find(c => Number(c.id) === Number(catId));
+            if (!cat || cat.is_system_locked) {
+                showToast('info', 'Fixed Header', "'Resource Estimation' stays fixed in disabled format.");
+                return;
+            }
+            titleEl.textContent = 'Edit Expenditure Category';
+            editIdEl.value = String(cat.id);
+            nameEl.value = cat.name || '';
+            descEl.value = cat.description || '';
+            actEl.checked = Boolean(cat.is_active);
+        } else {
+            titleEl.textContent = 'Add Expenditure Category';
+            editIdEl.value = '';
+            nameEl.value = '';
+            descEl.value = '';
+            actEl.checked = true;
+        }
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    async function saveItExpCategory() {
+        const idVal = document.getElementById('itExpCatEditId').value.trim();
+        const nameVal = document.getElementById('itExpCatNameInput').value.trim();
+        const descVal = document.getElementById('itExpCatDescInput').value.trim();
+        const activeVal = Boolean(document.getElementById('itExpCatActiveInput').checked);
+        if (!nameVal) {
+            showToast('danger', 'Missing Name', 'Please enter a category name.');
+            return;
+        }
+        const resp = await fetch('/api/it/expenditure-categories/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': window._getCsrfToken() },
+            body: JSON.stringify({ id: idVal || null, name: nameVal, description: descVal, is_active: activeVal })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            showToast('danger', 'Save Failed', data.error || 'Could not save expenditure category.');
+            return;
+        }
+        IT_EXP_CATEGORIES = data.categories || IT_EXP_CATEGORIES;
+        renderItExpCategories();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('itExpCategoryModal')).hide();
+        showToast('success', 'Master Updated', data.message);
+    }
+
+    async function toggleItExpCat(catId) {
+        const resp = await fetch(`/api/it/expenditure-categories/${catId}/toggle`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': window._getCsrfToken() }
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            showToast('danger', 'Action Blocked', data.error || 'Could not update category.');
+            return;
+        }
+        IT_EXP_CATEGORIES = data.categories || IT_EXP_CATEGORIES;
+        renderItExpCategories();
+        showToast('success', 'Status Updated', data.message);
+    }
+
+    async function deleteItExpCat(catId, catName) {
+        if (!confirm(`Delete expenditure category "${catName}"?`)) return;
+        const resp = await fetch(`/api/it/expenditure-categories/${catId}/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': window._getCsrfToken() }
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            showToast('danger', 'Delete Failed', data.error || 'Could not delete category.');
+            return;
+        }
+        IT_EXP_CATEGORIES = data.categories || IT_EXP_CATEGORIES;
+        renderItExpCategories();
+        showToast('success', 'Category Deleted', data.message);
+    }
 
     // ================= TOTP-LESS AUTHENTICATION MASTER CONTROLLER =================
     const TOTP_DEPT_GROUPS = Array.from(document.querySelectorAll('.it-totp-dept-seed')).map(function (deptEl) {

@@ -281,6 +281,38 @@
 
                 <!-- TAB 2: Project History -->
                 <div class="tab-pane fade" id="projects-pane" role="tabpanel" aria-labelledby="projects-tab">
+                    {% if month_hours_summary %}
+                    <div class="p-3 bg-light rounded-3 border mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="small">
+                            <span class="fw-bold text-dark"><i class="fas fa-calendar-check text-primary me-1"></i>{{ month_label }}</span>
+                            <span class="text-muted ms-2">
+                                Standard: <strong>{{ month_hours_summary.standard_period_hours }} hrs</strong> ({{ month_hours_summary.calendar_days }} days &times; 8h)
+                            </span>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 small font-monospace">
+                            <span class="badge bg-white text-dark border">Worked: {{ month_hours_summary.worked_hours }} hrs</span>
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                                Holidays/Offs ({{ month_hours_summary.holiday_off_days }}d &times; 8h): +{{ month_hours_summary.holiday_credit_hours }} hrs
+                            </span>
+                            <span class="badge bg-success text-white">Total Counted: {{ month_hours_summary.effective_total_hours }} hrs</span>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if fy_allocations %}
+                    <div class="p-3 bg-light rounded-3 border mb-3">
+                        <div class="small fw-bold text-dark mb-2">
+                            <i class="fas fa-layer-group text-success me-1"></i>Financial Year Engagement Split (Unique Non-Overlapping Days &amp; Hours &bull; Max 365/366 Days per FY)
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for f in fy_allocations %}
+                            <span class="badge bg-white text-dark border px-3 py-2 font-monospace">
+                                FY {{ f.fy }}: <strong>{{ f.unique_days }}</strong>/{{ f.fy_capacity_days }} Days ({{ f.unique_hours }} hrs)
+                                {% if f.overlap_days > 0 %}<span class="text-muted ms-1">[{{ f.overlap_days }}d overlap merged]</span>{% endif %}
+                            </span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
                     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                         <h6 class="mb-0 fw-bold text-dark">
                             <i class="fas fa-folder-open me-2 text-primary"></i>Projects & Tasks History
@@ -344,6 +376,15 @@
                                         <span class="badge bg-light text-dark border px-2 py-1">
                                             {{ p.indent.status }}
                                         </span>
+                                        {% if p.fy_splits %}
+                                        <div class="mt-1 d-flex flex-wrap justify-content-center gap-1">
+                                            {% for fs in p.fy_splits %}
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.7rem;">
+                                                FY {{ fs.fy }}: {{ fs.days }}d / {{ fs.hours }}h
+                                            </span>
+                                            {% endfor %}
+                                        </div>
+                                        {% endif %}
                                     </td>
                                 </tr>
                                 {% endfor %}

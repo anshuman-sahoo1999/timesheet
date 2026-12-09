@@ -162,7 +162,7 @@
 
     .calendar-day-cell:hover:not(.status-holiday):not(.status-weekend) {
         transform: translateY(-1px);
-        box-shadow: 0 3px 8px rgba(0,0,0,0.06);
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.06);
     }
 
     .calendar-day-cell.other-month {
@@ -220,6 +220,85 @@
         color: var(--ts-status-weekend-text) !important;
         cursor: pointer;
         opacity: 0.9;
+    }
+
+    /* Locked Future / Past-Month Non-Addable Days */
+    .calendar-day-cell.status-future,
+    .calendar-day-cell.status-past-locked {
+        background-color: #f8fafc !important;
+        border-color: #e2e8f0 !important;
+        color: #94a3b8 !important;
+        cursor: not-allowed !important;
+        opacity: 0.62;
+    }
+
+    .calendar-day-cell.status-future:hover,
+    .calendar-day-cell.status-past-locked:hover {
+        transform: none !important;
+        box-shadow: none !important;
+    }
+
+    /* Animated Green Checkmark Dialog + Print Preview Sheet */
+    .ts-tick-circle-wrap {
+        width: 88px;
+        height: 88px;
+        margin: 0 auto 1rem;
+    }
+
+    .ts-tick-svg {
+        width: 88px;
+        height: 88px;
+        display: block;
+    }
+
+    .ts-tick-circle {
+        stroke: #10b981;
+        stroke-width: 3.5;
+        fill: #ecfdf5;
+        stroke-dasharray: 226;
+        stroke-dashoffset: 226;
+        animation: tsCircleDraw 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .ts-tick-check {
+        stroke: #059669;
+        stroke-width: 4.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+        stroke-dasharray: 64;
+        stroke-dashoffset: 64;
+        animation: tsCheckDraw 0.4s 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes tsCircleDraw {
+        to { stroke-dashoffset: 0; }
+    }
+
+    @keyframes tsCheckDraw {
+        to { stroke-dashoffset: 0; }
+    }
+
+    @media print {
+        body.printing-ts-preview > *:not(#timesheetPreviewModal) {
+            display: none !important;
+        }
+        body.printing-ts-preview #timesheetPreviewModal {
+            position: static !important;
+            display: block !important;
+            opacity: 1 !important;
+        }
+        body.printing-ts-preview #timesheetPreviewModal .modal-dialog {
+            max-width: 100% !important;
+            margin: 0 !important;
+        }
+        body.printing-ts-preview #timesheetPreviewModal .modal-content {
+            border: none !important;
+            box-shadow: none !important;
+        }
+        body.printing-ts-preview .no-print-btn {
+            display: none !important;
+        }
     }
 
     /* Subtle bottom dots */
@@ -378,27 +457,33 @@
         .timesheet-header-banner {
             padding: 1rem !important;
         }
+
         #togglePortalViewBtn {
             width: 100%;
             justify-content: center;
         }
+
         #submissionTimeNoticeBar {
             padding-left: 12px !important;
             padding-right: 12px !important;
         }
+
         #submissionTimeNoticeBar .alert {
             flex-direction: column;
             align-items: flex-start !important;
             gap: 8px;
         }
+
         .dossier-header {
             padding: 0.75rem 1rem !important;
         }
+
         #dossierHeaderControls {
             width: 100%;
             justify-content: space-between;
             flex-wrap: wrap;
         }
+
         .timesheet-date-wrap {
             width: 100% !important;
         }
@@ -407,13 +492,16 @@
         #timesheetEntryTable.mobile-stack-table {
             border: none;
         }
+
         #timesheetEntryTable.mobile-stack-table thead {
             display: none;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody {
             display: block;
             width: 100%;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -424,6 +512,7 @@
             padding: 12px;
             margin-bottom: 12px;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row td {
             display: block;
             width: 100% !important;
@@ -431,6 +520,7 @@
             padding: 0 !important;
             white-space: normal !important;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row td::before {
             content: attr(data-label);
             display: block;
@@ -441,10 +531,12 @@
             color: #64748b;
             margin-bottom: 4px;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row td:nth-child(1),
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row td:nth-child(2) {
             grid-column: 1 / -1;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row td:nth-child(6) {
             display: flex;
             flex-direction: column;
@@ -452,21 +544,25 @@
             justify-content: flex-end;
             text-align: left !important;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row td:nth-child(6) .remove-row-btn {
             width: 100%;
             height: 44px;
             border-radius: 8px;
         }
+
         #timesheetEntryTable.mobile-stack-table tbody tr.entry-row td:nth-child(6) .remove-row-btn::after {
             content: ' Remove Row';
             font-size: 0.82rem;
             font-weight: 600;
             margin-left: 6px;
         }
+
         #timesheetEntryTable.mobile-stack-table tfoot {
             display: block;
             width: 100%;
         }
+
         #timesheetEntryTable.mobile-stack-table tfoot tr {
             display: flex;
             flex-direction: column;
@@ -475,6 +571,7 @@
             border: 1px solid #e2e8f0;
             border-radius: 10px;
         }
+
         #timesheetEntryTable.mobile-stack-table tfoot td {
             display: block;
             width: 100%;
@@ -482,13 +579,16 @@
             padding: 0 !important;
             text-align: left !important;
         }
+
         #timesheetEntryTable.mobile-stack-table #addMoreRowBtn {
             width: 100%;
             justify-content: center;
         }
+
         .timesheet-form-actions {
             flex-direction: column-reverse;
         }
+
         .timesheet-form-actions .btn {
             width: 100%;
             justify-content: center;
@@ -499,13 +599,16 @@
         .calendar-card {
             padding: 0.75rem;
         }
+
         .calendar-grid {
             gap: 4px;
         }
+
         .calendar-day-cell {
             font-size: 0.80rem;
             border-radius: 6px;
         }
+
         .calendar-status-dot {
             width: 4px;
             height: 4px;
@@ -519,7 +622,9 @@
     <!-- Portal Banner / Controls -->
     <div class="timesheet-header-banner d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div class="d-flex align-items-center gap-3">
-            <span class="p-2 bg-success text-white rounded-3 d-inline-flex align-items-center justify-content-center shadow-sm" style="width: 42px; height: 42px;">
+            <span
+                class="p-2 bg-success text-white rounded-3 d-inline-flex align-items-center justify-content-center shadow-sm"
+                style="width: 42px; height: 42px;">
                 <i class="fas fa-calendar-check fs-5"></i>
             </span>
             <div>
@@ -527,13 +632,15 @@
                     <h4 class="fw-bold mb-0 text-dark">Employee Timesheet</h4>
                     <span class="badge bg-light text-secondary border px-2 py-1 small">Unified Portal</span>
                 </div>
-                <p class="text-muted small mb-0">Record daily activities, track manager verification, and inspect monthly calendar</p>
+                <p class="text-muted small mb-0">Record daily activities, track manager verification, and inspect
+                    monthly calendar</p>
             </div>
         </div>
 
         <div class="d-flex flex-wrap align-items-center gap-2">
             {% if request.endpoint == 'log_timesheet' %}
-            <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary px-3 py-2 rounded-3 shadow-sm d-inline-flex align-items-center gap-1">
+            <a href="{{ url_for('dashboard') }}"
+                class="btn btn-outline-secondary px-3 py-2 rounded-3 shadow-sm d-inline-flex align-items-center gap-1">
                 <i class="fas fa-arrow-left me-1"></i> Dashboard
             </a>
             {% endif %}
@@ -545,7 +652,8 @@
             </div>
 
             <!-- View Toggle Button (switches between Calendar View & Add Form) -->
-            <button type="button" class="btn btn-success fw-bold px-4 py-2 rounded-3 shadow-sm" id="togglePortalViewBtn">
+            <button type="button" class="btn btn-success fw-bold px-4 py-2 rounded-3 shadow-sm"
+                id="togglePortalViewBtn">
                 <i class="fas fa-plus me-1" id="toggleBtnIcon"></i>
                 <span id="toggleBtnText">Add Timesheet</span>
             </button>
@@ -554,10 +662,11 @@
 
     <!-- 4:30 PM Time Restriction Notice Bar -->
     <div class="px-4 pt-3 pb-0" id="submissionTimeNoticeBar" style="display: none;">
-        <div class="alert alert-warning border-warning-subtle shadow-sm rounded-3 py-2 px-3 d-flex align-items-center justify-content-between mb-0">
+        <div
+            class="alert alert-warning border-warning-subtle shadow-sm rounded-3 py-2 px-3 d-flex align-items-center justify-content-between mb-0">
             <div class="d-flex align-items-center gap-2 small">
                 <i class="fas fa-info-circle text-warning fs-5"></i>
-                <span><strong>Notice:</strong> Today's timesheet form activates daily <strong>after 4:30 PM (16:30 IST)</strong> onwards. You can submit previous missed working days at any time.</span>
+                <span><strong>Notice:</strong> Today's timesheet form activates daily <strong>after 4:30 PM (16:30 IST)</strong> onwards. You can add missed working days of the <strong>current month</strong> at any time (future dates &amp; past months are disabled).</span>
             </div>
             <span class="badge bg-warning text-dark fw-bold px-2 py-1 small">Opens at 4:30 PM</span>
         </div>
@@ -578,9 +687,12 @@
                                 OCT 2026
                             </span>
                             <div class="dropdown d-inline-block">
-                                <button class="btn btn-sm btn-link text-muted p-0 dropdown-toggle" type="button" id="monthPickerDropdown" data-bs-toggle="dropdown" aria-expanded="false" style="text-decoration: none;">
+                                <button class="btn btn-sm btn-link text-muted p-0 dropdown-toggle" type="button"
+                                    id="monthPickerDropdown" data-bs-toggle="dropdown" aria-expanded="false"
+                                    style="text-decoration: none;">
                                 </button>
-                                <ul class="dropdown-menu dropdown-menu-start shadow-sm" aria-labelledby="monthPickerDropdown" id="quickMonthSelector">
+                                <ul class="dropdown-menu dropdown-menu-start shadow-sm"
+                                    aria-labelledby="monthPickerDropdown" id="quickMonthSelector">
                                     <li><a class="dropdown-item py-1 small" href="#" data-month="0">January</a></li>
                                     <li><a class="dropdown-item py-1 small" href="#" data-month="1">February</a></li>
                                     <li><a class="dropdown-item py-1 small" href="#" data-month="2">March</a></li>
@@ -627,19 +739,23 @@
                     <div class="mt-3 pt-3 border-top">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
                             <div class="legend-item text-dark">
-                                <span class="legend-indicator-box" style="background: var(--ts-status-submitted-bg); border: 1.5px solid var(--ts-status-submitted-border);"></span>
+                                <span class="legend-indicator-box"
+                                    style="background: var(--ts-status-submitted-bg); border: 1.5px solid var(--ts-status-submitted-border);"></span>
                                 <span>Submitted (Green)</span>
                             </div>
                             <div class="legend-item text-danger">
-                                <span class="legend-indicator-box" style="background: var(--ts-status-missing-bg); border: 1.5px solid var(--ts-status-missing-border);"></span>
+                                <span class="legend-indicator-box"
+                                    style="background: var(--ts-status-missing-bg); border: 1.5px solid var(--ts-status-missing-border);"></span>
                                 <span>Not Submitted (Red)</span>
                             </div>
                             <div class="legend-item text-primary">
-                                <span class="legend-indicator-box" style="background: var(--ts-status-holiday-bg); border: 1.5px solid var(--ts-status-holiday-border);"></span>
+                                <span class="legend-indicator-box"
+                                    style="background: var(--ts-status-holiday-bg); border: 1.5px solid var(--ts-status-holiday-border);"></span>
                                 <span>Holiday (Blue)</span>
                             </div>
                             <div class="legend-item text-secondary">
-                                <span class="legend-indicator-box" style="background: var(--ts-status-weekend-bg); border: 1.5px solid var(--ts-status-weekend-border);"></span>
+                                <span class="legend-indicator-box"
+                                    style="background: var(--ts-status-weekend-bg); border: 1.5px solid var(--ts-status-weekend-border);"></span>
                                 <span>Sun & 2nd Sat (Grey)</span>
                             </div>
                         </div>
@@ -657,23 +773,29 @@
                             <h5 class="fw-bold mb-0 text-dark" id="dossierDateLabel">
                                 {{ selected_date_formatted }}
                             </h5>
-                            <span id="dossierDayStatusBadge" class="badge bg-light text-dark border px-2 py-1 ms-1 small">
+                            <span id="dossierDayStatusBadge"
+                                class="badge bg-light text-dark border px-2 py-1 ms-1 small">
                                 Selected
                             </span>
                         </div>
 
                         <div class="d-flex align-items-center gap-2" id="dossierHeaderControls">
-                            <span class="badge bg-light text-secondary border px-3 py-2 fw-semibold" id="dossierTotalHoursBadge">
-                                <i class="far fa-clock me-1 text-primary"></i> Total Hours: <span id="dossierTotalHoursText">{{ formatted_total_hours }}</span>
+                            <span class="badge bg-light text-secondary border px-3 py-2 fw-semibold"
+                                id="dossierTotalHoursBadge">
+                                <i class="far fa-clock me-1 text-primary"></i> Total Hours: <span
+                                    id="dossierTotalHoursText">{{ formatted_total_hours }}</span>
                             </span>
-                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-medium" id="quickLogForDateBtn">
-                                <i class="fas fa-plus me-1" id="quickLogBtnIcon"></i> <span id="quickLogBtnText">Log For This Date</span>
+                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-medium"
+                                id="quickLogForDateBtn">
+                                <i class="fas fa-plus me-1" id="quickLogBtnIcon"></i> <span id="quickLogBtnText">Log For
+                                    This Date</span>
                             </button>
                         </div>
                     </div>
 
                     <!-- Submissions Table (Shown when entries exist) -->
-                    <div class="table-responsive flex-grow-1" id="dossierTableContainer" data-dyn-display="{{ 'none' if not day_entries else 'block' }}">
+                    <div class="table-responsive flex-grow-1" id="dossierTableContainer"
+                        data-dyn-display="{{ 'none' if not day_entries else 'block' }}">
                         <table class="table table-modern align-middle mb-0">
                             <thead>
                                 <tr>
@@ -692,7 +814,7 @@
                                     <td class="text-secondary fw-semibold text-center">{{ loop.index }}</td>
                                     <td>
                                         <span class="badge bg-light text-dark border px-2 py-1 fw-semibold">
-                                            {{ entry.project_name or (entry.project.project_name if entry.project else 'Others') }}
+                                            {{ entry.project_name or (entry.project.project_name if entry.project else 'Generals/ Others') }}
                                         </span>
                                     </td>
                                     <td>
@@ -701,10 +823,10 @@
                                         </p>
                                     </td>
                                     <td class="text-muted small text-nowrap">
-                                        <i class="far fa-clock me-1 text-secondary opacity-75"></i>{{ entry.start_time or '10:00:00' }}
+                                        <i class="far fa-clock me-1 text-secondary opacity-75"></i>{{ entry.start_time or '00:00:00' }}
                                     </td>
                                     <td class="text-muted small text-nowrap">
-                                        <i class="far fa-clock me-1 text-secondary opacity-75"></i>{{ entry.end_time or '18:00:00' }}
+                                        <i class="far fa-clock me-1 text-secondary opacity-75"></i>{{ entry.end_time or '00:00:00' }}
                                     </td>
                                     <td class="fw-bold text-dark text-nowrap">
                                         {% set h = entry.hours_worked | int %}
@@ -713,11 +835,19 @@
                                     </td>
                                     <td>
                                         {% if entry.rm_status == 'Rejected' or entry.status == 'Rejected' %}
-                                            <span class="badge-not-verified" style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;"><i class="fas fa-times-circle me-1"></i>Rejected</span>
-                                        {% elif entry.rm_status in ['Verified', 'Approved', 'CEO Approved', 'HR Approved'] or entry.status in ['Verified', 'Approved', 'CEO Approved', 'HR Approved', 'PM Approved'] %}
-                                            <span class="badge-verified"><i class="fas fa-check-circle me-1"></i>{{ 'CEO Approved' if entry.status == 'CEO Approved' else ('HR Approved' if entry.status == 'HR Approved' else ('PM Verified' if entry.status == 'PM Approved' else 'Verified')) }}</span>
+                                        <span class="badge-not-verified"
+                                            style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;"><i
+                                                class="fas fa-times-circle me-1"></i>Rejected</span>
+                                        {% elif entry.rm_status in ['Verified', 'Approved', 'CEO Approved', 'HR
+                                        Approved'] or entry.status in ['Verified', 'Approved', 'CEO Approved', 'HR
+                                        Approved', 'PM Approved'] %}
+                                        <span class="badge-verified"><i class="fas fa-check-circle me-1"></i>{{ 'CEO
+                                            Approved' if entry.status == 'CEO Approved' else ('HR Approved' if
+                                            entry.status == 'HR Approved' else ('PM Verified' if entry.status == 'PM
+                                            Approved' else 'Verified')) }}</span>
                                         {% else %}
-                                            <span class="badge-not-verified"><i class="fas fa-clock me-1"></i>Not Verified</span>
+                                        <span class="badge-not-verified"><i class="fas fa-clock me-1"></i>Not
+                                            Verified</span>
                                         {% endif %}
                                     </td>
                                 </tr>
@@ -727,27 +857,34 @@
                     </div>
 
                     <!-- Centered Dedicated State Container (Empty, Holiday, Weekend, Locked, Missing) -->
-                    <div class="text-center py-5 my-auto px-4 flex-grow-1 d-flex flex-column justify-content-center align-items-center" id="dossierMessageState" data-dyn-display="{{ 'none' if day_entries else 'flex' }}">
-                        <div class="p-3 rounded-circle d-inline-flex mb-3 shadow-sm" id="stateIconBox" style="width: 64px; height: 64px; align-items: center; justify-content: center; background: #f8fafc;">
+                    <div class="text-center py-5 my-auto px-4 flex-grow-1 d-flex flex-column justify-content-center align-items-center"
+                        id="dossierMessageState" data-dyn-display="{{ 'none' if day_entries else 'flex' }}">
+                        <div class="p-3 rounded-circle d-inline-flex mb-3 shadow-sm" id="stateIconBox"
+                            style="width: 64px; height: 64px; align-items: center; justify-content: center; background: #f8fafc;">
                             <i class="far fa-calendar-times text-muted fs-3" id="stateIcon"></i>
                         </div>
                         <h5 class="fw-bold text-dark mb-1" id="stateTitle">No Timesheet Logged for this Day</h5>
-                        <p class="text-muted small mb-3" style="max-width: 440px;" id="stateDescription">No work hours or project activities were recorded for this date.</p>
+                        <p class="text-muted small mb-3" style="max-width: 440px;" id="stateDescription">No work hours
+                            or project activities were recorded for this date.</p>
                         <div id="stateCtaContainer">
-                            <button type="button" class="btn btn-primary px-4 py-2 rounded-3 shadow-sm fw-semibold" id="emptyStateLogBtn">
-                                <i class="fas fa-plus me-1"></i> Log Timesheet for <span id="emptyStateDateSpan">{{ selected_date_formatted }}</span>
+                            <button type="button" class="btn btn-primary px-4 py-2 rounded-3 shadow-sm fw-semibold"
+                                id="emptyStateLogBtn">
+                                <i class="fas fa-plus me-1"></i> Log Timesheet for <span id="emptyStateDateSpan">{{
+                                    selected_date_formatted }}</span>
                             </button>
                         </div>
                     </div>
 
                     <!-- Dossier Footer Summary -->
-                    <div class="p-3 bg-white border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
+                    <div
+                        class="p-3 bg-white border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
                         <div class="d-flex align-items-center gap-2">
                             <span>Status:</span>
                             <span class="fw-semibold text-dark" id="dossierFooterStatusText">Ready</span>
                         </div>
                         <div class="d-flex align-items-center gap-3">
-                            <span id="dossierItemCountText">1 – {{ day_entries|length }} of {{ day_entries|length }}</span>
+                            <span id="dossierItemCountText">1 – {{ day_entries|length }} of {{ day_entries|length
+                                }}</span>
                         </div>
                     </div>
                 </div>
@@ -760,7 +897,7 @@
     ========================================================================== -->
     <div class="p-3 p-md-4" id="addTimesheetSection" data-dyn-display="{{ 'block' if mode == 'add' else 'none' }}">
         <form action="{{ url_for('log_timesheet') }}" method="POST" id="addTimesheetForm">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
 
             <!-- Inline Date Validation Alert Banner -->
             <div id="formDateValidationAlert" class="alert mb-3 rounded-3 shadow-sm" style="display: none;">
@@ -773,7 +910,7 @@
                     <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3 w-mobile-100">
                         <label for="timesheetEntryDate" class="fw-bold text-secondary mb-0">Timesheet Date</label>
                         <div class="input-group timesheet-date-wrap" style="width: 220px;">
-                            <input type="date" class="form-control fw-semibold" id="timesheetEntryDate" name="date" value="{{ selected_date }}" required>
+                            <input type="date" class="form-control fw-semibold" id="timesheetEntryDate" name="date" value="{{ selected_date }}" min="{{ month_start_date }}" max="{{ today_date }}" required>
                         </div>
                         <span id="entryDateBadge" class="badge bg-white text-secondary border px-2 py-1 small"></span>
                     </div>
@@ -807,7 +944,7 @@
                             <tr class="entry-row">
                                 <td data-label="Project">
                                     <select class="form-select project-dropdown" name="project[]" required>
-                                        <option value="Others" selected>Others</option>
+                                        <option value="Generals/ Others" selected>Generals/ Others</option>
                                         {% if assigned_projects %}
                                         <optgroup label="Assigned Projects">
                                             {% for p in assigned_projects %}
@@ -815,33 +952,28 @@
                                             {% endfor %}
                                         </optgroup>
                                         {% endif %}
-                                        {% if other_projects %}
-                                        <optgroup label="All Projects">
-                                            {% for p in other_projects %}
-                                            <option value="{{ p.id }}">{{ p.name }}</option>
-                                            {% endfor %}
-                                        </optgroup>
-                                        {% endif %}
                                     </select>
                                 </td>
                                 <td data-label="Task / Output Description">
-                                    <input type="text" class="form-control" name="task_description[]" placeholder="Describe the task / deliverable output" required>
+                                    <input type="text" class="form-control" name="task_description[]"
+                                        placeholder="Describe the task / deliverable output" required>
                                 </td>
                                 <td data-label="Start Time">
                                     <div class="input-group">
-                                        <input type="time" class="form-control time-start" name="start_time[]" value="10:00" required>
+                                        <input type="time" class="form-control time-start" name="start_time[]" value="00:00" required>
                                     </div>
                                 </td>
                                 <td data-label="End Time">
                                     <div class="input-group">
-                                        <input type="time" class="form-control time-end" name="end_time[]" value="18:00" required>
+                                        <input type="time" class="form-control time-end" name="end_time[]" value="00:00" required>
                                     </div>
                                 </td>
                                 <td data-label="Total Hours">
-                                    <input type="text" class="form-control text-center fw-bold bg-light row-duration" name="total_hours[]" value="08:00" readonly>
+                                    <input type="text" class="form-control text-center fw-bold bg-light row-duration" name="total_hours[]" value="00:00" readonly>
                                 </td>
                                 <td data-label="Action" class="text-center">
-                                    <button type="button" class="btn btn-danger btn-sm remove-row-btn" title="Remove row">
+                                    <button type="button" class="btn btn-danger btn-sm remove-row-btn"
+                                        title="Remove row">
                                         <i class="fas fa-minus"></i>
                                     </button>
                                 </td>
@@ -851,12 +983,13 @@
                         <tfoot>
                             <tr class="bg-light-subtle">
                                 <td colspan="4" class="p-2">
-                                    <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-semibold" id="addMoreRowBtn">
+                                    <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-semibold"
+                                        id="addMoreRowBtn">
                                         <i class="fas fa-plus me-1"></i> Add More Rows
                                     </button>
                                 </td>
                                 <td colspan="2" class="text-end pe-3 py-2">
-                                    <span class="fw-bold text-dark">Total Hours: <span class="text-success ms-1" id="grandTotalHoursVal">08:00</span></span>
+                                    <span class="fw-bold text-dark">Total Hours: <span class="text-success ms-1" id="grandTotalHoursVal">00:00</span></span>
                                 </td>
                             </tr>
                         </tfoot>
@@ -867,23 +1000,136 @@
             <!-- Submit CTA -->
             <div class="d-flex justify-content-end gap-2 pt-2 timesheet-form-actions">
                 <button type="button" class="btn btn-light border px-4 py-2" id="cancelAddTimesheetBtn">Cancel</button>
-                <button type="submit" class="btn btn-warning px-5 py-2 fw-bold text-dark shadow-sm" id="submitTimesheetFormBtn" style="background-color: #f59e0b; border-color: #d97706;">
-                    <i class="fas fa-paper-plane me-1"></i> Submit Timesheet
+                <button type="button" class="btn btn-warning px-5 py-2 fw-bold text-dark shadow-sm" id="submitTimesheetFormBtn" style="background-color: #f59e0b; border-color: #d97706;">
+                    <i class="fas fa-eye me-1"></i> Preview and Submit
                 </button>
             </div>
         </form>
     </div>
 </div>
 
+<!-- Print Preview & Confirmation Modal -->
+<div class="modal fade" id="timesheetPreviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-light border-bottom px-4 py-3 no-print-btn">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle p-2 rounded-3">
+                        <i class="fas fa-print text-warning"></i>
+                    </span>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0 text-dark">Timesheet Submission Print Preview</h5>
+                        <small class="text-muted">Review your entries before forwarding to your Project Manager / Reporting Manager</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4" id="timesheetPreviewPrintable">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 pb-3 mb-3 border-bottom">
+                    <div>
+                        <div class="text-uppercase text-muted fw-bold small" style="letter-spacing: 0.05em;">EMC PMS Timesheet Portal</div>
+                        <h5 class="fw-bold text-dark mb-1">{{ current_user.clean_name or current_user.name }}</h5>
+                        <div class="small text-secondary">
+                            {{ current_user.designation or 'Employee' }}
+                            {% if current_user.emp_id %} &bull; ID: {{ current_user.emp_id }}{% endif %}
+                            {% if current_user.department %} &bull; {{ current_user.department.name }}{% endif %}
+                        </div>
+                    </div>
+                    <div class="text-md-end">
+                        <div class="small text-muted fw-semibold">Timesheet Date</div>
+                        <div class="fs-6 fw-bold text-primary" id="previewDateLabel">--</div>
+                    </div>
+                </div>
+
+                <div class="table-responsive border rounded-3 mb-3">
+                    <table class="table table-sm table-bordered mb-0 align-middle">
+                        <thead class="table-light">
+                            <tr class="small text-uppercase text-secondary">
+                                <th class="text-center" style="width: 48px;">Sl.</th>
+                                <th style="width: 210px;">Project</th>
+                                <th>Task / Output Description</th>
+                                <th class="text-center" style="width: 90px;">Start</th>
+                                <th class="text-center" style="width: 90px;">End</th>
+                                <th class="text-center" style="width: 90px;">Hours</th>
+                            </tr>
+                        </thead>
+                        <tbody id="previewTableBody"></tbody>
+                    </table>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center bg-light border rounded-3 px-3 py-2 small">
+                    <div>
+                        <span class="text-muted">Idle Hours:</span>
+                        <strong class="text-warning ms-1" id="previewIdleHoursVal">00:00</strong>
+                    </div>
+                    <div>
+                        <span class="text-muted">Total Logged Hours:</span>
+                        <strong class="text-success fs-6 ms-1" id="previewTotalHoursVal">00:00</strong>
+                    </div>
+                </div>
+                <div id="previewSubmitErrorBox" class="alert alert-danger py-2 px-3 small mt-3 mb-0" style="display: none;"></div>
+            </div>
+            <div class="modal-footer bg-light border-top px-4 py-3 justify-content-between no-print-btn">
+                <button type="button" class="btn btn-outline-primary rounded-3 px-3" id="printPreviewSheetBtn">
+                    <i class="fas fa-print me-1"></i> Print
+                </button>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary rounded-3 px-4 fw-semibold" id="previewNoEditBtn" data-bs-dismiss="modal">
+                        <i class="fas fa-edit me-1"></i> No, Edit
+                    </button>
+                    <button type="button" class="btn btn-success rounded-3 px-4 fw-bold shadow-sm" id="previewYesSubmitBtn">
+                        <i class="fas fa-check me-1"></i> Yes, Submit
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Animated Green Tick Success Confirmation Modal -->
+<div class="modal fade" id="timesheetSuccessModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 text-center p-4">
+            <div class="modal-body py-3">
+                <div class="ts-tick-circle-wrap">
+                    <svg class="ts-tick-svg" viewBox="0 0 80 80" aria-hidden="true">
+                        <circle class="ts-tick-circle" cx="40" cy="40" r="36"></circle>
+                        <path class="ts-tick-check" d="M24 41 L35 52 L56 29"></path>
+                    </svg>
+                </div>
+                <h4 class="fw-bold text-success mb-2">Timesheet Submitted Successfully!</h4>
+                <p class="text-muted small mb-3" id="successModalMessage">
+                    Your timesheet has been recorded and forwarded for verification.
+                </p>
+                <div class="bg-light border rounded-3 p-3 text-start small mb-4">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">Submission Date:</span>
+                        <strong class="text-dark" id="successModalDate">--</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">Total Logged Hours:</span>
+                        <strong class="text-success" id="successModalHours">--</strong>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <span class="text-muted text-nowrap">Forwarded To:</span>
+                        <strong class="text-dark text-end" id="successModalRecipients">Reporting Manager / Project Manager</strong>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-success px-5 py-2 fw-bold rounded-3 shadow-sm" id="successModalOkBtn">
+                    <i class="fas fa-calendar-check me-1"></i> View Calendar
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- =========================================================================
      FRONTEND CONTROLLER & 4-COLOR INTERACTIVE CALENDAR ENGINE
 ========================================================================== -->
-<div id="tsViewSeed" hidden
-     data-submitted-dates="{{ submitted_dates|tojson|forceescape }}"
-     data-selected-date="{{ selected_date }}"
-     data-today-date="{{ today_date }}"></div>
+<div id="tsViewSeed" hidden data-submitted-dates="{{ submitted_dates|tojson|forceescape }}"
+    data-selected-date="{{ selected_date }}" data-today-date="{{ today_date }}"></div>
 <script>
-    (function() {
+    (function () {
         const tsSeedEl = document.getElementById('tsViewSeed');
         let initialSubmitted = [];
         try {
@@ -904,10 +1150,11 @@
         if (isNaN(currentMonth) || currentMonth < 0) currentMonth = 0;
 
         let todayStr = tsSeedEl ? (tsSeedEl.dataset.todayDate || '') : '';
+        let monthStartStr = todayStr ? (todayStr.slice(0, 7) + '-01') : '';
         let nowIsAfter430 = true; // Synced with server API
 
         const monthNames = [
-            "JAN", "FEB", "MAR", "APR", "MAY", "JUN", 
+            "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
             "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
         ];
 
@@ -928,7 +1175,7 @@
         const dossierTableBody = document.getElementById('dossierTableBody');
         const dossierItemCountText = document.getElementById('dossierItemCountText');
         const dossierFooterStatusText = document.getElementById('dossierFooterStatusText');
-        
+
         // Centered state elements
         const dossierMessageState = document.getElementById('dossierMessageState');
         const stateIconBox = document.getElementById('stateIconBox');
@@ -986,7 +1233,7 @@
             return dt.getDay() === 0;
         }
 
-        // Validate Date for Submission (checks 4:30 PM rule, Sundays, 2nd Saturdays, and Holidays)
+        // Validate Date for Submission (checks current-month rule, future dates, 4:30 PM rule, Sundays, 2nd Saturdays, and Holidays)
         function validateDateForSubmission(dateKey) {
             if (!dateKey) return { allowed: false, reason: "Please select a date." };
 
@@ -994,8 +1241,12 @@
             const y = parts[0], m = parts[1] - 1, d = parts[2];
             const checkDt = new Date(y, m, d);
 
-            if (dateKey > todayStr) {
+            if (todayStr && dateKey > todayStr) {
                 return { allowed: false, reason: "Future dates cannot be logged." };
+            }
+
+            if (monthStartStr && dateKey < monthStartStr) {
+                return { allowed: false, reason: "Past months are disabled and cannot be added. Please log within the current month." };
             }
 
             if (checkDt.getDay() === 0 || sundaysSet.has(dateKey)) {
@@ -1079,7 +1330,10 @@
                     cell.classList.add('is-today');
                 }
 
-                // 4 Distinct Visual Classes matching user requirements:
+                // 4 Distinct Visual Classes + Future / Past-Month Lock:
+                const isFutureDate = Boolean(todayStr && dateKey > todayStr);
+                const isPastMonthDate = Boolean(monthStartStr && dateKey < monthStartStr);
+
                 if (isSub) {
                     // 1. GREEN: Submitted
                     cell.classList.add('status-submitted');
@@ -1108,8 +1362,16 @@
                     const dot = document.createElement('span');
                     dot.className = 'calendar-status-dot day-dot-grey';
                     cell.appendChild(dot);
+                } else if (isFutureDate) {
+                    // Future date locked
+                    cell.classList.add('status-future');
+                    cell.title = `${formatDisplayDate(dateKey)}: Future Date (Disabled)`;
+                } else if (isPastMonthDate) {
+                    // Past month unsubmitted date locked for addition
+                    cell.classList.add('status-past-locked');
+                    cell.title = `${formatDisplayDate(dateKey)}: Past Month (Closed for Addition)`;
                 } else if (isMiss) {
-                    // 2. RED: Not Submitted (Missed Working Day)
+                    // 2. RED: Not Submitted (Current Month Missed Working Day)
                     cell.classList.add('status-missing');
                     cell.title = `${formatDisplayDate(dateKey)}: Not Submitted (Missed)`;
                     const dot = document.createElement('span');
@@ -1122,7 +1384,7 @@
                 }
 
                 // Click event on day
-                cell.addEventListener('click', function() {
+                cell.addEventListener('click', function () {
                     document.querySelectorAll('.calendar-day-cell.selected').forEach(c => c.classList.remove('selected'));
                     cell.classList.add('selected');
                     selectedDateStr = dateKey;
@@ -1160,7 +1422,8 @@
                     const restrictionReason = data.restriction_reason;
 
                     // Update Quick Log Button in header
-                    if (isHol || isSun || isSecSat || dateKey > todayStr) {
+                    const isPastMonthLocked = Boolean(monthStartStr && dateKey < monthStartStr);
+                    if (isHol || isSun || isSecSat || dateKey > todayStr || isPastMonthLocked) {
                         quickLogForDateBtn.style.display = 'none';
                     } else if (dateKey === todayStr && !nowIsAfter430) {
                         quickLogForDateBtn.style.display = 'inline-block';
@@ -1286,6 +1549,15 @@
                             stateDescription.innerHTML = `Future working days cannot be logged in advance.`;
                             stateCtaContainer.innerHTML = `<span class="badge bg-light text-secondary border px-3 py-2 fw-semibold"><i class="fas fa-lock me-1"></i>Not Yet Open</span>`;
                             dossierFooterStatusText.textContent = 'Future Date (Locked)';
+                        } else if (monthStartStr && dateKey < monthStartStr) {
+                            // Dedicated Past Month Locked Card
+                            stateIconBox.style.background = '#f1f5f9';
+                            stateIcon.className = 'fas fa-calendar-times text-secondary fs-3';
+                            stateTitle.textContent = "Past Month (Closed for Addition)";
+                            stateTitle.className = 'fw-bold text-secondary mb-1 fs-5';
+                            stateDescription.innerHTML = `Past month dates are locked and cannot have new timesheets added. Only dates within the current month can be logged.`;
+                            stateCtaContainer.innerHTML = `<span class="badge bg-secondary-subtle text-secondary border px-3 py-2 fw-semibold"><i class="fas fa-lock me-1"></i>Past Month Locked</span>`;
+                            dossierFooterStatusText.textContent = 'Past Month (Disabled)';
                         } else if (dateKey === todayStr && !nowIsAfter430) {
                             // Dedicated Today Locked Card (Before 4:30 PM)
                             stateIconBox.style.background = '#fffbeb';
@@ -1339,6 +1611,11 @@
                         sundaysSet = new Set(data.sundays || []);
                         missingDatesSet = new Set(data.missing_dates || []);
                         todayStr = data.today_str || todayStr;
+                        monthStartStr = data.month_start_str || (todayStr ? (todayStr.slice(0, 7) + '-01') : monthStartStr);
+                        if (timesheetEntryDate) {
+                            if (monthStartStr) timesheetEntryDate.min = monthStartStr;
+                            if (todayStr) timesheetEntryDate.max = todayStr;
+                        }
                         nowIsAfter430 = Boolean(data.now_is_after_430);
 
                         // Update top 4:30 PM rule indicator cleanly with a single icon
@@ -1375,7 +1652,7 @@
         }
 
         // Navigation Handlers
-        prevMonthBtn.addEventListener('click', function() {
+        prevMonthBtn.addEventListener('click', function () {
             currentMonth--;
             if (currentMonth < 0) {
                 currentMonth = 11;
@@ -1384,7 +1661,7 @@
             fetchMonthSubmissions(currentYear, currentMonth);
         });
 
-        nextMonthBtn.addEventListener('click', function() {
+        nextMonthBtn.addEventListener('click', function () {
             currentMonth++;
             if (currentMonth > 11) {
                 currentMonth = 0;
@@ -1395,7 +1672,7 @@
 
         // Quick month selector dropdown
         document.querySelectorAll('#quickMonthSelector .dropdown-item').forEach(item => {
-            item.addEventListener('click', function(e) {
+            item.addEventListener('click', function (e) {
                 e.preventDefault();
                 currentMonth = parseInt(this.dataset.month);
                 fetchMonthSubmissions(currentYear, currentMonth);
@@ -1420,12 +1697,18 @@
             }
         }
 
-        toggleBtn.addEventListener('click', function() {
+        toggleBtn.addEventListener('click', function () {
             const isAddVisible = (addView.style.display === 'block');
+            if (!isAddVisible && timesheetEntryDate) {
+                const curVal = timesheetEntryDate.value;
+                if ((monthStartStr && curVal < monthStartStr) || (todayStr && curVal > todayStr)) {
+                    timesheetEntryDate.value = todayStr || curVal;
+                }
+            }
             setViewMode(isAddVisible ? 'view' : 'add');
         });
 
-        quickLogForDateBtn.addEventListener('click', function() {
+        quickLogForDateBtn.addEventListener('click', function () {
             const val = validateDateForSubmission(selectedDateStr);
             if (!val.allowed) {
                 alert(val.reason);
@@ -1436,7 +1719,7 @@
         });
 
         if (emptyStateLogBtn) {
-            emptyStateLogBtn.addEventListener('click', function() {
+            emptyStateLogBtn.addEventListener('click', function () {
                 const val = validateDateForSubmission(selectedDateStr);
                 if (!val.allowed) {
                     alert(val.reason);
@@ -1447,12 +1730,12 @@
             });
         }
 
-        cancelAddTimesheetBtn.addEventListener('click', function() {
+        cancelAddTimesheetBtn.addEventListener('click', function () {
             setViewMode('view');
         });
 
         // Listen for changes on date picker
-        timesheetEntryDate.addEventListener('change', function() {
+        timesheetEntryDate.addEventListener('change', function () {
             updateFormDateValidation(this.value);
         });
 
@@ -1517,7 +1800,7 @@
             });
 
             const removeBtn = row.querySelector('.remove-row-btn');
-            removeBtn.addEventListener('click', function() {
+            removeBtn.addEventListener('click', function () {
                 if (entryRowsContainer.querySelectorAll('.entry-row').length > 1) {
                     row.remove();
                     recalculateAllHours();
@@ -1531,20 +1814,206 @@
         document.querySelectorAll('.entry-row').forEach(attachRowListeners);
 
         // Add More Row
-        addMoreRowBtn.addEventListener('click', function() {
+        addMoreRowBtn.addEventListener('click', function () {
             const firstRow = entryRowsContainer.querySelector('.entry-row');
             const newRow = firstRow.cloneNode(true);
 
-            // Reset inputs
+            // Reset inputs to 00:00 default & Generals/ Others
+            const projSel = newRow.querySelector('.project-dropdown');
+            if (projSel) projSel.value = 'Generals/ Others';
             newRow.querySelector('input[name="task_description[]"]').value = '';
-            newRow.querySelector('.time-start').value = '10:00';
-            newRow.querySelector('.time-end').value = '18:00';
-            newRow.querySelector('.row-duration').value = '08:00';
+            newRow.querySelector('.time-start').value = '00:00';
+            newRow.querySelector('.time-end').value = '00:00';
+            newRow.querySelector('.row-duration').value = '00:00';
 
             attachRowListeners(newRow);
             entryRowsContainer.appendChild(newRow);
             recalculateAllHours();
         });
+
+        // Preview & Submit Workflow
+        const addTimesheetForm = document.getElementById('addTimesheetForm');
+        const previewModalEl = document.getElementById('timesheetPreviewModal');
+        const successModalEl = document.getElementById('timesheetSuccessModal');
+        const previewModal = (previewModalEl && window.bootstrap) ? new bootstrap.Modal(previewModalEl) : null;
+        const successModal = (successModalEl && window.bootstrap) ? new bootstrap.Modal(successModalEl) : null;
+        const previewTableBody = document.getElementById('previewTableBody');
+        const previewDateLabel = document.getElementById('previewDateLabel');
+        const previewTotalHoursVal = document.getElementById('previewTotalHoursVal');
+        const previewIdleHoursVal = document.getElementById('previewIdleHoursVal');
+        const previewSubmitErrorBox = document.getElementById('previewSubmitErrorBox');
+        const previewYesSubmitBtn = document.getElementById('previewYesSubmitBtn');
+        const printPreviewSheetBtn = document.getElementById('printPreviewSheetBtn');
+        const successModalOkBtn = document.getElementById('successModalOkBtn');
+        let lastSubmittedDateKey = '';
+
+        function openTimesheetPreview() {
+            const dateVal = timesheetEntryDate ? timesheetEntryDate.value : '';
+            const dateCheck = validateDateForSubmission(dateVal);
+            if (!dateCheck.allowed) {
+                updateFormDateValidation(dateVal);
+                alert(dateCheck.reason);
+                return;
+            }
+
+            const rows = entryRowsContainer.querySelectorAll('.entry-row');
+            const previewItems = [];
+            for (let idx = 0; idx < rows.length; idx++) {
+                const r = rows[idx];
+                const sel = r.querySelector('.project-dropdown');
+                const descEl = r.querySelector('input[name="task_description[]"]');
+                const stEl = r.querySelector('.time-start');
+                const etEl = r.querySelector('.time-end');
+                const durEl = r.querySelector('.row-duration');
+
+                const descVal = descEl ? descEl.value.trim() : '';
+                const stVal = stEl ? stEl.value : '';
+                const etVal = etEl ? etEl.value : '';
+                const calc = calculateRowDuration(stVal, etVal);
+
+                if (!descVal) {
+                    alert(`Row #${idx + 1}: Please enter a Task / Output Description.`);
+                    if (descEl) descEl.focus();
+                    return;
+                }
+                if (!stVal || !etVal || calc.hours <= 0) {
+                    alert(`Row #${idx + 1}: Please enter valid Start Time and End Time (End Time must be after Start Time; 00:00 to 00:00 is not valid).`);
+                    if (stEl) stEl.focus();
+                    return;
+                }
+
+                const projText = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : 'Generals/ Others';
+                previewItems.push({
+                    sl: idx + 1,
+                    project: projText,
+                    desc: descVal,
+                    start: stVal,
+                    end: etVal,
+                    duration: durEl ? durEl.value : calc.formatted
+                });
+            }
+
+            if (previewTableBody) {
+                previewTableBody.innerHTML = previewItems.map(item => `
+                    <tr>
+                        <td class="text-center text-secondary fw-semibold">${item.sl}</td>
+                        <td><span class="badge bg-light text-dark border fw-semibold">${escapeHtml(item.project)}</span></td>
+                        <td class="text-dark">${escapeHtml(item.desc)}</td>
+                        <td class="text-center text-nowrap">${escapeHtml(item.start)}</td>
+                        <td class="text-center text-nowrap">${escapeHtml(item.end)}</td>
+                        <td class="text-center fw-bold text-success text-nowrap">${escapeHtml(item.duration)}</td>
+                    </tr>
+                `).join('');
+            }
+            if (previewDateLabel) previewDateLabel.textContent = formatDisplayDate(dateVal);
+            if (previewTotalHoursVal) previewTotalHoursVal.textContent = grandTotalHoursVal ? grandTotalHoursVal.textContent : '00:00';
+            if (previewIdleHoursVal) previewIdleHoursVal.textContent = idleHoursVal ? idleHoursVal.textContent : '00:00';
+            if (previewSubmitErrorBox) {
+                previewSubmitErrorBox.style.display = 'none';
+                previewSubmitErrorBox.textContent = '';
+            }
+            if (previewModal) {
+                previewModal.show();
+            } else if (confirm('Submit this timesheet?')) {
+                addTimesheetForm.submit();
+            }
+        }
+
+        if (submitTimesheetFormBtn) {
+            submitTimesheetFormBtn.addEventListener('click', openTimesheetPreview);
+        }
+        if (addTimesheetForm) {
+            addTimesheetForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                openTimesheetPreview();
+            });
+        }
+        if (printPreviewSheetBtn) {
+            printPreviewSheetBtn.addEventListener('click', function() {
+                document.body.classList.add('printing-ts-preview');
+                window.print();
+                setTimeout(() => document.body.classList.remove('printing-ts-preview'), 300);
+            });
+        }
+        if (previewYesSubmitBtn) {
+            previewYesSubmitBtn.addEventListener('click', function() {
+                if (!addTimesheetForm) return;
+                const origHtml = previewYesSubmitBtn.innerHTML;
+                previewYesSubmitBtn.disabled = true;
+                previewYesSubmitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Submitting...';
+                if (previewSubmitErrorBox) previewSubmitErrorBox.style.display = 'none';
+
+                const formData = new FormData(addTimesheetForm);
+                const csrfInput = addTimesheetForm.querySelector('input[name="csrf_token"]');
+                const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+                if (csrfInput && csrfInput.value) headers['X-CSRFToken'] = csrfInput.value;
+
+                fetch(addTimesheetForm.getAttribute('action'), {
+                    method: 'POST',
+                    headers: headers,
+                    body: formData
+                })
+                .then(res => res.json().then(data => ({ ok: res.ok, data })).catch(() => ({ ok: false, data: { error: 'Unexpected server response.' } })))
+                .then(({ ok, data }) => {
+                    previewYesSubmitBtn.disabled = false;
+                    previewYesSubmitBtn.innerHTML = origHtml;
+                    if (!ok || !data || !data.success) {
+                        const msg = (data && data.error) ? data.error : 'Unable to submit timesheet.';
+                        if (previewSubmitErrorBox) {
+                            previewSubmitErrorBox.textContent = msg;
+                            previewSubmitErrorBox.style.display = 'block';
+                        } else {
+                            alert(msg);
+                        }
+                        return;
+                    }
+
+                    lastSubmittedDateKey = data.date || (timesheetEntryDate ? timesheetEntryDate.value : todayStr);
+                    if (previewModal) previewModal.hide();
+
+                    const msgEl = document.getElementById('successModalMessage');
+                    const dtEl = document.getElementById('successModalDate');
+                    const hrEl = document.getElementById('successModalHours');
+                    const recEl = document.getElementById('successModalRecipients');
+                    if (msgEl) msgEl.textContent = data.message || 'Your timesheet has been recorded and forwarded to the concerned PM / RM.';
+                    if (dtEl) dtEl.textContent = data.formatted_date || formatDisplayDate(lastSubmittedDateKey);
+                    if (hrEl) hrEl.textContent = data.formatted_hours || (grandTotalHoursVal ? grandTotalHoursVal.textContent : '--');
+                    if (recEl) {
+                        recEl.textContent = (data.forwarded_to && data.forwarded_to.length)
+                            ? data.forwarded_to.join(', ')
+                            : 'Reporting Manager / Project Manager';
+                    }
+
+                    // Re-trigger SVG animation cleanly each time modal shows
+                    const tickWrap = successModalEl ? successModalEl.querySelector('.ts-tick-circle-wrap') : null;
+                    if (tickWrap) tickWrap.innerHTML = tickWrap.innerHTML;
+
+                    if (successModal) {
+                        successModal.show();
+                    } else {
+                        window.location.href = `${window.location.pathname}?date=${encodeURIComponent(lastSubmittedDateKey)}`;
+                    }
+                })
+                .catch(err => {
+                    previewYesSubmitBtn.disabled = false;
+                    previewYesSubmitBtn.innerHTML = origHtml;
+                    const errText = 'Network error while submitting timesheet. Please try again.';
+                    if (previewSubmitErrorBox) {
+                        previewSubmitErrorBox.textContent = errText;
+                        previewSubmitErrorBox.style.display = 'block';
+                    } else {
+                        alert(errText);
+                    }
+                    console.error(err);
+                });
+            });
+        }
+        if (successModalOkBtn) {
+            successModalOkBtn.addEventListener('click', function() {
+                const targetDt = lastSubmittedDateKey || selectedDateStr || todayStr;
+                window.location.href = `${window.location.pathname}?date=${encodeURIComponent(targetDt)}`;
+            });
+        }
 
         // Initialize Calendar and Fetch Statuses
         fetchMonthSubmissions(currentYear, currentMonth);

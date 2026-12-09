@@ -3,64 +3,173 @@
 {% block title %}My Timesheets{% endblock %}
 
 {% block content %}
+<style>
+    .my-ts-hero {
+        background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 1.25rem 1.5rem;
+    }
+
+    .week-summary-mini-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        background: #ffffff;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        overflow: hidden;
+    }
+
+    .week-summary-mini-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+    }
+
+    .week-summary-mini-card.target-met {
+        border-top: 4px solid #10b981;
+    }
+
+    .week-summary-mini-card.below-target {
+        border-top: 4px solid #ef4444;
+    }
+
+    .my-ts-table-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+
+    .my-ts-table thead th {
+        background: #f8fafc;
+        color: #475569;
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        border-bottom: 2px solid #e2e8f0;
+        padding: 0.9rem 0.85rem;
+        white-space: nowrap;
+    }
+
+    .my-ts-table tbody td {
+        padding: 0.85rem;
+        vertical-align: middle;
+        border-color: #e2e8f0;
+        font-size: 0.88rem;
+    }
+
+    .week-merged-cell {
+        background: #f8fafc !important;
+        vertical-align: middle !important;
+        min-width: 195px;
+        border-right: 2px solid #e2e8f0 !important;
+    }
+
+    .actions-merged-cell {
+        background: #f8fafc !important;
+        vertical-align: middle !important;
+        text-align: center;
+        min-width: 135px;
+        border-left: 2px solid #e2e8f0 !important;
+    }
+
+    .week-divider-row td {
+        border-bottom: 2px solid #cbd5e1 !important;
+    }
+
+    .date-pill-badge {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 0.35rem 0.65rem;
+        min-width: 112px;
+    }
+
+    .task-item-chip {
+        padding: 0.3rem 0;
+    }
+
+    .task-item-chip + .task-item-chip {
+        border-top: 1px dashed #e2e8f0;
+        margin-top: 0.3rem;
+        padding-top: 0.45rem;
+    }
+</style>
+
 <div class="container-fluid px-2 px-md-4 py-3 py-md-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-        <h2 class="mb-0">My Timesheets</h2>
-        <a href="{{ url_for('log_timesheet') }}" class="btn btn-primary w-mobile-100">
-            <i class="fas fa-plus"></i> Log New Timesheet
+    <!-- Page Header -->
+    <div class="my-ts-hero d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 shadow-sm">
+        <div class="d-flex align-items-center gap-3">
+            <span class="p-2 bg-success text-white rounded-3 d-inline-flex align-items-center justify-content-center shadow-sm" style="width: 44px; height: 44px;">
+                <i class="fas fa-calendar-alt fs-5"></i>
+            </span>
+            <div>
+                <h3 class="mb-0 fw-bold text-dark">My Timesheets</h3>
+                <p class="text-muted small mb-0">Weekly overview with date-wise breakdown and verification status</p>
+            </div>
+        </div>
+        <a href="{{ url_for('log_timesheet') }}" class="btn btn-success fw-semibold px-4 py-2 rounded-3 shadow-sm w-mobile-100">
+            <i class="fas fa-plus me-1"></i> Log New Timesheet
         </a>
     </div>
 
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
             {% for category, message in messages %}
-                <div class="alert alert-{{ category }}">{{ message }}</div>
+                <div class="alert alert-{{ category }} rounded-3 shadow-sm">{{ message }}</div>
             {% endfor %}
         {% endif %}
     {% endwith %}
 
     <!-- Weekly Hours Summary Section -->
     {% if weekly_summary %}
-    <div class="card mb-4">
-        <div class="card-header bg-primary text-white">
-            <h5 class="mb-0">
-                <i class="fas fa-chart-line me-2"></i>Weekly Hours Summary
-            </h5>
+    <div class="card border-0 shadow-sm rounded-4 mb-4">
+        <div class="card-header bg-white border-bottom px-4 py-3 d-flex justify-content-between align-items-center">
+            <h6 class="mb-0 fw-bold text-dark">
+                <i class="fas fa-chart-line me-2 text-primary"></i>Weekly Hours Summary
+            </h6>
+            <span class="badge bg-light text-secondary border px-2 py-1 small">{{ weekly_summary|length }} Week(s)</span>
         </div>
-        <div class="card-body">
-            <div class="row">
+        <div class="card-body p-3 p-md-4">
+            <div class="row g-3">
                 {% for week_key, week_data in weekly_summary.items() %}
-                <div class="col-md-6 col-lg-4 mb-3">
-                    <div class="card border-{{ week_data.status }}">
-                        <div class="card-header bg-{{ week_data.status }} text-white">
-                            <h6 class="mb-0">
-                                Week of {{ week_data.week_start.strftime('%d %b %Y') }}
-                            </h6>
+                <div class="col-md-6 col-lg-4">
+                    <div class="week-summary-mini-card {{ 'target-met' if week_data.status == 'success' else 'below-target' }} p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-bold text-dark small">
+                                <i class="far fa-calendar me-1 text-primary"></i>Week of {{ week_data.week_start.strftime('%d %b %Y') }}
+                            </span>
+                            <span class="badge bg-{{ week_data.status }}-subtle text-{{ week_data.status }} border border-{{ week_data.status }}-subtle px-2 py-1">
+                                {{ week_data.status_text }}
+                            </span>
                         </div>
-                        <div class="card-body">
-                            <div class="row text-center">
-                                <div class="col-6">
-                                    <div class="mb-2">
-                                        <strong class="text-primary">{{ "%.1f"|format(week_data.total_hours_worked) }}</strong>
-                                        <br><small class="text-muted">Hours Worked</small>
-                                    </div>
-                                </div>
-                                <div class="col-6">
-                                    <div class="mb-2">
-                                        <strong class="text-info">{{ week_data.expected_hours }}</strong>
-                                        <br><small class="text-muted">Expected Hours</small>
-                                    </div>
-                                </div>
+                        <div class="d-flex justify-content-between align-items-end mt-3 mb-2">
+                            <div>
+                                <div class="fs-5 fw-bold text-{{ week_data.status }}">{{ "%.1f"|format(week_data.total_hours_worked) }} <small class="fs-6 fw-normal text-muted">hrs</small></div>
+                                <small class="text-muted">Logged</small>
                             </div>
-                            <div class="progress mb-2" style="height: 8px;">
-                                <div class="progress-bar bg-{{ week_data.status }}" 
-                                     data-dyn-width="{{ '%.1f'|format(week_data.performance_percentage) }}%"></div>
+                            <div class="text-end">
+                                <div class="fs-6 fw-semibold text-secondary">{{ week_data.expected_hours }} hrs</div>
+                                <small class="text-muted">Expected</small>
                             </div>
-                            <div class="text-center">
-                                <span class="badge bg-{{ week_data.status }}">
-                                    {{ "%.1f"|format(week_data.performance_percentage) }}% - {{ week_data.status_text }}
-                                </span>
+                        </div>
+                        <div class="progress rounded-pill" style="height: 7px;">
+                            {% set pct = [week_data.performance_percentage, 100]|min %}
+                            <div class="progress-bar bg-{{ week_data.status }}"
+                                 role="progressbar"
+                                 data-dyn-width="{{ '%.0f'|format(pct) }}%"
+                                 aria-valuenow="{{ week_data.performance_percentage|round(1) }}"
+                                 aria-valuemin="0"
+                                 aria-valuemax="100">
                             </div>
+                        </div>
+                        <div class="text-end mt-1">
+                            <small class="text-muted fw-semibold">{{ "%.1f"|format(week_data.performance_percentage) }}% of weekly target</small>
                         </div>
                     </div>
                 </div>
@@ -70,73 +179,136 @@
     </div>
     {% endif %}
 
-    {% if timesheets.items %}
-        <div class="table-responsive">
-            <table class="table table-striped table-hover">
-                <thead>
-                    <tr>
-                        <th>Week</th>
-                        <th>Project</th>
-                        <th>Task</th>
-                        <th>Hours</th>
-                        <th>Status</th>
-                        <th>Submitted</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for timesheet in timesheets.items %}
-                    <tr>
-                        <td>
-                            {{ timesheet.week_start_date.strftime('%d %b') }} - 
-                            {{ timesheet.week_end_date.strftime('%d %b, %Y') }}
-                        </td>
-                        <td>
-                            {% if timesheet.task and timesheet.task.job_card and timesheet.task.job_card.indent %}
-                                {{ timesheet.task.job_card.indent.project_name }}
-                            {% else %}
-                                <span class="text-muted">General / Non-Project</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            {% if timesheet.task and timesheet.task.description %}
-                                {{ timesheet.task.description }}
-                            {% elif timesheet.progress_description %}
-                                {{ timesheet.progress_description }}
-                            {% else %}
-                                <span class="text-muted">N/A</span>
-                            {% endif %}
-                        </td>
-                        <td>{{ timesheet.total_hours }}</td>
-                        <td>
-                            <span class="badge 
-                                {% if timesheet.status in ['HR Approved', 'CEO Approved', 'Approved'] %}bg-success
-                                {% elif timesheet.status == 'PM Approved' %}bg-info
-                                {% elif timesheet.status == 'Submitted' %}bg-warning text-dark
-                                {% elif timesheet.status == 'Rejected' %}bg-danger
-                                {% else %}bg-secondary{% endif %}">
-                                {{ timesheet.status }}
-                            </span>
-                        </td>
-                        <td>{{ timesheet.created_at.strftime('%d %b %Y %H:%M') }}</td>
-                        <td>
-                            <div class="btn-group" role="group">
-                                <button type="button" class="btn btn-sm btn-outline-primary my-ts-view-btn" 
-                                        data-ts-id="{{ timesheet.id }}">
-                                    <i class="fas fa-eye"></i>
-                                </button>
-                                {% if timesheet.status not in ['PM Approved', 'HR Approved', 'CEO Approved', 'Approved'] %}
-                                <a href="{{ url_for('edit_timesheet', timesheet_id=timesheet.id) }}" 
-                                   class="btn btn-sm btn-outline-warning">
-                                    <i class="fas fa-edit"></i>
-                                </a>
+    <!-- Week-Merged & Date-Wise Timesheet Table -->
+    {% if week_groups %}
+        <div class="my-ts-table-card mb-4">
+            <div class="px-4 py-3 bg-white border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h6 class="fw-bold mb-0 text-dark">
+                        <i class="fas fa-table me-2 text-success"></i>Weekly &amp; Date-Wise Timesheet Submissions
+                    </h6>
+                    <small class="text-muted">Dates are grouped cleanly inside each week; click View Week to inspect full weekly verification details.</small>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-semibold">
+                    Page {{ timesheets.page }} of {{ timesheets.pages or 1 }}
+                </span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table my-ts-table mb-0" id="myTimesheetsTable">
+                    <thead>
+                        <tr>
+                            <th>Week</th>
+                            <th>Date</th>
+                            <th>Project</th>
+                            <th>Task / Output Description</th>
+                            <th class="text-center">Hours</th>
+                            <th class="text-center">Status</th>
+                            <th>Submitted</th>
+                            <th class="text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for group in week_groups %}
+                            {% set total_rows = group.date_rows|length %}
+                            {% for drow in group.date_rows %}
+                            <tr class="{{ 'week-divider-row' if loop.last else '' }}">
+                                {% if loop.first %}
+                                <td rowspan="{{ total_rows }}" class="week-merged-cell">
+                                    <div class="fw-bold text-dark mb-1">{{ group.week_label }}</div>
+                                    <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-semibold">
+                                            {{ "%.1f"|format(group.total_hours) }} / {{ group.expected_hours }} hrs
+                                        </span>
+                                        <span class="badge bg-light text-secondary border">
+                                            {{ group.days_count }} day{{ 's' if group.days_count != 1 else '' }}
+                                        </span>
+                                    </div>
+                                    <div>
+                                        {% set wstat = group.status or 'Submitted' %}
+                                        <span class="badge bg-{{ 'success' if 'Approved' in wstat else ('danger' if wstat == 'Rejected' else 'warning text-dark') }}">
+                                            {{ wstat }}
+                                        </span>
+                                    </div>
+                                </td>
                                 {% endif %}
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+
+                                <td>
+                                    <div class="date-pill-badge">
+                                        <span class="fw-bold text-dark">{{ drow.date_str }}</span>
+                                        <small class="text-muted text-uppercase fw-semibold">{{ drow.day_name }}</small>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="d-flex flex-column gap-1">
+                                        {% for pname in drow.projects %}
+                                        <span class="badge bg-light text-dark border fw-semibold text-start text-wrap">
+                                            {{ pname }}
+                                        </span>
+                                        {% endfor %}
+                                    </div>
+                                </td>
+
+                                <td style="min-width: 240px; max-width: 380px;">
+                                    {% for ent in drow.entries %}
+                                    <div class="task-item-chip">
+                                        <div class="text-dark fw-medium">{{ ent.task_description }}</div>
+                                        <small class="text-muted">
+                                            <i class="far fa-clock me-1"></i>{{ ent.start_time }} – {{ ent.end_time }}
+                                            &bull; <strong>{{ "%.2f"|format(ent.hours_worked) }} hrs</strong>
+                                        </small>
+                                    </div>
+                                    {% endfor %}
+                                </td>
+
+                                <td class="text-center text-nowrap">
+                                    <span class="fw-bold text-dark fs-6">{{ "%.1f"|format(drow.hours) }}</span>
+                                    <small class="text-muted d-block">hrs</small>
+                                </td>
+
+                                <td class="text-center text-nowrap">
+                                    {% set rstat = drow.status or 'Submitted' %}
+                                    {% if 'Approved' in rstat or rstat == 'Verified' %}
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 fw-semibold">
+                                            <i class="fas fa-check-circle me-1"></i>{{ rstat }}
+                                        </span>
+                                    {% elif rstat == 'Rejected' %}
+                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 fw-semibold">
+                                            <i class="fas fa-times-circle me-1"></i>Rejected
+                                        </span>
+                                    {% else %}
+                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2 py-1 fw-semibold">
+                                            <i class="fas fa-clock me-1"></i>{{ rstat }}
+                                        </span>
+                                    {% endif %}
+                                </td>
+
+                                <td class="text-muted small text-nowrap">
+                                    {% if drow.submitted_at %}
+                                        <div>{{ drow.submitted_at.strftime('%d %b %Y') }}</div>
+                                        <small class="opacity-75">{{ drow.submitted_at.strftime('%H:%M') }}</small>
+                                    {% else %}
+                                        --
+                                    {% endif %}
+                                </td>
+
+                                {% if loop.first %}
+                                <td rowspan="{{ total_rows }}" class="actions-merged-cell">
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary fw-semibold rounded-3 px-3 py-2 shadow-sm my-ts-view-btn"
+                                            data-ts-id="{{ group.id }}"
+                                            title="View Weekly Date-Wise Breakdown">
+                                        <i class="fas fa-calendar-week me-1"></i> View Week
+                                    </button>
+                                </td>
+                                {% endif %}
+                            </tr>
+                            {% endfor %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <!-- Pagination -->
@@ -148,7 +320,7 @@
                         <a class="page-link" href="{{ url_for('my_timesheets', page=timesheets.prev_num) }}">Previous</a>
                     </li>
                 {% endif %}
-                
+
                 {% for page_num in timesheets.iter_pages() %}
                     {% if page_num %}
                         <li class="page-item {% if page_num == timesheets.page %}active{% endif %}">
@@ -158,7 +330,7 @@
                         <li class="page-item disabled"><span class="page-link">...</span></li>
                     {% endif %}
                 {% endfor %}
-                
+
                 {% if timesheets.has_next %}
                     <li class="page-item">
                         <a class="page-link" href="{{ url_for('my_timesheets', page=timesheets.next_num) }}">Next</a>
@@ -168,101 +340,184 @@
         </nav>
         {% endif %}
     {% else %}
-        <div class="alert alert-info">
-            <i class="fas fa-info-circle"></i> No timesheets found. 
-            <a href="{{ url_for('log_timesheet') }}">Log your first timesheet</a>
+        <div class="alert alert-info rounded-3 shadow-sm">
+            <i class="fas fa-info-circle me-1"></i> No timesheets found.
+            <a href="{{ url_for('log_timesheet') }}" class="fw-semibold">Log your first timesheet</a>
         </div>
     {% endif %}
 </div>
 
-<!-- Timesheet Details Modal -->
-<div class="modal fade" id="timesheetModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Timesheet Details</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<!-- Weekly Timesheet Details Dialog Modal -->
+<div class="modal fade" id="timesheetModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-light border-bottom px-4 py-3">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle p-2 rounded-3">
+                        <i class="fas fa-calendar-week"></i>
+                    </span>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0 text-dark">Weekly Timesheet Details</h5>
+                        <small class="text-muted">Week duration breakdown &amp; date-wise verification statuses</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body" id="timesheetModalBody">
-                <!-- Content will be loaded here -->
+            <div class="modal-body p-4" id="timesheetModalBody">
+                <!-- Dynamically populated -->
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            <div class="modal-footer bg-light border-top px-4 py-3">
+                <button type="button" class="btn btn-secondary rounded-3 px-4" data-bs-dismiss="modal">Close</button>
             </div>
         </div>
     </div>
 </div>
 
 <script>
-function viewTimesheet(timesheetId) {
-    // Load timesheet details via AJAX
-    fetch(`/api/timesheets/${timesheetId}`)
-        .then(response => response.json())
-        .then(data => {
-            document.getElementById('timesheetModalBody').innerHTML = `
-                <div class="row">
-                    <div class="col-md-6">
-                        <h6>Basic Information</h6>
-                        <p><strong>Week:</strong> ${data.week_start} - ${data.week_end}</p>
-                        <p><strong>Project:</strong> ${data.project_name}</p>
-                        <p><strong>Task:</strong> ${data.task_description}</p>
-                        <p><strong>Hours:</strong> ${data.total_hours}</p>
-                        <p><strong>Status:</strong> <span class="badge bg-${getStatusColor(data.status)}">${data.status}</span></p>
-                    </div>
-                    <div class="col-md-6">
-                        <h6>Progress Description</h6>
-                        <p>${data.progress_description || 'No description provided'}</p>
-                    </div>
-                </div>
-                ${data.comments ? `
-                <div class="mt-3">
-                    <h6>Comments</h6>
-                    <div class="comments-section">
-                        ${data.comments.map(comment => `
-                            <div class="comment-item border-bottom pb-2 mb-2">
-                                <small class="text-muted">${comment.employee_name} - ${comment.created_at}</small>
-                                <p class="mb-0">${comment.comment}</p>
-                            </div>
-                        `).join('')}
-                    </div>
-                </div>
-                ` : ''}
-                ${data.attachments ? `
-                <div class="mt-3">
-                    <h6>Attachments</h6>
-                    <div class="attachments-section">
-                        ${data.attachments.map(attachment => `
-                            <div class="attachment-item">
-                                <i class="fas fa-file"></i>
-                                <span>${attachment.filename}</span>
-                                <a href="/timesheet/attachment/download/${attachment.id}" class="btn btn-sm btn-outline-primary">
-                                    <i class="fas fa-download"></i>
-                                </a>
-                            </div>
-                        `).join('')}
-                    </div>
-                </div>
-                ` : ''}
-            `;
-            
-            new bootstrap.Modal(document.getElementById('timesheetModal')).show();
-        })
-        .catch(error => {
-            console.error('Error loading timesheet details:', error);
-            document.getElementById('timesheetModalBody').innerHTML = 
-                '<div class="alert alert-danger">Error loading timesheet details.</div>';
-            new bootstrap.Modal(document.getElementById('timesheetModal')).show();
-        });
+function escapeMyTsHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
 }
 
 function getStatusColor(status) {
-    switch(status) {
-        case 'HR Approved': return 'success';
-        case 'PM Approved': return 'info';
-        case 'Submitted': return 'warning';
-        case 'Rejected': return 'danger';
-        default: return 'secondary';
-    }
+    const s = String(status || '').toLowerCase();
+    if (s.includes('ceo approved') || s.includes('hr approved') || s === 'approved' || s === 'verified') return 'success';
+    if (s.includes('pm approved')) return 'info';
+    if (s.includes('submitted')) return 'warning text-dark';
+    if (s.includes('rejected')) return 'danger';
+    return 'secondary';
+}
+
+function viewTimesheet(timesheetId) {
+    const modalBody = document.getElementById('timesheetModalBody');
+    const modalEl = document.getElementById('timesheetModal');
+    const modalInst = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+    modalBody.innerHTML = `
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary mb-2" role="status"></div>
+            <p class="text-muted small mb-0">Loading weekly timesheet details...</p>
+        </div>
+    `;
+    modalInst.show();
+
+    fetch(`/api/timesheet/${timesheetId}/details`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(res => {
+            if (!res || res.success === false) {
+                throw new Error((res && res.error) || 'Failed to load details');
+            }
+            const ts = res.timesheet || res;
+            const weekStart = ts.week_start || '--';
+            const weekEnd = ts.week_end || '--';
+            const totalHours = (ts.total_hours !== undefined && ts.total_hours !== null) ? Number(ts.total_hours).toFixed(2) : '0.00';
+            const status = ts.status || 'Submitted';
+            const pmStatus = ts.pm_status || 'N/A';
+            const rmStatus = ts.rm_status || 'Pending RM Approval';
+            const entries = Array.isArray(ts.daily_entries) ? ts.daily_entries : [];
+
+            let rowsHtml = '';
+            if (entries.length > 0) {
+                rowsHtml = entries.map((entry, idx) => `
+                    <tr>
+                        <td class="text-center text-secondary fw-semibold">${idx + 1}</td>
+                        <td class="text-nowrap">
+                            <div class="fw-bold text-dark">${escapeMyTsHtml(entry.date_formatted || entry.date || '--')}</div>
+                            <small class="text-muted">${escapeMyTsHtml(entry.day_name || '')}</small>
+                        </td>
+                        <td>
+                            <span class="badge bg-light text-dark border fw-semibold">${escapeMyTsHtml(entry.project_name || 'Generals/ Others')}</span>
+                        </td>
+                        <td>${escapeMyTsHtml(entry.task_description || 'General work task')}</td>
+                        <td class="text-center text-nowrap text-muted small">
+                            ${escapeMyTsHtml(entry.start_time || '00:00')} – ${escapeMyTsHtml(entry.end_time || '00:00')}
+                        </td>
+                        <td class="text-center fw-bold text-dark text-nowrap">${Number(entry.hours_worked || 0).toFixed(2)} hrs</td>
+                        <td class="text-center text-nowrap">
+                            <span class="badge bg-${getStatusColor(entry.status)} px-2 py-1">${escapeMyTsHtml(entry.status || 'Submitted')}</span>
+                        </td>
+                    </tr>
+                `).join('');
+            } else {
+                rowsHtml = `
+                    <tr>
+                        <td class="text-center text-secondary fw-semibold">1</td>
+                        <td class="text-nowrap fw-semibold">${escapeMyTsHtml(weekStart)}</td>
+                        <td><span class="badge bg-light text-dark border fw-semibold">${escapeMyTsHtml(ts.project_name || 'Generals/ Others')}</span></td>
+                        <td>${escapeMyTsHtml(ts.task_description || ts.progress_description || 'Weekly submission')}</td>
+                        <td class="text-center text-muted small">--</td>
+                        <td class="text-center fw-bold">${totalHours} hrs</td>
+                        <td class="text-center"><span class="badge bg-${getStatusColor(status)}">${escapeMyTsHtml(status)}</span></td>
+                    </tr>
+                `;
+            }
+
+            modalBody.innerHTML = `
+                <div class="row g-3 mb-4">
+                    <div class="col-md-4">
+                        <div class="p-3 bg-light border rounded-3 h-100">
+                            <small class="text-muted text-uppercase fw-bold d-block mb-1">Week Duration</small>
+                            <div class="fw-bold text-primary fs-6">
+                                <i class="far fa-calendar-alt me-1"></i>${escapeMyTsHtml(weekStart)} – ${escapeMyTsHtml(weekEnd)}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 bg-light border rounded-3 h-100">
+                            <small class="text-muted text-uppercase fw-bold d-block mb-1">Weekly Total &amp; Overall Status</small>
+                            <div class="d-flex align-items-center justify-content-between">
+                                <span class="fw-bold text-dark fs-5">${totalHours} hrs</span>
+                                <span class="badge bg-${getStatusColor(status)} px-2 py-1">${escapeMyTsHtml(status)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 bg-light border rounded-3 h-100 small">
+                            <small class="text-muted text-uppercase fw-bold d-block mb-1">Verification Trail</small>
+                            <div class="mb-1"><strong>PM:</strong> <span class="text-dark">${escapeMyTsHtml(pmStatus)}</span></div>
+                            <div><strong>RM:</strong> <span class="text-dark">${escapeMyTsHtml(rmStatus)}</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <h6 class="fw-bold text-dark mb-2">
+                    <i class="fas fa-list-ul me-1 text-primary"></i> Date-Wise Timesheet Entries
+                </h6>
+                <div class="table-responsive border rounded-3">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr class="small text-uppercase text-secondary">
+                                <th class="text-center" style="width: 50px;">Sl.</th>
+                                <th>Date</th>
+                                <th>Project</th>
+                                <th>Task / Output Description</th>
+                                <th class="text-center">Timings</th>
+                                <th class="text-center">Hours</th>
+                                <th class="text-center">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsHtml}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        })
+        .catch(error => {
+            console.error('Error loading timesheet details:', error);
+            modalBody.innerHTML = '<div class="alert alert-danger mb-0">Unable to load timesheet details. Please try again.</div>';
+        });
 }
 
 document.addEventListener('click', function(e) {
@@ -272,4 +527,4 @@ document.addEventListener('click', function(e) {
     }
 });
 </script>
-{% endblock %} 
+{% endblock %}

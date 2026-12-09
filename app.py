@@ -743,20 +743,44 @@ def is_non_working_day(d):
     """Check if date is Sunday, 2nd Saturday, or a Holiday"""
     return is_sunday(d) or is_second_saturday(d) or is_declared_holiday(d)
 
+NON_PROJECT_TIMESHEET_LABELS = {
+    'others',
+    'other',
+    'general',
+    'generals/ others',
+    'generals / others',
+    'general/others',
+    'general / non-project',
+    'non-project',
+    'n/a',
+}
+
+
+def is_non_project_label(label):
+    """Return True when a project label represents general/non-project work."""
+    if not label:
+        return True
+    return str(label).strip().lower() in NON_PROJECT_TIMESHEET_LABELS
+
+
 def is_submission_time_allowed(target_date):
     """
     Enforces timesheet submission constraints:
-    - Sundays, 2nd Saturdays, and Declared Holidays are disabled and cannot be submitted.
-    - Future dates cannot be submitted.
+    - Past months are locked (disabled for adding).
+    - Current month past working days can be submitted anytime.
     - Today's timesheet submission opens at 4:30 PM (16:30 IST) onwards.
-    - Past dates can be submitted anytime.
+    - Sundays, 2nd Saturdays, Declared Holidays, and future dates are disabled.
     Returns (allowed: bool, reason: str)
     """
     now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
     today_ist = now_ist.date()
+    month_start_ist = today_ist.replace(day=1)
 
     if target_date > today_ist:
         return False, "Future dates cannot be logged."
+
+    if target_date < month_start_ist:
+        return False, f"Past month dates ({target_date.strftime('%b %Y')}) are disabled and cannot be added."
 
     if is_sunday(target_date):
         return False, "Timesheet submission is disabled for Sundays (Weekly Off)."
@@ -1101,7 +1125,7 @@ class Timesheet(db.Model):
     employee_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=False)
     task_id = db.Column(db.Integer, db.ForeignKey('task.id'), nullable=True)
     project_id = db.Column(db.Integer, db.ForeignKey('job_indent.id'), nullable=True)
-    project_name = db.Column(db.Text, default='Others')
+    project_name = db.Column(db.Text, default='Generals/ Others')
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     start_time = db.Column(db.String(20), nullable=True)
     end_time = db.Column(db.String(20), nullable=True)
@@ -5882,7 +5906,7 @@ def get_employee_timesheet_context(user, selected_date_str=None, mode='view'):
     ih_m = int(round((idle_hours - ih_h) * 60))
     formatted_idle_hours = f"{ih_h:02d}:{ih_m:02d}"
 
-    # Assigned and Available Projects (Only approved Job Cards permitted for timesheet logging)
+    # Assigned Projects only (employees with no assigned projects see only 'Generals/ Others')
     assigned_projects = []
     seen_ids = set()
     for t in getattr(user, 'tasks_assigned', []):
@@ -5898,21 +5922,20 @@ def get_employee_timesheet_context(user, selected_date_str=None, mode='view'):
                 })
                 seen_ids.add(p.id)
 
-    # General projects available for logging must also have an approved Job Card
-    all_indents = JobIndent.query.filter(
-        JobIndent.status.in_(['Approved', 'In Progress', 'Active'])
-    ).order_by(JobIndent.project_name.asc()).all()
+    if getattr(user, 'role', None) == 'PM':
+        managed_indents = JobIndent.query.filter_by(project_manager_id=user.id).order_by(JobIndent.project_name.asc()).all()
+        for p in managed_indents:
+            if p.job_card and p.job_card.status == 'Approved' and p.status not in ['Archived', 'Pending Approval', 'Draft'] and p.id not in seen_ids:
+                assigned_projects.append({
+                    'id': p.id,
+                    'name': p.project_name,
+                    'file_number': p.file_number or '',
+                    'client': p.client_name or '',
+                    'is_assigned': True
+                })
+                seen_ids.add(p.id)
+
     other_projects = []
-    for p in all_indents:
-        if p.job_card and p.job_card.status == 'Approved' and p.id not in seen_ids:
-            other_projects.append({
-                'id': p.id,
-                'name': p.project_name,
-                'file_number': p.file_number or '',
-                'client': p.client_name or '',
-                'is_assigned': False
-            })
-            seen_ids.add(p.id)
 
     now_hour = now_ist.hour
     if now_hour < 12:
@@ -5927,6 +5950,7 @@ def get_employee_timesheet_context(user, selected_date_str=None, mode='view'):
     return {
         'greeting': greeting,
         'today_date': today_obj.strftime('%Y-%m-%d'),
+        'month_start_date': today_obj.replace(day=1).strftime('%Y-%m-%d'),
         'today_formatted': today_obj.strftime('%d-%m-%Y'),
         'now_is_after_430': now_is_after_430,
         'is_submission_allowed': allowed,
@@ -5957,6 +5981,12 @@ def log_timesheet():
         abort(403)
 
     if request.method == 'POST':
+        is_ajax = (
+            request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+            or request.is_json
+            or 'application/json' in (request.headers.get('Accept') or '')
+        )
+
         date_str = request.form.get('date', '').strip()
         timesheet_date = None
         for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y'):
@@ -5966,11 +5996,13 @@ def log_timesheet():
             except ValueError:
                 pass
         if not timesheet_date:
-            timesheet_date = date.today()
+            timesheet_date = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
 
-        # Enforce timesheet submission constraints (Sundays, 2nd Saturdays, Holidays, and 4:30 PM rule for today)
+        # Enforce timesheet submission constraints (past months locked, future dates locked, holidays/weekends, 4:30 PM rule)
         allowed, reason = is_submission_time_allowed(timesheet_date)
         if not allowed:
+            if is_ajax:
+                return jsonify({'success': False, 'error': reason}), 400
             flash(reason, 'danger')
             return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
 
@@ -5983,7 +6015,7 @@ def log_timesheet():
         if not descriptions:
             idx = 0
             while f'project_{idx}' in request.form or f'task_desc_{idx}' in request.form or f'task_description_{idx}' in request.form:
-                projects.append(request.form.get(f'project_{idx}', 'Others'))
+                projects.append(request.form.get(f'project_{idx}', 'Generals/ Others'))
                 descriptions.append(request.form.get(f'task_description_{idx}') or request.form.get(f'task_desc_{idx}', ''))
                 start_times.append(request.form.get(f'start_time_{idx}', ''))
                 end_times.append(request.form.get(f'end_time_{idx}', ''))
@@ -5992,10 +6024,12 @@ def log_timesheet():
 
         entries_added = []
         day_total = 0.0
+        concerned_pm_ids = set()
+        linked_task_id = None
 
         for i in range(len(descriptions)):
             desc = clean_plain_text(descriptions[i]) if descriptions[i] else ''
-            p_val = clean_plain_text(projects[i]) if i < len(projects) else 'Others'
+            p_val = clean_plain_text(projects[i]) if i < len(projects) else 'Generals/ Others'
             st = clean_plain_text(start_times[i]) if i < len(start_times) else ''
             et = clean_plain_text(end_times[i]) if i < len(end_times) else ''
             raw_h = hours_list[i].strip() if i < len(hours_list) else ''
@@ -6003,8 +6037,25 @@ def log_timesheet():
             if not desc and not st and not et:
                 continue
 
+            if not desc:
+                err_msg = f"Row #{i + 1}: Please enter a Task / Output Description."
+                if is_ajax:
+                    return jsonify({'success': False, 'error': err_msg}), 400
+                flash(err_msg, 'danger')
+                return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
+
             hrs = 0.0
-            if raw_h:
+            if st and et:
+                try:
+                    s_dt = datetime.strptime(st[:5], '%H:%M')
+                    e_dt = datetime.strptime(et[:5], '%H:%M')
+                    diff_sec = (e_dt - s_dt).total_seconds()
+                    if diff_sec > 0:
+                        hrs = diff_sec / 3600.0
+                except ValueError:
+                    hrs = 0.0
+
+            if hrs <= 0 and raw_h:
                 try:
                     if ':' in raw_h:
                         parts = raw_h.split(':')
@@ -6014,33 +6065,44 @@ def log_timesheet():
                 except ValueError:
                     hrs = 0.0
 
-            if hrs <= 0 and st and et:
-                try:
-                    s_dt = datetime.strptime(st, '%H:%M')
-                    e_dt = datetime.strptime(et, '%H:%M')
-                    diff_sec = (e_dt - s_dt).total_seconds()
-                    if diff_sec > 0:
-                        hrs = diff_sec / 3600.0
-                except ValueError:
-                    pass
-
             if hrs <= 0:
-                hrs = 1.0
+                err_msg = f"Row #{i + 1}: Please enter valid Start Time and End Time (End Time must be after Start Time)."
+                if is_ajax:
+                    return jsonify({'success': False, 'error': err_msg}), 400
+                flash(err_msg, 'danger')
+                return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
 
-            proj_name = p_val
+            proj_name = 'Generals/ Others' if is_non_project_label(p_val) else p_val
             proj_id = None
+            row_task_id = None
             if p_val and p_val.isdigit():
                 indent = JobIndent.query.get(int(p_val))
                 if indent:
                     proj_id = indent.id
                     proj_name = indent.project_name
+                    if indent.project_manager_id and indent.project_manager_id != current_user.id:
+                        concerned_pm_ids.add(indent.project_manager_id)
+                    if indent.job_card:
+                        user_task = next(
+                            (t for t in getattr(current_user, 'tasks_assigned', []) if t.job_card_id == indent.job_card.id),
+                            None
+                        )
+                        if user_task:
+                            row_task_id = user_task.id
+                        else:
+                            first_task = Task.query.filter_by(job_card_id=indent.job_card.id).first()
+                            if first_task:
+                                row_task_id = first_task.id
+                        if linked_task_id is None and row_task_id is not None:
+                            linked_task_id = row_task_id
 
-            formatted_st = st if len(st.split(':')) == 3 else (f"{st}:00" if st else "10:00:00")
-            formatted_et = et if len(et.split(':')) == 3 else (f"{et}:00" if et else "18:00:00")
+            formatted_st = st if len(st.split(':')) == 3 else (f"{st}:00" if st else "00:00:00")
+            formatted_et = et if len(et.split(':')) == 3 else (f"{et}:00" if et else "00:00:00")
 
             new_ts = Timesheet(
                 employee_id=current_user.id,
-                project_name=proj_name or 'Others',
+                task_id=row_task_id,
+                project_name=proj_name or 'Generals/ Others',
                 project_id=proj_id,
                 date=timesheet_date,
                 start_time=formatted_st,
@@ -6055,7 +6117,10 @@ def log_timesheet():
             day_total += hrs
 
         if not entries_added:
-            flash('Please enter at least one task or output description.', 'danger')
+            err_msg = 'Please enter at least one valid timesheet task row with timings.'
+            if is_ajax:
+                return jsonify({'success': False, 'error': err_msg}), 400
+            flash(err_msg, 'danger')
             return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
 
         # Sync with WeeklyTimesheet
@@ -6070,6 +6135,7 @@ def log_timesheet():
         if not weekly_ts:
             weekly_ts = WeeklyTimesheet(
                 employee_id=current_user.id,
+                task_id=linked_task_id,
                 week_start_date=week_start,
                 week_end_date=week_end,
                 total_hours=round(day_total, 2),
@@ -6080,9 +6146,47 @@ def log_timesheet():
         else:
             weekly_ts.total_hours = round((weekly_ts.total_hours or 0.0) + day_total, 2)
             weekly_ts.progress_description += f"\n- [{timesheet_date.strftime('%d-%m')}]: {summary_snippet}"
+            if not weekly_ts.task_id and linked_task_id:
+                weekly_ts.task_id = linked_task_id
 
+        # Commit daily and weekly timesheets first, then forward notifications safely
         db.session.commit()
-        flash(f'Timesheet for {timesheet_date.strftime("%d-%m-%Y")} submitted successfully!', 'success')
+
+        recipient_ids = set(concerned_pm_ids)
+        if getattr(current_user, 'manager_id', None) and current_user.manager_id != current_user.id:
+            recipient_ids.add(current_user.manager_id)
+
+        forwarded_names = []
+        emp_disp = current_user.clean_name or current_user.name
+        date_disp = timesheet_date.strftime('%d-%b-%Y')
+        for rec_id in recipient_ids:
+            rec_emp = Employee.query.get(rec_id)
+            if rec_emp and rec_emp.is_active:
+                rec_name = rec_emp.clean_name or rec_emp.name
+                forwarded_names.append(f"{rec_name} ({rec_emp.role})")
+                create_notification(
+                    rec_emp.id,
+                    'New Timesheet Submitted',
+                    f"{emp_disp} submitted {round(day_total, 2):.2f} hrs for {date_disp}. Pending review/verification.",
+                    'info'
+                )
+
+        d_h = int(day_total)
+        d_m = int(round((day_total - d_h) * 60))
+        formatted_day_total = f"{d_h:02d}:{d_m:02d}"
+        success_msg = f'Timesheet for {timesheet_date.strftime("%d-%m-%Y")} submitted successfully!'
+        if is_ajax:
+            return jsonify({
+                'success': True,
+                'date': timesheet_date.strftime('%Y-%m-%d'),
+                'formatted_date': timesheet_date.strftime('%d-%m-%Y'),
+                'total_hours': round(day_total, 2),
+                'formatted_hours': formatted_day_total,
+                'entries_count': len(entries_added),
+                'forwarded_to': forwarded_names,
+                'message': success_msg
+            })
+        flash(success_msg, 'success')
         return redirect(url_for('dashboard', date=timesheet_date.strftime('%Y-%m-%d')))
 
     # GET
@@ -6141,10 +6245,10 @@ def api_timesheet_day_details():
         result_entries.append({
             'id': e.id,
             'sl': idx,
-            'project': e.project_name or (e.project.project_name if e.project else 'Others'),
+            'project': ('Generals/ Others' if (not e.project_id and is_non_project_label(e.project_name)) else (e.project_name or (e.project.project_name if e.project else 'Generals/ Others'))),
             'task_description': e.progress_description,
-            'start_time': e.start_time or '10:00:00',
-            'end_time': e.end_time or '18:00:00',
+            'start_time': e.start_time or '00:00:00',
+            'end_time': e.end_time or '00:00:00',
             'total_hours': formatted_eh,
             'raw_hours': e.hours_worked,
             'status': e_status,
@@ -6235,6 +6339,7 @@ def api_timesheet_month_submissions():
         'sundays': sundays,
         'missing_dates': missing_dates,
         'today_str': today_str,
+        'month_start_str': today_ist.replace(day=1).strftime('%Y-%m-%d'),
         'now_is_after_430': now_is_after_430
     })
 
@@ -10728,20 +10833,137 @@ def my_timesheets():
         return redirect(url_for('dashboard'))
 
     page = request.args.get('page', 1, type=int)
-    per_page = 20
-    
+    per_page = 10
+
     timesheets = WeeklyTimesheet.query.filter_by(employee_id=current_user.id)\
-        .order_by(WeeklyTimesheet.created_at.desc())\
+        .order_by(WeeklyTimesheet.week_start_date.desc(), WeeklyTimesheet.created_at.desc())\
         .paginate(page=page, per_page=per_page, error_out=False)
-    
-    # Calculate weekly hours summary
+
+    # Calculate weekly hours summary across all submitted weeks
     all_timesheets = WeeklyTimesheet.query.filter_by(employee_id=current_user.id)\
         .order_by(WeeklyTimesheet.week_start_date.desc()).all()
     weekly_summary = calculate_weekly_hours_summary(all_timesheets)
-    
-    return render_template('timesheets/my_timesheets.html', 
-                         timesheets=timesheets, 
-                         weekly_summary=weekly_summary)
+
+    # Build week-grouped breakdown split cleanly by date for the redesigned table
+    week_groups = []
+    seen_week_keys = set()
+    for wt in timesheets.items:
+        w_key = (wt.week_start_date, wt.week_end_date)
+        if w_key in seen_week_keys:
+            continue
+        seen_week_keys.add(w_key)
+
+        daily_entries = Timesheet.query.filter(
+            Timesheet.employee_id == current_user.id,
+            Timesheet.date >= wt.week_start_date,
+            Timesheet.date <= wt.week_end_date
+        ).order_by(Timesheet.date.asc(), Timesheet.id.asc()).all()
+
+        date_buckets = {}
+        for d_ts in daily_entries:
+            d_key = d_ts.date
+            if d_key not in date_buckets:
+                date_buckets[d_key] = {
+                    'date': d_key,
+                    'date_str': d_key.strftime('%d-%b-%Y'),
+                    'day_name': d_key.strftime('%a'),
+                    'entries': [],
+                    'projects': [],
+                    'hours': 0.0,
+                    'submitted_at': d_ts.created_at,
+                    'statuses': []
+                }
+            bucket = date_buckets[d_key]
+            p_label = (
+                'Generals/ Others'
+                if (not d_ts.project_id and is_non_project_label(d_ts.project_name))
+                else (d_ts.project_name or (d_ts.project.project_name if d_ts.project else 'Generals/ Others'))
+            )
+            if p_label not in bucket['projects']:
+                bucket['projects'].append(p_label)
+            bucket['entries'].append({
+                'id': d_ts.id,
+                'project': p_label,
+                'task_description': d_ts.progress_description or 'General work task',
+                'start_time': (d_ts.start_time or '00:00:00')[:5],
+                'end_time': (d_ts.end_time or '00:00:00')[:5],
+                'hours_worked': round(float(d_ts.hours_worked or 0.0), 2),
+                'status': d_ts.status or 'Not Verified',
+                'rm_status': d_ts.rm_status or 'Not Verified',
+            })
+            bucket['hours'] = round(bucket['hours'] + float(d_ts.hours_worked or 0.0), 2)
+            if d_ts.created_at and (not bucket['submitted_at'] or d_ts.created_at > bucket['submitted_at']):
+                bucket['submitted_at'] = d_ts.created_at
+            eff_status = d_ts.status if d_ts.status in ('CEO Approved', 'HR Approved', 'PM Approved', 'Verified', 'Approved', 'Rejected') else (
+                d_ts.rm_status if d_ts.rm_status in ('Verified', 'Approved', 'CEO Approved', 'Rejected') else (wt.status or 'Submitted')
+            )
+            bucket['statuses'].append(eff_status)
+
+        date_rows = []
+        for d_key in sorted(date_buckets.keys()):
+            b = date_buckets[d_key]
+            if 'Rejected' in b['statuses']:
+                row_status = 'Rejected'
+            elif all(s in APPROVED_TIMESHEET_STATUSES for s in b['statuses']):
+                row_status = b['statuses'][0]
+            else:
+                row_status = b['statuses'][0] if b['statuses'] else (wt.status or 'Submitted')
+            date_rows.append({
+                'date': b['date'],
+                'date_str': b['date_str'],
+                'day_name': b['day_name'],
+                'projects': b['projects'],
+                'entries': b['entries'],
+                'hours': b['hours'],
+                'status': row_status,
+                'submitted_at': b['submitted_at'] or wt.created_at,
+            })
+
+        if not date_rows:
+            fallback_proj = (
+                wt.task.job_card.indent.project_name
+                if (wt.task and wt.task.job_card and wt.task.job_card.indent)
+                else 'Generals/ Others'
+            )
+            date_rows.append({
+                'date': wt.week_start_date,
+                'date_str': wt.week_start_date.strftime('%d-%b-%Y'),
+                'day_name': wt.week_start_date.strftime('%a'),
+                'projects': [fallback_proj],
+                'entries': [{
+                    'id': wt.id,
+                    'project': fallback_proj,
+                    'task_description': wt.progress_description or 'Weekly submission',
+                    'start_time': '--:--',
+                    'end_time': '--:--',
+                    'hours_worked': round(float(wt.total_hours or 0.0), 2),
+                    'status': wt.status or 'Submitted',
+                    'rm_status': wt.status or 'Submitted',
+                }],
+                'hours': round(float(wt.total_hours or 0.0), 2),
+                'status': wt.status or 'Submitted',
+                'submitted_at': wt.created_at,
+            })
+
+        working_days = calculate_working_days_in_week(wt.week_start_date)
+        expected_hours = working_days * 8
+        week_total_hours = round(sum(r['hours'] for r in date_rows), 2)
+        week_groups.append({
+            'id': wt.id,
+            'week_start': wt.week_start_date,
+            'week_end': wt.week_end_date,
+            'week_label': f"{wt.week_start_date.strftime('%d %b')} – {wt.week_end_date.strftime('%d %b, %Y')}",
+            'total_hours': week_total_hours,
+            'expected_hours': expected_hours,
+            'status': wt.status or 'Submitted',
+            'days_count': len(date_rows),
+            'date_rows': date_rows,
+        })
+
+    return render_template('timesheets/my_timesheets.html',
+                         timesheets=timesheets,
+                         weekly_summary=weekly_summary,
+                         week_groups=week_groups)
 
 @app.route('/timesheet/edit/<int:timesheet_id>', methods=['GET', 'POST'])
 @login_required
@@ -11420,13 +11642,15 @@ def trigger_auto_submit():
 @app.route('/api/timesheet/<int:timesheet_id>/details')
 @login_required
 def api_timesheet_details(timesheet_id):
-    """API endpoint to get detailed timesheet information and dual PM/RM verification status"""
-    if current_user.role not in ['HR', 'MD', 'PM'] and not current_user.has_hr_permission('timesheet_review'):
-        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
-    
+    """API endpoint to get detailed timesheet information, date-wise entries, and dual PM/RM verification status"""
     timesheet = WeeklyTimesheet.query.get_or_404(timesheet_id)
+    is_owner = (timesheet.employee_id == current_user.id)
+    if (not is_owner and current_user.role not in ['HR', 'MD', 'PM']
+            and not current_user.has_hr_permission('timesheet_review')):
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+
     emp = timesheet.employee
-    
+
     # Project and Task details
     has_project = bool(timesheet.task and timesheet.task.job_card and timesheet.task.job_card.indent)
     if has_project:
@@ -11435,10 +11659,52 @@ def api_timesheet_details(timesheet_id):
         pm_employee = timesheet.task.job_card.indent.project_manager
         pm_name = (pm_employee.clean_name or pm_employee.name) if pm_employee else "Assigned Project Manager"
     else:
-        project_name = "General / Non-Project"
+        project_name = "Generals/ Others"
         task_description = timesheet.progress_description or "General Work Tasks"
         pm_employee = None
         pm_name = "N/A (Non-Project)"
+
+    # Build date-wise breakdown inside this week for weekly dialog inspection
+    week_daily_rows = Timesheet.query.filter(
+        Timesheet.employee_id == emp.id,
+        Timesheet.date >= timesheet.week_start_date,
+        Timesheet.date <= timesheet.week_end_date
+    ).order_by(Timesheet.date.asc(), Timesheet.id.asc()).all()
+
+    daily_entries_payload = []
+    for d_ts in week_daily_rows:
+        d_proj = (
+            'Generals/ Others'
+            if (not d_ts.project_id and is_non_project_label(d_ts.project_name))
+            else (d_ts.project_name or (d_ts.project.project_name if d_ts.project else 'Generals/ Others'))
+        )
+        d_has_proj = bool(d_ts.project_id or d_ts.task_id or not is_non_project_label(d_ts.project_name))
+        d_pm_ok = True if not d_has_proj else (d_ts.status in APPROVED_TIMESHEET_STATUSES)
+        d_rm_ok = (d_ts.rm_status in APPROVED_TIMESHEET_STATUSES) or (d_ts.status in ('HR Approved', 'CEO Approved'))
+        if d_ts.status == 'Rejected' or d_ts.rm_status == 'Rejected':
+            d_eff_status = 'Rejected'
+        elif d_pm_ok and d_rm_ok:
+            d_eff_status = d_ts.status if d_ts.status in ('CEO Approved', 'HR Approved') else 'Approved'
+        elif d_ts.status in ('PM Approved', 'Verified'):
+            d_eff_status = 'PM Approved'
+        else:
+            d_eff_status = timesheet.status or d_ts.status or 'Submitted'
+
+        daily_entries_payload.append({
+            'id': d_ts.id,
+            'date': d_ts.date.strftime('%Y-%m-%d'),
+            'date_formatted': d_ts.date.strftime('%d-%b-%Y'),
+            'day_name': d_ts.date.strftime('%A'),
+            'project_name': d_proj,
+            'task_description': d_ts.progress_description or 'General work task',
+            'start_time': (d_ts.start_time or '00:00:00')[:5],
+            'end_time': (d_ts.end_time or '00:00:00')[:5],
+            'hours_worked': round(float(d_ts.hours_worked or 0.0), 2),
+            'status': d_eff_status,
+            'pm_status': 'N/A (Non-Project)' if not d_has_proj else ('Approved by PM' if d_pm_ok else 'Pending PM'),
+            'rm_status': 'Rejected' if d_ts.rm_status == 'Rejected' else ('Approved by RM' if d_rm_ok else 'Pending RM'),
+            'submitted_at': d_ts.created_at.strftime('%d-%b-%Y %H:%M') if d_ts.created_at else '',
+        })
     
     # PM Verification Evaluation
     if not has_project:
@@ -11529,10 +11795,11 @@ def api_timesheet_details(timesheet_id):
         'rm_status': rm_status,
         'rm_approved': rm_approved,
         'rm_approved_at': rm_approved_at,
-        'is_fully_approved': (pm_approved and rm_approved)
+        'is_fully_approved': (pm_approved and rm_approved),
+        'daily_entries': daily_entries_payload,
     }
-    
-    return jsonify({'success': True, 'timesheet': timesheet_data})
+
+    return jsonify({'success': True, 'timesheet': timesheet_data, **timesheet_data})
 
 @app.route('/timesheet/view/<int:timesheet_id>', methods=['GET'])
 @login_required
@@ -12135,11 +12402,15 @@ def api_executive_employee_drilldown(emp_id):
 
     for ts in timesheets:
         submitted_dates_map[ts.date].append(ts)
-        proj_name = ts.project_name or (ts.project.project_name if ts.project else (ts.task.job_card.indent.project_name if (ts.task and ts.task.job_card and ts.task.job_card.indent) else 'Others'))
+        proj_name = (
+            'Generals/ Others'
+            if (not ts.project_id and is_non_project_label(ts.project_name))
+            else (ts.project_name or (ts.project.project_name if ts.project else (ts.task.job_card.indent.project_name if (ts.task and ts.task.job_card and ts.task.job_card.indent) else 'Generals/ Others')))
+        )
         task_desc = ts.progress_description or (ts.task.description if ts.task else 'Project Task / Output')
 
         # Two-tier verification status logic
-        has_project = bool(ts.project_id or ts.task_id or (ts.project_name and ts.project_name != 'Others'))
+        has_project = bool(ts.project_id or ts.task_id or (ts.project_name and not is_non_project_label(ts.project_name)))
 
         # PM verification status
         if has_project:
@@ -12912,7 +13183,7 @@ def api_ceo_employee_profile(emp_id):
         desc_lower = (ts.progress_description or '').strip().lower()
         if p_lower in ('leave', 'on leave', 'casual leave', 'sick leave', 'earned leave') or desc_lower in ('leave', 'on leave'):
             return 'leave'
-        if ts.project_id or ts.task_id or (pname and p_lower not in ('others', 'other', 'general', 'general / non-project', 'non-project', 'n/a')):
+        if ts.project_id or ts.task_id or (pname and not is_non_project_label(pname)):
             return 'project'
         return 'general'
 

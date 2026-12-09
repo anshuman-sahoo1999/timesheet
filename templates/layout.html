@@ -1905,8 +1905,8 @@
             </div>
             {% endif %}
 
+            {% if current_user.role in ['Admin', 'HR'] %}
             <!-- Tab: Delegation of Work -->
-            {% if current_user.role in ['Admin', 'MD', 'HR'] %}
             <div class="nav-item-tab">
                 <a class="nav-tab-link {{ 'active' if request.endpoint == 'hr_dashboard' and request.args.get('tab') == 'delegation' }}"
                     href="{{ url_for('dashboard') }}#delegation"

@@ -395,7 +395,7 @@
         .sub-nav-menu {
             display: flex;
             flex-direction: column;
-            padding-left: 36px;
+            padding-left: 20px;
             padding-top: 4px;
             gap: 3px;
         }
@@ -403,14 +403,34 @@
         .sub-nav-link {
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            padding: 7px 12px;
+            justify-content: flex-start;
+            gap: 10px;
+            padding: 8px 12px;
             color: #8da2ba;
             text-decoration: none;
             font-size: 0.81rem;
             font-weight: 500;
             border-radius: 6px;
             transition: var(--transition);
+        }
+
+        .sub-nav-link > i {
+            width: 16px;
+            text-align: center;
+            flex-shrink: 0;
+            margin-right: 0 !important;
+        }
+
+        .sub-nav-link > span:first-of-type {
+            flex: 1;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .sub-nav-link .count-badge {
+            margin-left: auto;
         }
 
         .sub-nav-link:hover {
@@ -1830,45 +1850,51 @@
             {% endif %}
 
             <!-- Tab: Master Management (Accordion Sub-Tabs) -->
-            {% if current_user.role in ['Admin', 'MD', 'HR'] or current_user.has_hr_permission('master_management') %}
+            {% set is_master_nav_active = ('master' in (request.endpoint or '') or 'hierarchy' in (request.endpoint or '') or 'expenditure' in (request.endpoint or '') or 'work_code' in (request.endpoint or '')) %}
+            {% if current_user.role in ['Admin', 'ADMIN', 'MD', 'HR'] or current_user.has_hr_permission('master_management') %}
             <div class="nav-item-tab">
-                <a class="nav-tab-link {{ 'active' if 'master' in request.endpoint or 'hierarchy' in request.endpoint }}"
+                <a class="nav-tab-link {{ 'active' if is_master_nav_active else '' }}"
                     data-bs-toggle="collapse" href="#subnavMasters" role="button"
-                    aria-expanded="{{ 'true' if 'master' in request.endpoint or 'hierarchy' in request.endpoint else 'false' }}">
+                    aria-expanded="{{ 'true' if is_master_nav_active else 'false' }}">
                     <div class="nav-tab-left">
                         <i class="fas fa-clipboard-list nav-icon text-warning"></i>
                         <span>Master Management</span>
                     </div>
                     <i class="fas fa-chevron-right nav-chevron"></i>
                 </a>
-                <div class="collapse {{ 'show' if 'master' in request.endpoint or 'hierarchy' in request.endpoint else '' }}"
+                <div class="collapse {{ 'show' if is_master_nav_active else '' }}"
                     id="subnavMasters">
                     <div class="sub-nav-menu">
                         <a href="{{ url_for('department_master') }}"
-                            class="sub-nav-link {{ 'active' if request.endpoint == 'department_master' }}">
-                            <i class="fas fa-building me-2 small opacity-75"></i><span>Department Master</span>
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'department_master' else '' }}">
+                            <i class="fas fa-building small opacity-75"></i><span>Department Master</span>
                         </a>
                         <a href="{{ url_for('subdepartment_master') }}"
-                            class="sub-nav-link {{ 'active' if request.endpoint == 'subdepartment_master' }}">
-                            <i class="fas fa-network-wired me-2 small opacity-75"></i><span>Sub-department Master</span>
-                        </a>
-                        <a href="{{ url_for('grade_salary_master') }}"
-                            class="sub-nav-link {{ 'active' if request.endpoint == 'grade_salary_master' }}">
-                            <i class="fas fa-money-check-alt me-2 small opacity-75"></i><span>Grade & Salary
-                                Master</span>
-                        </a>
-                        <a href="{{ url_for('expenditure_categories') }}"
-                            class="sub-nav-link {{ 'active' if request.endpoint == 'expenditure_categories' }}">
-                            <i class="fas fa-tags me-2 small opacity-75"></i><span>Expenditure Categories</span>
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'subdepartment_master' else '' }}">
+                            <i class="fas fa-network-wired small opacity-75"></i><span>Sub-department Master</span>
                         </a>
                         <a href="{{ url_for('reporting_hierarchy') }}"
-                            class="sub-nav-link {{ 'active' if request.endpoint == 'reporting_hierarchy' }}">
-                            <i class="fas fa-sitemap me-2 small opacity-75"></i><span>Reporting Hierarchy</span>
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'reporting_hierarchy' else '' }}">
+                            <i class="fas fa-sitemap small opacity-75"></i><span>Reporting Hierarchy</span>
+                        </a>
+                        <a href="{{ url_for('grade_salary_master') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'grade_salary_master' else '' }}">
+                            <i class="fas fa-money-check-alt small opacity-75"></i><span>Grade &amp; Salary Master</span>
+                        </a>
+                        <a href="{{ url_for('work_code_master') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'work_code_master' else '' }}">
+                            <i class="fas fa-briefcase small opacity-75"></i><span>Work Code Master</span>
                         </a>
                         <a href="{{ url_for('holiday_master') }}"
-                            class="sub-nav-link {{ 'active' if request.endpoint == 'holiday_master' }}">
-                            <i class="fas fa-calendar-alt me-2 small opacity-75"></i><span>Holiday Master</span>
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'holiday_master' else '' }}">
+                            <i class="fas fa-calendar-alt small opacity-75"></i><span>Holiday Master</span>
                         </a>
+                        {% if current_user.role in ['Admin', 'ADMIN', 'MD', 'IT', 'IT_ADMIN'] %}
+                        <a href="{{ url_for('expenditure_categories') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'expenditure_categories' else '' }}">
+                            <i class="fas fa-tags small opacity-75"></i><span>Expenditure Categories</span>
+                        </a>
+                        {% endif %}
                     </div>
                 </div>
             </div>

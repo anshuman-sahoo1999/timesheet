@@ -7849,8 +7849,6 @@ def dashboard():
         ).order_by(Employee.name).all()
 
         other_employees = []
-        root_departments = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name.asc()).all()
-        work_codes_list = _get_all_work_codes_serialized()
 
         return render_template('dashboards/hr_dashboard.html',
                              employees=employees,
@@ -7862,9 +7860,7 @@ def dashboard():
                              all_timesheets=all_timesheets,
                              attendance_data=attendance_data,
                              hr_team_members=hr_team_members,
-                             other_employees=other_employees,
-                             departments=root_departments,
-                             work_codes=work_codes_list)
+                             other_employees=other_employees)
 
     elif current_user.role in ['FINANCE', 'Finance']:
         # Finance Dashboard - Comprehensive Project Budget & Actuals Tracker
@@ -14954,8 +14950,25 @@ def api_timesheets_top_submitters():
 # ==============================================================================
 def _can_manage_work_codes():
     return (
-        current_user.role in ['HR', 'Admin', 'ADMIN', 'IT', 'IT_ADMIN']
+        current_user.role in ['HR', 'MD', 'Admin', 'ADMIN', 'IT', 'IT_ADMIN']
         or current_user.has_hr_permission('master_management')
+    )
+
+
+@app.route('/masters/work-codes', methods=['GET'])
+@login_required
+@nocache
+def work_code_master():
+    if not _can_manage_work_codes():
+        flash('Unauthorized access to Work Code Master.', 'danger')
+        return redirect(url_for('dashboard'))
+    _ensure_work_code_tables()
+    root_depts = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name.asc()).all()
+    work_codes_list = _get_all_work_codes_serialized()
+    return render_template(
+        'masters/work_codes.html',
+        departments=root_depts,
+        work_codes=work_codes_list,
     )
 
 

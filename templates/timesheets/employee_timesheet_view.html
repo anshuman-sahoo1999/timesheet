@@ -1036,14 +1036,28 @@
                             <!-- Default Row 1 -->
                             <tr class="entry-row">
                                 <td data-label="Project">
+                                    {% set total_dd_options = (assigned_projects|length if assigned_projects else 0) + (work_codes|length if work_codes else 0) %}
                                     <select class="form-select project-dropdown" name="project[]" required>
-                                        <option value="Generals/ Others" selected>Generals/ Others</option>
-                                        {% if assigned_projects %}
-                                        <optgroup label="Assigned Projects">
-                                            {% for p in assigned_projects %}
-                                            <option value="{{ p.id }}">{{ p.name }}</option>
-                                            {% endfor %}
-                                        </optgroup>
+                                        {% if total_dd_options == 0 %}
+                                        <option value="" disabled selected>-- No Project / Work Code Mapped (Contact HR) --</option>
+                                        {% else %}
+                                            {% if total_dd_options > 1 %}
+                                            <option value="" disabled selected>-- Select Project / Work Code --</option>
+                                            {% endif %}
+                                            {% if assigned_projects %}
+                                            <optgroup label="Assigned Projects">
+                                                {% for p in assigned_projects %}
+                                                <option value="{{ p.id }}" {{ 'selected' if total_dd_options == 1 else '' }}>{{ p.name }}</option>
+                                                {% endfor %}
+                                            </optgroup>
+                                            {% endif %}
+                                            {% if work_codes %}
+                                            <optgroup label="Department Work Codes">
+                                                {% for wc in work_codes %}
+                                                <option value="wc:{{ wc.id }}" {{ 'selected' if total_dd_options == 1 else '' }}>{{ wc.name }}</option>
+                                                {% endfor %}
+                                            </optgroup>
+                                            {% endif %}
                                         {% endif %}
                                     </select>
                                 </td>
@@ -1929,9 +1943,9 @@
             const firstRow = entryRowsContainer.querySelector('.entry-row');
             const newRow = firstRow.cloneNode(true);
 
-            // Reset inputs to 00:00 default & Generals/ Others
+            // Reset inputs to 00:00 default & clean Project / Work Code default
             const projSel = newRow.querySelector('.project-dropdown');
-            if (projSel) projSel.value = 'Generals/ Others';
+            if (projSel) projSel.selectedIndex = 0;
             newRow.querySelector('input[name="task_description[]"]').value = '';
             newRow.querySelector('.time-start').value = '00:00';
             newRow.querySelector('.time-end').value = '00:00';
@@ -2019,6 +2033,11 @@
                 const etVal = etEl ? etEl.value : '';
                 const calc = calculateRowDuration(stVal, etVal);
 
+                if (!sel || !sel.value) {
+                    alert(`Row #${idx + 1}: Please select an Assigned Project or Department Work Code.`);
+                    if (sel) sel.focus();
+                    return;
+                }
                 if (!descVal) {
                     alert(`Row #${idx + 1}: Please enter a Task / Output Description.`);
                     if (descEl) descEl.focus();
@@ -2030,7 +2049,7 @@
                     return;
                 }
 
-                const projText = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : 'Generals/ Others';
+                const projText = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : 'Work Code';
                 previewItems.push({
                     sl: idx + 1,
                     project: projText,

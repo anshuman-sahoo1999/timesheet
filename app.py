@@ -752,15 +752,40 @@ NON_PROJECT_TIMESHEET_LABELS = {
     'general/others',
     'general / non-project',
     'non-project',
+    'available to work',
     'n/a',
 }
 
 
-def is_non_project_label(label):
-    """Return True when a project label represents general/non-project work."""
+def is_non_project_label(label, work_code_id=None):
+    """Return True when a project label or FK represents a non-project Work Code."""
+    if work_code_id is not None:
+        return True
     if not label:
         return True
-    return str(label).strip().lower() in NON_PROJECT_TIMESHEET_LABELS
+    clean = str(label).strip().lower()
+    if clean in NON_PROJECT_TIMESHEET_LABELS:
+        return True
+    try:
+        wc = WorkCodeMaster.query.filter(func.lower(WorkCodeMaster.name) == clean).first()
+        if wc is not None:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _resolve_ts_display_label(ts_obj):
+    """Display Work Code name or Project name cleanly without overwriting custom HR Work Codes."""
+    wc_id = getattr(ts_obj, 'work_code_id', None)
+    if wc_id:
+        wc_obj = getattr(ts_obj, 'work_code', None)
+        return (wc_obj.name if wc_obj else None) or ts_obj.project_name or 'Generals/ Others'
+    if not ts_obj.project_id and is_non_project_label(ts_obj.project_name):
+        if ts_obj.project_name and ts_obj.project_name.strip().lower() not in ('others', 'other', 'general', 'general / non-project', 'non-project', 'n/a'):
+            return ts_obj.project_name
+        return 'Generals/ Others'
+    return ts_obj.project_name or (ts_obj.project.project_name if ts_obj.project else 'Generals/ Others')
 
 
 def is_submission_time_allowed(target_date):
@@ -1119,12 +1144,36 @@ class WeeklyTimesheet(db.Model):
     task = db.relationship('Task', backref='weekly_timesheets')
     approved_by = db.relationship('Employee', foreign_keys=[approved_by_id])
 
-# Timesheet Model supporting daily calendar, start/end time, output descriptions, and RM verification
+work_code_departments = db.Table(
+    'work_code_departments',
+    db.Column('work_code_id', db.Integer, db.ForeignKey('work_code_master.id', ondelete='CASCADE'), primary_key=True),
+    db.Column('department_id', db.Integer, db.ForeignKey('department.id', ondelete='CASCADE'), primary_key=True),
+)
+
+
+class WorkCodeMaster(db.Model):
+    """HR-managed non-project Work Codes scoped to specific Departments."""
+    __tablename__ = 'work_code_master'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), unique=True, nullable=False)
+    description = db.Column(db.String(255), nullable=True)
+    is_atw = db.Column(db.Boolean, default=False)
+    only_when_unassigned = db.Column(db.Boolean, default=True)
+    is_active = db.Column(db.Boolean, default=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    departments = db.relationship('Department', secondary=work_code_departments, lazy='joined')
+    created_by = db.relationship('Employee', foreign_keys=[created_by_id])
+
+
+# Timesheet Model supporting daily calendar, start/end time, output descriptions, Work Codes, and RM verification
 class Timesheet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     employee_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=False)
     task_id = db.Column(db.Integer, db.ForeignKey('task.id'), nullable=True)
     project_id = db.Column(db.Integer, db.ForeignKey('job_indent.id'), nullable=True)
+    work_code_id = db.Column(db.Integer, db.ForeignKey('work_code_master.id'), nullable=True)
     project_name = db.Column(db.Text, default='Generals/ Others')
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     start_time = db.Column(db.String(20), nullable=True)
@@ -1138,6 +1187,7 @@ class Timesheet(db.Model):
     employee = db.relationship('Employee', backref='timesheets')
     task = db.relationship('Task', backref='timesheets')
     project = db.relationship('JobIndent', foreign_keys=[project_id])
+    work_code = db.relationship('WorkCodeMaster', foreign_keys=[work_code_id])
 
 class OTP(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -1505,6 +1555,7 @@ def _ensure_text_column_migrations():
                     ("employee", "profile_photo_updated_at", "TIMESTAMP"),
                     ("expenditure_category", "is_system_locked", "BOOLEAN NOT NULL DEFAULT FALSE"),
                     ("expenditure_category", "sort_order", "INTEGER DEFAULT 100"),
+                    ("timesheet", "work_code_id", "INTEGER"),
                 ]
                 for tbl, col, ddl in extra_cols:
                     conn.execute(sa_text(f'ALTER TABLE "{tbl}" ADD COLUMN IF NOT EXISTS "{col}" {ddl}'))
@@ -1544,6 +1595,7 @@ def _ensure_text_column_migrations():
                 ("employee", "profile_photo_updated_at", "DATETIME"),
                 ("expenditure_category", "is_system_locked", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("expenditure_category", "sort_order", "INTEGER DEFAULT 100"),
+                ("timesheet", "work_code_id", "INTEGER"),
             ]
             with db.engine.begin() as conn:
                 for tbl, col, ddl in extra_sqlite:
@@ -1668,10 +1720,45 @@ def _run_one_time_schema_sync():
         session['auth_epoch'] = uuid.uuid4().hex[:16]
 
 # --- Database Initialization ---
+_WORK_CODE_TABLES_READY = False
+
+
+def _ensure_work_code_tables():
+    """Create work_code_master tables & seed ATW row (no departments assigned until HR picks them)."""
+    global _WORK_CODE_TABLES_READY
+    if _WORK_CODE_TABLES_READY:
+        return
+    try:
+        WorkCodeMaster.__table__.create(bind=db.engine, checkfirst=True)
+        work_code_departments.create(bind=db.engine, checkfirst=True)
+        _ensure_text_column_migrations()
+        existing_atw = WorkCodeMaster.query.filter(
+            or_(WorkCodeMaster.is_atw.is_(True), func.lower(WorkCodeMaster.name) == 'available to work')
+        ).first()
+        if not existing_atw:
+            db.session.add(WorkCodeMaster(
+                name='Available to Work',
+                description='Bench / awaiting project allocation; vanishes once assigned to an active project.',
+                is_atw=True,
+                only_when_unassigned=True,
+                is_active=True,
+            ))
+            db.session.commit()
+        elif not existing_atw.is_atw or not existing_atw.only_when_unassigned:
+            existing_atw.is_atw = True
+            existing_atw.only_when_unassigned = True
+            db.session.commit()
+        _WORK_CODE_TABLES_READY = True
+    except Exception as e:
+        db.session.rollback()
+        print(f"[WARN] WorkCodeMaster init skipped: {e}")
+
+
 def init_db():
     with app.app_context():
         db.create_all()
         _ensure_text_column_migrations()
+        _ensure_work_code_tables()
         create_database_indexes()
 
         # Ensure CEO individual account has proper administrative role
@@ -5869,6 +5956,131 @@ def update_task_status(task_id):
         
     return redirect(url_for('dashboard'))
 
+def _get_employee_dept_ids(user):
+    """Collect employee's department and parent/sub-department IDs for Work Code scoping."""
+    dept_ids = set()
+    for d_attr in ('department_id', 'sub_department_id'):
+        d_val = getattr(user, d_attr, None)
+        if d_val:
+            dept_ids.add(d_val)
+            dept_obj = Department.query.get(d_val)
+            if dept_obj and dept_obj.parent_department_id:
+                dept_ids.add(dept_obj.parent_department_id)
+    return dept_ids
+
+
+def _get_employee_active_projects(user):
+    """
+    Return active projects mapped to `user` via non-completed tasks on Approved Job Cards,
+    active JobCard resource allocation, or managed indents (for PM).
+    """
+    closed_statuses = {'Archived', 'Pending Approval', 'Draft', 'Completed', 'Closed', 'Rejected'}
+    assigned_projects = []
+    seen_ids = set()
+
+    for t in getattr(user, 'tasks_assigned', []):
+        if (t.status != 'Completed' and t.job_card and t.job_card.status == 'Approved'
+                and t.job_card.indent):
+            p = t.job_card.indent
+            if p.status not in closed_statuses and p.id not in seen_ids:
+                assigned_projects.append({
+                    'id': p.id,
+                    'name': p.project_name,
+                    'file_number': p.file_number or '',
+                    'client': p.client_name or '',
+                    'is_assigned': True
+                })
+                seen_ids.add(p.id)
+
+    approved_indents = JobIndent.query.filter(JobIndent.status.notin_(list(closed_statuses))).all()
+    for p in approved_indents:
+        if p.id in seen_ids or not p.job_card or p.job_card.status != 'Approved':
+            continue
+        if p.project_manager_id == user.id and getattr(user, 'role', None) == 'PM':
+            assigned_projects.append({
+                'id': p.id,
+                'name': p.project_name,
+                'file_number': p.file_number or '',
+                'client': p.client_name or '',
+                'is_assigned': True
+            })
+            seen_ids.add(p.id)
+            continue
+        if p.job_card.resources_json:
+            try:
+                raw_res = json.loads(p.job_card.resources_json)
+                if any(str(r.get('employee_id') or '') == str(user.id) for r in raw_res):
+                    assigned_projects.append({
+                        'id': p.id,
+                        'name': p.project_name,
+                        'file_number': p.file_number or '',
+                        'client': p.client_name or '',
+                        'is_assigned': True
+                    })
+                    seen_ids.add(p.id)
+            except Exception:
+                pass
+
+    assigned_projects.sort(key=lambda x: (x['name'] or '').lower())
+    return assigned_projects
+
+
+def _get_allowed_work_codes_for_employee(user, has_active_projects=None):
+    """
+    Return active HR-defined Work Codes strictly mapped to `user`'s department(s).
+    Once mapped under an active project, 'Available to Work' (is_atw) and codes flagged
+    `only_when_unassigned` vanish from the employee's dropdown.
+    """
+    _ensure_work_code_tables()
+    if has_active_projects is None:
+        has_active_projects = bool(_get_employee_active_projects(user))
+
+    dept_ids = _get_employee_dept_ids(user)
+    if not dept_ids:
+        return []
+
+    codes = WorkCodeMaster.query.filter(WorkCodeMaster.is_active.is_(True)).order_by(
+        WorkCodeMaster.is_atw.desc(),
+        WorkCodeMaster.name.asc()
+    ).all()
+
+    allowed = []
+    for wc in codes:
+        mapped_ids = {d.id for d in wc.departments}
+        if not (mapped_ids & dept_ids):
+            continue
+        if has_active_projects and (wc.is_atw or wc.only_when_unassigned):
+            continue
+        allowed.append({
+            'id': wc.id,
+            'name': wc.name,
+            'description': wc.description or '',
+            'is_atw': bool(wc.is_atw),
+            'only_when_unassigned': bool(wc.only_when_unassigned),
+        })
+    return allowed
+
+
+def _get_all_work_codes_serialized():
+    _ensure_work_code_tables()
+    codes = WorkCodeMaster.query.order_by(WorkCodeMaster.is_atw.desc(), WorkCodeMaster.name.asc()).all()
+    out = []
+    for wc in codes:
+        depts = sorted(wc.departments, key=lambda d: (d.name or '').lower())
+        out.append({
+            'id': wc.id,
+            'name': wc.name,
+            'description': wc.description or '',
+            'is_atw': bool(wc.is_atw),
+            'only_when_unassigned': bool(wc.only_when_unassigned),
+            'is_active': bool(wc.is_active),
+            'department_ids': [d.id for d in depts],
+            'departments': [{'id': d.id, 'name': d.name, 'short_code': d.short_code} for d in depts],
+            'created_at': wc.created_at.strftime('%d-%b-%Y') if wc.created_at else '',
+        })
+    return out
+
+
 def get_employee_timesheet_context(user, selected_date_str=None, mode='view'):
     """Context helper for Employee Timesheet calendar preview and multi-row logging"""
     now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
@@ -5906,35 +6118,9 @@ def get_employee_timesheet_context(user, selected_date_str=None, mode='view'):
     ih_m = int(round((idle_hours - ih_h) * 60))
     formatted_idle_hours = f"{ih_h:02d}:{ih_m:02d}"
 
-    # Assigned Projects only (employees with no assigned projects see only 'Generals/ Others')
-    assigned_projects = []
-    seen_ids = set()
-    for t in getattr(user, 'tasks_assigned', []):
-        if t.job_card and t.job_card.status == 'Approved' and t.job_card.indent:
-            p = t.job_card.indent
-            if p.status not in ['Archived', 'Pending Approval', 'Draft'] and p.id not in seen_ids:
-                assigned_projects.append({
-                    'id': p.id,
-                    'name': p.project_name,
-                    'file_number': p.file_number or '',
-                    'client': p.client_name or '',
-                    'is_assigned': True
-                })
-                seen_ids.add(p.id)
-
-    if getattr(user, 'role', None) == 'PM':
-        managed_indents = JobIndent.query.filter_by(project_manager_id=user.id).order_by(JobIndent.project_name.asc()).all()
-        for p in managed_indents:
-            if p.job_card and p.job_card.status == 'Approved' and p.status not in ['Archived', 'Pending Approval', 'Draft'] and p.id not in seen_ids:
-                assigned_projects.append({
-                    'id': p.id,
-                    'name': p.project_name,
-                    'file_number': p.file_number or '',
-                    'client': p.client_name or '',
-                    'is_assigned': True
-                })
-                seen_ids.add(p.id)
-
+    # Assigned Projects & Department-Scoped HR Work Codes
+    assigned_projects = _get_employee_active_projects(user)
+    work_codes = _get_allowed_work_codes_for_employee(user, has_active_projects=bool(assigned_projects))
     other_projects = []
 
     now_hour = now_ist.hour
@@ -5965,6 +6151,7 @@ def get_employee_timesheet_context(user, selected_date_str=None, mode='view'):
         'idle_hours': idle_hours,
         'formatted_idle_hours': formatted_idle_hours,
         'assigned_projects': assigned_projects,
+        'work_codes': work_codes,
         'other_projects': other_projects,
         'mode': mode
     }
@@ -6072,10 +6259,31 @@ def log_timesheet():
                 flash(err_msg, 'danger')
                 return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
 
-            proj_name = 'Generals/ Others' if is_non_project_label(p_val) else p_val
+            proj_name = None
             proj_id = None
             row_task_id = None
-            if p_val and p_val.isdigit():
+            row_work_code_id = None
+
+            allowed_wcs = _get_allowed_work_codes_for_employee(current_user)
+            allowed_wc_by_id = {wc['id']: wc for wc in allowed_wcs}
+            allowed_wc_by_name = {wc['name'].strip().lower(): wc for wc in allowed_wcs}
+
+            if p_val and p_val.startswith('wc:') and p_val[3:].isdigit():
+                wc_id = int(p_val[3:])
+                wc_info = allowed_wc_by_id.get(wc_id)
+                if not wc_info:
+                    wc_obj = WorkCodeMaster.query.get(wc_id)
+                    if wc_obj and (wc_obj.is_atw or wc_obj.only_when_unassigned) and _get_employee_active_projects(current_user):
+                        err_msg = f"Row #{i + 1}: Work Code '{wc_obj.name}' is disabled because you are already mapped to an active project."
+                    else:
+                        err_msg = f"Row #{i + 1}: Selected Work Code is not active or not assigned to your department."
+                    if is_ajax:
+                        return jsonify({'success': False, 'error': err_msg}), 400
+                    flash(err_msg, 'danger')
+                    return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
+                row_work_code_id = wc_id
+                proj_name = wc_info['name']
+            elif p_val and p_val.isdigit():
                 indent = JobIndent.query.get(int(p_val))
                 if indent:
                     proj_id = indent.id
@@ -6095,6 +6303,23 @@ def log_timesheet():
                                 row_task_id = first_task.id
                         if linked_task_id is None and row_task_id is not None:
                             linked_task_id = row_task_id
+                else:
+                    err_msg = f"Row #{i + 1}: Selected project could not be found."
+                    if is_ajax:
+                        return jsonify({'success': False, 'error': err_msg}), 400
+                    flash(err_msg, 'danger')
+                    return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
+            else:
+                wc_match = allowed_wc_by_name.get((p_val or '').strip().lower())
+                if wc_match:
+                    row_work_code_id = wc_match['id']
+                    proj_name = wc_match['name']
+                else:
+                    err_msg = f"Row #{i + 1}: Please select an assigned Project or HR-approved Work Code for your department."
+                    if is_ajax:
+                        return jsonify({'success': False, 'error': err_msg}), 400
+                    flash(err_msg, 'danger')
+                    return redirect(url_for('dashboard', mode='add', date=timesheet_date.strftime('%Y-%m-%d')))
 
             formatted_st = st if len(st.split(':')) == 3 else (f"{st}:00" if st else "00:00:00")
             formatted_et = et if len(et.split(':')) == 3 else (f"{et}:00" if et else "00:00:00")
@@ -6104,6 +6329,7 @@ def log_timesheet():
                 task_id=row_task_id,
                 project_name=proj_name or 'Generals/ Others',
                 project_id=proj_id,
+                work_code_id=row_work_code_id,
                 date=timesheet_date,
                 start_time=formatted_st,
                 end_time=formatted_et,
@@ -6245,7 +6471,7 @@ def api_timesheet_day_details():
         result_entries.append({
             'id': e.id,
             'sl': idx,
-            'project': ('Generals/ Others' if (not e.project_id and is_non_project_label(e.project_name)) else (e.project_name or (e.project.project_name if e.project else 'Generals/ Others'))),
+            'project': (e.project_name or 'Generals/ Others') if e.work_code_id else ('Generals/ Others' if (not e.project_id and is_non_project_label(e.project_name)) else (e.project_name or (e.project.project_name if e.project else 'Generals/ Others'))),
             'task_description': e.progress_description,
             'start_time': e.start_time or '00:00:00',
             'end_time': e.end_time or '00:00:00',
@@ -7325,6 +7551,26 @@ def dashboard():
         pending_job_cards_list = JobCard.query.filter_by(status='Submitted').order_by(JobCard.submitted_at.desc()).all()
         pending_job_cards_count = len(pending_job_cards_list)
 
+        # ATW count badge for CEO dashboard
+        _ensure_work_code_tables()
+        atw_wc = WorkCodeMaster.query.filter(
+            or_(WorkCodeMaster.is_atw.is_(True), func.lower(WorkCodeMaster.name) == 'available to work')
+        ).first()
+        atw_q = Timesheet.query.filter(
+            or_(
+                Timesheet.work_code_id == atw_wc.id if atw_wc else db.false(),
+                func.lower(Timesheet.project_name) == 'available to work',
+            )
+        ).all()
+        atw_unmapped_emp_ids = set()
+        emp_active_cache = {}
+        for row_atw in atw_q:
+            if row_atw.employee_id not in emp_active_cache:
+                emp_obj = Employee.query.get(row_atw.employee_id)
+                emp_active_cache[row_atw.employee_id] = bool(_get_employee_active_projects(emp_obj)) if emp_obj else False
+            if not emp_active_cache[row_atw.employee_id]:
+                atw_unmapped_emp_ids.add(row_atw.employee_id)
+
         return render_template(
             'dashboards/md_dashboard.html',
             project_status_counts=project_status_counts,
@@ -7341,6 +7587,7 @@ def dashboard():
             workforce_summary=workforce_summary,
             departments=departments,
             top_projects=top_projects,
+            atw_active_count=len(atw_unmapped_emp_ids),
             missing_dates=missing_dates,
             show_submit_week=show_submit_week,
             pending_job_cards_list=pending_job_cards_list,
@@ -7602,7 +7849,9 @@ def dashboard():
         ).order_by(Employee.name).all()
 
         other_employees = []
-        
+        root_departments = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name.asc()).all()
+        work_codes_list = _get_all_work_codes_serialized()
+
         return render_template('dashboards/hr_dashboard.html',
                              employees=employees,
                              total_employees=total_employees,
@@ -7613,7 +7862,9 @@ def dashboard():
                              all_timesheets=all_timesheets,
                              attendance_data=attendance_data,
                              hr_team_members=hr_team_members,
-                             other_employees=other_employees)
+                             other_employees=other_employees,
+                             departments=root_departments,
+                             work_codes=work_codes_list)
 
     elif current_user.role in ['FINANCE', 'Finance']:
         # Finance Dashboard - Comprehensive Project Budget & Actuals Tracker
@@ -10874,11 +11125,7 @@ def my_timesheets():
                     'statuses': []
                 }
             bucket = date_buckets[d_key]
-            p_label = (
-                'Generals/ Others'
-                if (not d_ts.project_id and is_non_project_label(d_ts.project_name))
-                else (d_ts.project_name or (d_ts.project.project_name if d_ts.project else 'Generals/ Others'))
-            )
+            p_label = _resolve_ts_display_label(d_ts)
             if p_label not in bucket['projects']:
                 bucket['projects'].append(p_label)
             bucket['entries'].append({
@@ -11674,11 +11921,19 @@ def api_timesheet_details(timesheet_id):
     daily_entries_payload = []
     for d_ts in week_daily_rows:
         d_proj = (
-            'Generals/ Others'
-            if (not d_ts.project_id and is_non_project_label(d_ts.project_name))
-            else (d_ts.project_name or (d_ts.project.project_name if d_ts.project else 'Generals/ Others'))
+            (d_ts.work_code.name if d_ts.work_code else d_ts.project_name)
+            if d_ts.work_code_id
+            else (
+                d_ts.project_name
+                if (not d_ts.project_id and d_ts.project_name and d_ts.project_name.strip().lower() == 'available to work')
+                else (
+                    'Generals/ Others'
+                    if (not d_ts.project_id and is_non_project_label(d_ts.project_name))
+                    else (d_ts.project_name or (d_ts.project.project_name if d_ts.project else 'Generals/ Others'))
+                )
+            )
         )
-        d_has_proj = bool(d_ts.project_id or d_ts.task_id or not is_non_project_label(d_ts.project_name))
+        d_has_proj = bool(d_ts.project_id or d_ts.task_id or (d_ts.project_name and not is_non_project_label(d_ts.project_name, d_ts.work_code_id)))
         d_pm_ok = True if not d_has_proj else (d_ts.status in APPROVED_TIMESHEET_STATUSES)
         d_rm_ok = (d_ts.rm_status in APPROVED_TIMESHEET_STATUSES) or (d_ts.status in ('HR Approved', 'CEO Approved'))
         if d_ts.status == 'Rejected' or d_ts.rm_status == 'Rejected':
@@ -12403,14 +12658,22 @@ def api_executive_employee_drilldown(emp_id):
     for ts in timesheets:
         submitted_dates_map[ts.date].append(ts)
         proj_name = (
-            'Generals/ Others'
-            if (not ts.project_id and is_non_project_label(ts.project_name))
-            else (ts.project_name or (ts.project.project_name if ts.project else (ts.task.job_card.indent.project_name if (ts.task and ts.task.job_card and ts.task.job_card.indent) else 'Generals/ Others')))
+            (ts.work_code.name if ts.work_code else ts.project_name)
+            if getattr(ts, 'work_code_id', None)
+            else (
+                ts.project_name
+                if (not ts.project_id and ts.project_name and ts.project_name.strip().lower() == 'available to work')
+                else (
+                    'Generals/ Others'
+                    if (not ts.project_id and is_non_project_label(ts.project_name))
+                    else (ts.project_name or (ts.project.project_name if ts.project else (ts.task.job_card.indent.project_name if (ts.task and ts.task.job_card and ts.task.job_card.indent) else 'Generals/ Others')))
+                )
+            )
         )
         task_desc = ts.progress_description or (ts.task.description if ts.task else 'Project Task / Output')
 
         # Two-tier verification status logic
-        has_project = bool(ts.project_id or ts.task_id or (ts.project_name and not is_non_project_label(ts.project_name)))
+        has_project = bool(ts.project_id or ts.task_id or (ts.project_name and not is_non_project_label(ts.project_name, getattr(ts, 'work_code_id', None))))
 
         # PM verification status
         if has_project:
@@ -13183,7 +13446,7 @@ def api_ceo_employee_profile(emp_id):
         desc_lower = (ts.progress_description or '').strip().lower()
         if p_lower in ('leave', 'on leave', 'casual leave', 'sick leave', 'earned leave') or desc_lower in ('leave', 'on leave'):
             return 'leave'
-        if ts.project_id or ts.task_id or (pname and not is_non_project_label(pname)):
+        if ts.project_id or ts.task_id or (pname and not is_non_project_label(pname, getattr(ts, 'work_code_id', None))):
             return 'project'
         return 'general'
 
@@ -14683,6 +14946,363 @@ def api_timesheets_top_submitters():
         ],
         'departments': dept_tabs,
         'winners': active_winners
+    })
+
+
+# ==============================================================================
+# WORK CODE MASTER (HR PORTAL) & CEO AVAILABLE TO WORK (ATW) ROUTES
+# ==============================================================================
+def _can_manage_work_codes():
+    return (
+        current_user.role in ['HR', 'Admin', 'ADMIN', 'IT', 'IT_ADMIN']
+        or current_user.has_hr_permission('master_management')
+    )
+
+
+@app.route('/api/hr/work-codes', methods=['GET'])
+@login_required
+def api_hr_list_work_codes():
+    if not _can_manage_work_codes():
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_work_code_tables()
+    root_depts = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name.asc()).all()
+    return jsonify({
+        'success': True,
+        'work_codes': _get_all_work_codes_serialized(),
+        'departments': [{'id': d.id, 'name': d.name, 'short_code': d.short_code} for d in root_depts],
+    })
+
+
+@app.route('/api/hr/work-codes/save', methods=['POST'])
+@login_required
+def api_hr_save_work_code():
+    if not _can_manage_work_codes():
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_work_code_tables()
+    data = request.get_json() or {}
+    wc_id = data.get('id')
+    name = clean_plain_text((data.get('name') or '').strip())
+    description = clean_plain_text((data.get('description') or '').strip())
+    raw_dept_ids = data.get('department_ids') or []
+    dept_ids = [int(x) for x in raw_dept_ids if str(x).isdigit()]
+    is_active = bool(data.get('is_active', True))
+    only_when_unassigned = bool(data.get('only_when_unassigned', True))
+
+    if not name:
+        return jsonify({'success': False, 'error': 'Work Code name is required.'}), 400
+
+    dup_q = WorkCodeMaster.query.filter(func.lower(WorkCodeMaster.name) == name.lower())
+    if wc_id:
+        dup_q = dup_q.filter(WorkCodeMaster.id != int(wc_id))
+    if dup_q.first():
+        return jsonify({'success': False, 'error': f"Work Code '{name}' already exists."}), 400
+
+    selected_depts = Department.query.filter(Department.id.in_(dept_ids)).all() if dept_ids else []
+
+    if wc_id:
+        wc = WorkCodeMaster.query.get_or_404(int(wc_id))
+        if not wc.is_atw:
+            wc.name = name
+        else:
+            only_when_unassigned = True
+        wc.description = description
+        wc.is_active = is_active
+        wc.only_when_unassigned = only_when_unassigned
+        wc.departments = selected_depts
+    else:
+        is_atw_flag = (name.strip().lower() == 'available to work')
+        wc = WorkCodeMaster(
+            name=name,
+            description=description,
+            is_atw=is_atw_flag,
+            only_when_unassigned=True if is_atw_flag else only_when_unassigned,
+            is_active=is_active,
+            created_by_id=current_user.id,
+        )
+        wc.departments = selected_depts
+        db.session.add(wc)
+
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'message': f"Work Code '{wc.name}' saved successfully.",
+        'work_codes': _get_all_work_codes_serialized(),
+    })
+
+
+@app.route('/api/hr/work-codes/<int:wc_id>/toggle', methods=['POST'])
+@login_required
+def api_hr_toggle_work_code(wc_id):
+    if not _can_manage_work_codes():
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_work_code_tables()
+    wc = WorkCodeMaster.query.get_or_404(wc_id)
+    wc.is_active = not bool(wc.is_active)
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'is_active': wc.is_active,
+        'work_codes': _get_all_work_codes_serialized(),
+    })
+
+
+@app.route('/api/hr/work-codes/<int:wc_id>/delete', methods=['POST'])
+@login_required
+def api_hr_delete_work_code(wc_id):
+    if not _can_manage_work_codes():
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_work_code_tables()
+    wc = WorkCodeMaster.query.get_or_404(wc_id)
+    if wc.is_atw:
+        return jsonify({'success': False, 'error': "'Available to Work' is a system Work Code and cannot be deleted. You can unassign departments or deactivate it."}), 400
+    Timesheet.query.filter_by(work_code_id=wc.id).update({'work_code_id': None})
+    db.session.delete(wc)
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'message': f"Work Code '{wc.name}' deleted.",
+        'work_codes': _get_all_work_codes_serialized(),
+    })
+
+
+def _resolve_atw_timesheet_query():
+    _ensure_work_code_tables()
+    atw_wc = WorkCodeMaster.query.filter(
+        or_(WorkCodeMaster.is_atw.is_(True), func.lower(WorkCodeMaster.name) == 'available to work')
+    ).first()
+    if atw_wc:
+        return Timesheet.query.filter(
+            or_(Timesheet.work_code_id == atw_wc.id, func.lower(Timesheet.project_name) == 'available to work')
+        )
+    return Timesheet.query.filter(func.lower(Timesheet.project_name) == 'available to work')
+
+
+@app.route('/api/ceo/atw-timesheets', methods=['GET'])
+@login_required
+def api_ceo_atw_timesheets():
+    if current_user.role != 'MD':
+        return jsonify({'success': False, 'error': 'Unauthorized access. CEO role required.'}), 403
+
+    name_q = (request.args.get('name') or '').strip().lower()
+    emp_code_q = (request.args.get('emp_code') or '').strip().lower()
+    dept_id = request.args.get('department_id', type=int)
+    from_str = (request.args.get('from_date') or '').strip()
+    to_str = (request.args.get('to_date') or '').strip()
+    moved_filter = (request.args.get('moved_filter') or 'all').strip().lower()
+
+    from_dt = None
+    to_dt = None
+    for s, attr in ((from_str, 'from'), (to_str, 'to')):
+        if s:
+            for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y'):
+                try:
+                    parsed = datetime.strptime(s, fmt).date()
+                    if attr == 'from':
+                        from_dt = parsed
+                    else:
+                        to_dt = parsed
+                    break
+                except ValueError:
+                    pass
+
+    q = _resolve_atw_timesheet_query()
+    if from_dt:
+        q = q.filter(Timesheet.date >= from_dt)
+    if to_dt:
+        q = q.filter(Timesheet.date <= to_dt)
+
+    atw_rows = q.order_by(Timesheet.date.desc(), Timesheet.id.desc()).all()
+
+    emp_cache = {}
+    grouped = {}
+    for ts in atw_rows:
+        emp = emp_cache.get(ts.employee_id)
+        if emp is None:
+            emp = Employee.query.get(ts.employee_id)
+            if not emp:
+                continue
+            active_projs = _get_employee_active_projects(emp)
+            dept_ids = _get_employee_dept_ids(emp)
+            emp_cache[ts.employee_id] = {
+                'obj': emp,
+                'active_projects': active_projs,
+                'is_moved': bool(active_projs),
+                'dept_ids': dept_ids,
+            }
+        else:
+            emp = emp_cache[ts.employee_id]['obj']
+
+        info = emp_cache[ts.employee_id]
+        emp_name = (emp.clean_name or emp.name or '').strip()
+        emp_code = (emp.emp_id or '').strip()
+
+        if name_q and name_q not in emp_name.lower():
+            continue
+        if emp_code_q and emp_code_q not in emp_code.lower():
+            continue
+        if dept_id and dept_id not in info['dept_ids']:
+            continue
+        if moved_filter == 'unassigned' and info['is_moved']:
+            continue
+        if moved_filter == 'moved' and not info['is_moved']:
+            continue
+
+        key = (emp.id, ts.date)
+        if key not in grouped:
+            rm_emp = emp.manager
+            grouped[key] = {
+                'employee_id': emp.id,
+                'employee_name': emp_name,
+                'emp_code': emp_code or f'EMP-{emp.id}',
+                'department': emp.department.name if emp.department else 'General',
+                'designation': emp.designation or '',
+                'rm_name': (rm_emp.clean_name or rm_emp.name) if rm_emp else 'Executive Head (CEO)',
+                'date_iso': ts.date.strftime('%Y-%m-%d'),
+                'date_formatted': ts.date.strftime('%d-%m-%Y'),
+                'hours_worked': 0.0,
+                'rm_statuses': [],
+                'is_moved': info['is_moved'],
+                'moved_projects': [p['name'] for p in info['active_projects']],
+            }
+        rec = grouped[key]
+        rec['hours_worked'] = round(rec['hours_worked'] + float(ts.hours_worked or 0.0), 2)
+        if ts.status == 'Rejected' or ts.rm_status == 'Rejected':
+            rec['rm_statuses'].append('Rejected')
+        elif ts.rm_status in APPROVED_TIMESHEET_STATUSES or ts.status in ('CEO Approved', 'HR Approved'):
+            rec['rm_statuses'].append('Approved by RM' if ts.status not in ('CEO Approved', 'HR Approved') else ts.status)
+        else:
+            rec['rm_statuses'].append('Pending RM Approval')
+
+    sorted_keys = sorted(grouped.keys(), key=lambda k: (k[1], grouped[k]['employee_name'].lower()), reverse=True)
+    result_rows = []
+    unassigned_emps = set()
+    moved_emps = set()
+    for idx, k in enumerate(sorted_keys, 1):
+        rec = grouped[k]
+        hrs_val = rec['hours_worked']
+        h_part = int(hrs_val)
+        m_part = int(round((hrs_val - h_part) * 60))
+        st_list = rec['rm_statuses']
+        if 'Rejected' in st_list:
+            rm_status_disp = 'Rejected'
+        elif st_list and all(s != 'Pending RM Approval' for s in st_list):
+            rm_status_disp = st_list[0]
+        else:
+            rm_status_disp = 'Pending RM Approval'
+
+        if rec['is_moved']:
+            moved_emps.add(rec['employee_id'])
+        else:
+            unassigned_emps.add(rec['employee_id'])
+
+        result_rows.append({
+            'sl_no': idx,
+            'employee_id': rec['employee_id'],
+            'employee_name': rec['employee_name'],
+            'emp_code': rec['emp_code'],
+            'department': rec['department'],
+            'designation': rec['designation'],
+            'rm_name': rec['rm_name'],
+            'date_iso': rec['date_iso'],
+            'date_formatted': rec['date_formatted'],
+            'hours_worked': hrs_val,
+            'hours_formatted': f"{h_part:02d}:{m_part:02d} Hr",
+            'rm_status': rm_status_disp,
+            'is_moved': rec['is_moved'],
+            'moved_projects': rec['moved_projects'],
+        })
+
+    root_depts = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name.asc()).all()
+    return jsonify({
+        'success': True,
+        'rows': result_rows,
+        'summary': {
+            'total_records': len(result_rows),
+            'unassigned_employees': len(unassigned_emps),
+            'moved_employees': len(moved_emps),
+        },
+        'departments': [{'id': d.id, 'name': d.name} for d in root_depts],
+    })
+
+
+@app.route('/api/ceo/atw-day-details', methods=['GET'])
+@login_required
+def api_ceo_atw_day_details():
+    if current_user.role != 'MD':
+        return jsonify({'success': False, 'error': 'Unauthorized access. CEO role required.'}), 403
+
+    emp_id = request.args.get('emp_id', type=int)
+    date_str = (request.args.get('date') or '').strip()
+    if not emp_id or not date_str:
+        return jsonify({'success': False, 'error': 'Employee ID and Date are required.'}), 400
+
+    try:
+        target_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Invalid date format (expected YYYY-MM-DD).'}), 400
+
+    emp = Employee.query.get_or_404(emp_id)
+    active_projs = _get_employee_active_projects(emp)
+    day_entries = Timesheet.query.filter_by(employee_id=emp.id, date=target_date).order_by(Timesheet.id.asc()).all()
+
+    total_hrs = round(sum(float(e.hours_worked or 0.0) for e in day_entries), 2)
+    th_h = int(total_hrs)
+    th_m = int(round((total_hrs - th_h) * 60))
+
+    rm_emp = emp.manager
+    entries_out = []
+    for idx, e in enumerate(day_entries, 1):
+        eh = float(e.hours_worked or 0.0)
+        eh_h = int(eh)
+        eh_m = int(round((eh - eh_h) * 60))
+        is_atw_entry = bool(
+            (e.work_code and e.work_code.is_atw)
+            or (e.project_name and e.project_name.strip().lower() == 'available to work')
+        )
+        p_label = (
+            (e.work_code.name if e.work_code else e.project_name)
+            if e.work_code_id
+            else (e.project_name or (e.project.project_name if e.project else 'Generals/ Others'))
+        )
+        if e.status == 'Rejected' or e.rm_status == 'Rejected':
+            rm_st = 'Rejected'
+        elif e.rm_status in APPROVED_TIMESHEET_STATUSES or e.status in ('CEO Approved', 'HR Approved'):
+            rm_st = e.status if e.status in ('CEO Approved', 'HR Approved') else 'Approved by RM'
+        else:
+            rm_st = 'Pending RM Approval'
+
+        entries_out.append({
+            'sl': idx,
+            'id': e.id,
+            'project_name': p_label,
+            'is_atw': is_atw_entry,
+            'task_description': e.progress_description or 'General work task',
+            'start_time': (e.start_time or '00:00:00')[:5],
+            'end_time': (e.end_time or '00:00:00')[:5],
+            'hours_worked': round(eh, 2),
+            'hours_formatted': f"{eh_h:02d}:{eh_m:02d} Hr",
+            'pm_status': 'N/A (Work Code)' if (e.work_code_id or is_non_project_label(e.project_name)) else (e.status or 'Pending PM'),
+            'rm_status': rm_st,
+            'submitted_at': e.created_at.strftime('%d-%m-%Y %H:%M') if e.created_at else '',
+        })
+
+    return jsonify({
+        'success': True,
+        'employee': {
+            'id': emp.id,
+            'name': emp.clean_name or emp.name,
+            'emp_code': emp.emp_id or f'EMP-{emp.id}',
+            'department': emp.department.name if emp.department else 'General',
+            'designation': emp.designation or 'Employee',
+            'rm_name': (rm_emp.clean_name or rm_emp.name) if rm_emp else 'Executive Head (CEO)',
+            'is_moved': bool(active_projs),
+            'moved_projects': [p['name'] for p in active_projs],
+        },
+        'date_iso': target_date.strftime('%Y-%m-%d'),
+        'date_formatted': target_date.strftime('%d-%m-%Y'),
+        'day_name': target_date.strftime('%A'),
+        'total_hours_formatted': f"{th_h:02d}:{th_m:02d} Hr",
+        'entries': entries_out,
     })
 
 

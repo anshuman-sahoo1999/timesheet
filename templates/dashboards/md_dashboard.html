@@ -1014,6 +1014,13 @@
                     </span>
                 </div>
             </div>
+            <div class="hero-quick-actions ms-auto">
+                <button type="button" class="btn-hero-action btn-hero-primary shadow-sm atw-trigger-btn" id="btnHeroOpenAtwModal" title="View Employees Who Submitted Under Available to Work (ATW)">
+                    <i class="fas fa-user-check"></i>
+                    <span>Available to Work (ATW)</span>
+                    <span class="badge bg-white text-success rounded-pill ms-1" id="atwHeroBadgeCount">{{ atw_active_count or 0 }}</span>
+                </button>
+            </div>
         </div>
     </section>
 
@@ -1599,6 +1606,11 @@
                         <i class="fas fa-calendar-check"></i>
                         <span>Date-Wise Directory</span>
                     </button>
+                    <button type="button" class="btn btn-sm btn-success d-inline-flex align-items-center gap-2 shadow-sm atw-trigger-btn" id="btnWorkforceOpenAtwModal" style="border-radius: 8px; font-weight: 600; padding: 6px 14px;">
+                        <i class="fas fa-user-check"></i>
+                        <span>Available to Work (ATW)</span>
+                        <span class="badge bg-white text-success rounded-pill" id="atwWorkforceBadgeCount">{{ atw_active_count or 0 }}</span>
+                    </button>
                 </div>
                 <div class="d-flex flex-wrap gap-2 w-mobile-100 align-items-center">
                     <input type="text" class="form-control form-control-sm" id="employeeSearchInput" placeholder="Search by name or Emp ID..." style="width: 210px; border-radius: 8px;">
@@ -1939,6 +1951,13 @@
                         </div>
                         <span class="tool-title">Enterprise Reports</span>
                         <span class="tool-desc">Generate portfolio and audit intelligence</span>
+                    </a>
+                    <a href="javascript:void(0)" class="tool-action-card atw-trigger-btn">
+                        <div class="tool-icon-wrap bubble-emerald">
+                            <i class="fas fa-user-check"></i>
+                        </div>
+                        <span class="tool-title">Available to Work (ATW)</span>
+                        <span class="tool-desc">Inspect bench timesheets &amp; availability records</span>
                     </a>
                 </div>
             </div>
@@ -2315,6 +2334,155 @@
             <div class="modal-footer bg-light py-2 px-4 border-top d-flex justify-content-between align-items-center">
                 <button type="button" class="btn btn-secondary btn-sm px-4 rounded-pill" data-bs-dismiss="modal">Close</button>
                 <div class="d-flex gap-2" id="mdModalTsActionBtns"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================================ -->
+<!-- 12. CEO AVAILABLE TO WORK (ATW) REGISTRY MODAL & DAY ENTRY POPUP             -->
+<!-- ============================================================================ -->
+<div class="modal fade" id="ceoAtwModal" tabindex="-1" aria-labelledby="ceoAtwModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 1220px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header text-white px-4 py-3 border-0" style="background: linear-gradient(135deg, #064e3b, #0e8749);">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="rounded-circle d-flex align-items-center justify-content-center shadow-sm" style="width: 44px; height: 44px; background: rgba(255, 255, 255, 0.18);">
+                        <i class="fas fa-user-check text-white fs-5"></i>
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="ceoAtwModalLabel">Available to Work (ATW) &mdash; Timesheet Registry</h5>
+                        <small class="text-white-50">Employees submitting timesheets under &ldquo;Available to Work&rdquo; before or during project allocation</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4 bg-light">
+                <!-- Summary KPI Strip -->
+                <div class="row g-3 mb-3">
+                    <div class="col-6 col-md-4">
+                        <div class="bg-white border rounded-3 p-3 shadow-sm">
+                            <small class="text-muted text-uppercase fw-bold d-block" style="font-size: 0.7rem;">Matching ATW Records</small>
+                            <div class="fs-4 fw-bold text-primary mt-1" id="atwTotalRecordsVal">0</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4">
+                        <div class="bg-white border rounded-3 p-3 shadow-sm">
+                            <small class="text-muted text-uppercase fw-bold d-block" style="font-size: 0.7rem;">Currently Available (Unmapped)</small>
+                            <div class="fs-4 fw-bold text-success mt-1" id="atwUnassignedEmpsVal">0</div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="bg-white border rounded-3 p-3 shadow-sm">
+                            <small class="text-muted text-uppercase fw-bold d-block" style="font-size: 0.7rem;">Moved to Active Projects</small>
+                            <div class="fs-4 fw-bold text-info mt-1" id="atwMovedEmpsVal">0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Filters Bar -->
+                <div class="bg-white border rounded-3 p-3 shadow-sm mb-3">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-semibold text-muted mb-1">Name Search</label>
+                            <input type="text" class="form-control form-control-sm" id="atwFilterName" placeholder="Employee name...">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-semibold text-muted mb-1">Employee Code</label>
+                            <input type="text" class="form-control form-control-sm" id="atwFilterEmpCode" placeholder="Emp ID...">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-semibold text-muted mb-1">From Date</label>
+                            <input type="date" class="form-control form-control-sm" id="atwFilterFromDate">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-semibold text-muted mb-1">To Date</label>
+                            <input type="date" class="form-control form-control-sm" id="atwFilterToDate">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-semibold text-muted mb-1">Department</label>
+                            <select class="form-select form-select-sm" id="atwFilterDept">
+                                <option value="">All Departments</option>
+                                {% for dept in departments %}
+                                <option value="{{ dept.id }}">{{ dept.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-semibold text-muted mb-1">ATW Status</label>
+                            <select class="form-select form-select-sm" id="atwFilterMoved">
+                                <option value="all">All Statuses</option>
+                                <option value="unassigned">Available Only</option>
+                                <option value="moved">Moved to Project</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
+                        <button type="button" class="btn btn-sm btn-outline-secondary px-3" id="btnAtwResetFilters">
+                            <i class="fas fa-undo me-1"></i> Reset
+                        </button>
+                        <button type="button" class="btn btn-sm btn-success px-4 fw-semibold" id="btnAtwApplyFilters">
+                            <i class="fas fa-filter me-1"></i> Filter Records
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ATW Registry Table -->
+                <div class="bg-white border rounded-3 shadow-sm overflow-hidden">
+                    <div class="table-responsive" style="max-height: 440px; overflow-y: auto;">
+                        <table class="table table-hover align-middle mb-0" id="ceoAtwTable">
+                            <thead class="table-light sticky-top">
+                                <tr class="small text-uppercase text-secondary">
+                                    <th class="text-center" style="width: 72px;">Sl. No</th>
+                                    <th style="min-width: 220px;">Name of the Employee</th>
+                                    <th style="min-width: 120px;">Employee ID</th>
+                                    <th class="text-center" style="min-width: 115px;">Date</th>
+                                    <th class="text-center" style="min-width: 110px;">Hours Work</th>
+                                    <th class="text-center" style="min-width: 160px;">RM Status</th>
+                                    <th class="text-center" style="width: 100px;">View</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ceoAtwTableBody">
+                                <tr>
+                                    <td colspan="7" class="text-center py-5 text-muted">Loading Available to Work records...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer bg-white border-top px-4 py-2">
+                <button type="button" class="btn btn-secondary btn-sm px-4 rounded-pill" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- CEO ATW Day-Entry View Pop-up Modal -->
+<div class="modal fade" id="ceoAtwDayDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-dark text-white px-4 py-3 border-0">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-success p-2 rounded-3"><i class="fas fa-calendar-day"></i></span>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">Daily Timesheet Entry Details</h5>
+                        <small class="text-white-50" id="atwDayDetailSubtitle">Submitted activities for selected date</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4" id="atwDayDetailBody">
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border text-success" role="status"></div>
+                    <div class="small mt-2">Loading daily entries...</div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-top px-4 py-2 d-flex justify-content-between">
+                <button type="button" class="btn btn-outline-secondary btn-sm px-3" id="btnBackToAtwList">
+                    <i class="fas fa-arrow-left me-1"></i> Back to ATW List
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm px-4 rounded-pill" data-bs-dismiss="modal">Close</button>
             </div>
         </div>
     </div>
@@ -3979,6 +4147,252 @@
                 if (currentDrillEmployeeId) {
                     verifyApproveBulkTimesheets(currentDrillEmployeeId);
                 }
+            });
+        }
+
+        // =========================================================================
+        // CEO AVAILABLE TO WORK (ATW) REGISTRY CONTROLLER
+        // =========================================================================
+        const atwModalEl = document.getElementById('ceoAtwModal');
+        const atwDetailModalEl = document.getElementById('ceoAtwDayDetailModal');
+        const atwTbodyEl = document.getElementById('ceoAtwTableBody');
+        const atwDetailBodyEl = document.getElementById('atwDayDetailBody');
+        let atwSearchTimer = null;
+
+        function escAtw(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function fetchAtwTimesheets() {
+            if (!atwTbodyEl) return;
+            atwTbodyEl.innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center py-5 text-muted">
+                        <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+                        Loading Available to Work submissions...
+                    </td>
+                </tr>
+            `;
+
+            const params = new URLSearchParams();
+            const nameVal = (document.getElementById('atwFilterName')?.value || '').trim();
+            const codeVal = (document.getElementById('atwFilterEmpCode')?.value || '').trim();
+            const fromVal = (document.getElementById('atwFilterFromDate')?.value || '').trim();
+            const toVal = (document.getElementById('atwFilterToDate')?.value || '').trim();
+            const deptVal = (document.getElementById('atwFilterDept')?.value || '').trim();
+            const movedVal = (document.getElementById('atwFilterMoved')?.value || 'all').trim();
+
+            if (nameVal) params.set('name', nameVal);
+            if (codeVal) params.set('emp_code', codeVal);
+            if (fromVal) params.set('from_date', fromVal);
+            if (toVal) params.set('to_date', toVal);
+            if (deptVal) params.set('department_id', deptVal);
+            if (movedVal) params.set('moved_filter', movedVal);
+
+            fetch(`/api/ceo/atw-timesheets?${params.toString()}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.success) {
+                        atwTbodyEl.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-danger">${escAtw(data.error || 'Failed to load ATW records.')}</td></tr>`;
+                        return;
+                    }
+                    const s = data.summary || {};
+                    const totEl = document.getElementById('atwTotalRecordsVal');
+                    const unEl = document.getElementById('atwUnassignedEmpsVal');
+                    const mvEl = document.getElementById('atwMovedEmpsVal');
+                    if (totEl) totEl.textContent = s.total_records || 0;
+                    if (unEl) unEl.textContent = s.unassigned_employees || 0;
+                    if (mvEl) mvEl.textContent = s.moved_employees || 0;
+
+                    const rows = data.rows || [];
+                    if (!rows.length) {
+                        atwTbodyEl.innerHTML = `
+                            <tr>
+                                <td colspan="7" class="text-center py-5 text-muted">
+                                    <i class="fas fa-user-check fa-2x opacity-50 mb-2 d-block"></i>
+                                    No Available to Work timesheet entries match your filters.
+                                </td>
+                            </tr>
+                        `;
+                        return;
+                    }
+
+                    atwTbodyEl.innerHTML = rows.map(row => {
+                        const movedBadge = row.is_moved
+                            ? `<span class="badge bg-info-subtle text-info border border-info-subtle ms-1" title="Mapped to: ${escAtw((row.moved_projects || []).join(', '))}"><i class="fas fa-arrow-right-arrow-left me-1"></i>Moved to Project</span>`
+                            : `<span class="badge bg-success-subtle text-success border border-success-subtle ms-1">Available</span>`;
+
+                        const rmLower = (row.rm_status || '').toLowerCase();
+                        const rmBadge = rmLower.includes('approved')
+                            ? `<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">${escAtw(row.rm_status)}</span>`
+                            : (rmLower.includes('rejected')
+                                ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">Rejected</span>`
+                                : `<span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2 py-1">${escAtw(row.rm_status || 'Pending RM Approval')}</span>`);
+
+                        return `
+                            <tr>
+                                <td class="text-center fw-semibold text-secondary">${row.sl_no}</td>
+                                <td>
+                                    <div class="fw-bold text-dark">${escAtw(row.employee_name)} ${movedBadge}</div>
+                                    <small class="text-muted">${escAtw(row.department)}${row.designation ? ' &bull; ' + escAtw(row.designation) : ''}</small>
+                                </td>
+                                <td><span class="badge bg-light text-primary border border-primary-subtle fw-semibold px-2 py-1">${escAtw(row.emp_code)}</span></td>
+                                <td class="text-center text-nowrap fw-semibold text-dark">${escAtw(row.date_formatted)}</td>
+                                <td class="text-center text-nowrap fw-bold text-success">${escAtw(row.hours_formatted)}</td>
+                                <td class="text-center text-nowrap">${rmBadge}</td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-3 px-3 fw-semibold atw-view-day-btn"
+                                            data-emp-id="${row.employee_id}" data-date-iso="${escAtw(row.date_iso)}">
+                                        <i class="fas fa-eye me-1"></i> View
+                                    </button>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('');
+                })
+                .catch(() => {
+                    atwTbodyEl.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-danger">Network error loading Available to Work records.</td></tr>`;
+                });
+        }
+
+        function openAtwDayDetailsPopup(empId, dateIso) {
+            if (!atwDetailModalEl || !atwDetailBodyEl) return;
+            if (atwModalEl) {
+                const inst = bootstrap.Modal.getInstance(atwModalEl);
+                if (inst) inst.hide();
+            }
+            atwDetailBodyEl.innerHTML = `
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border text-success" role="status"></div>
+                    <div class="small mt-2">Loading daily entries...</div>
+                </div>
+            `;
+            bootstrap.Modal.getOrCreateInstance(atwDetailModalEl).show();
+
+            fetch(`/api/ceo/atw-day-details?emp_id=${encodeURIComponent(empId)}&date=${encodeURIComponent(dateIso)}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.success) {
+                        atwDetailBodyEl.innerHTML = `<div class="alert alert-danger mb-0">${escAtw(data.error || 'Failed to load day details.')}</div>`;
+                        return;
+                    }
+                    const emp = data.employee || {};
+                    const entries = data.entries || [];
+                    const subEl = document.getElementById('atwDayDetailSubtitle');
+                    if (subEl) subEl.textContent = `${emp.name || ''} (${emp.emp_code || ''}) — ${data.date_formatted || ''} (${data.day_name || ''})`;
+
+                    const statusNotice = emp.is_moved
+                        ? `<span class="badge bg-info-subtle text-info border border-info-subtle px-3 py-2 fw-semibold"><i class="fas fa-arrow-right-arrow-left me-1"></i>Moved to Project: ${escAtw((emp.moved_projects || []).join(', '))}</span>`
+                        : `<span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-semibold"><i class="fas fa-user-check me-1"></i>Currently Available to Work (Unmapped)</span>`;
+
+                    const tableRowsHtml = entries.map(ent => `
+                        <tr>
+                            <td class="text-center text-secondary fw-semibold">${ent.sl}</td>
+                            <td>
+                                <span class="badge ${ent.is_atw ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-light text-dark border'} fw-semibold">
+                                    ${escAtw(ent.project_name)}
+                                </span>
+                            </td>
+                            <td class="text-dark">${escAtw(ent.task_description)}</td>
+                            <td class="text-center text-nowrap small text-muted">${escAtw(ent.start_time)} &ndash; ${escAtw(ent.end_time)}</td>
+                            <td class="text-center text-nowrap fw-bold text-dark">${escAtw(ent.hours_formatted)}</td>
+                            <td class="text-center text-nowrap"><span class="badge bg-light text-dark border">${escAtw(ent.rm_status)}</span></td>
+                        </tr>
+                    `).join('');
+
+                    atwDetailBodyEl.innerHTML = `
+                        <div class="bg-light border rounded-3 p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="fw-bold text-dark fs-6">${escAtw(emp.name)} <span class="badge bg-white text-primary border ms-1">${escAtw(emp.emp_code)}</span></div>
+                                <small class="text-muted">${escAtw(emp.department)} &bull; ${escAtw(emp.designation)} &bull; RM: <strong>${escAtw(emp.rm_name)}</strong></small>
+                            </div>
+                            <div class="text-md-end">
+                                <div class="mb-1">${statusNotice}</div>
+                                <small class="text-muted">Date Total: <strong class="text-success">${escAtw(data.total_hours_formatted)}</strong></small>
+                            </div>
+                        </div>
+                        <div class="table-responsive border rounded-3">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr class="small text-uppercase text-secondary">
+                                        <th class="text-center" style="width: 50px;">Sl.</th>
+                                        <th>Work Code / Project</th>
+                                        <th>Task / Output Description</th>
+                                        <th class="text-center">Timings</th>
+                                        <th class="text-center">Hours</th>
+                                        <th class="text-center">RM Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${tableRowsHtml || '<tr><td colspan="6" class="text-center py-4 text-muted">No entries found for this date.</td></tr>'}
+                                </tbody>
+                            </table>
+                        </div>
+                    `;
+                })
+                .catch(() => {
+                    atwDetailBodyEl.innerHTML = '<div class="alert alert-danger mb-0">Network error loading daily entries.</div>';
+                });
+        }
+
+        document.querySelectorAll('.atw-trigger-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                if (!atwModalEl) return;
+                bootstrap.Modal.getOrCreateInstance(atwModalEl).show();
+                fetchAtwTimesheets();
+            });
+        });
+
+        const btnAtwApply = document.getElementById('btnAtwApplyFilters');
+        if (btnAtwApply) btnAtwApply.addEventListener('click', fetchAtwTimesheets);
+
+        const btnAtwReset = document.getElementById('btnAtwResetFilters');
+        if (btnAtwReset) {
+            btnAtwReset.addEventListener('click', function() {
+                ['atwFilterName', 'atwFilterEmpCode', 'atwFilterFromDate', 'atwFilterToDate', 'atwFilterDept'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = '';
+                });
+                const mf = document.getElementById('atwFilterMoved');
+                if (mf) mf.value = 'all';
+                fetchAtwTimesheets();
+            });
+        }
+
+        ['atwFilterName', 'atwFilterEmpCode'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener('input', function() {
+                    clearTimeout(atwSearchTimer);
+                    atwSearchTimer = setTimeout(fetchAtwTimesheets, 300);
+                });
+            }
+        });
+        ['atwFilterFromDate', 'atwFilterToDate', 'atwFilterDept', 'atwFilterMoved'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('change', fetchAtwTimesheets);
+        });
+
+        if (atwTbodyEl) {
+            atwTbodyEl.addEventListener('click', function(e) {
+                const viewBtn = e.target.closest('.atw-view-day-btn');
+                if (viewBtn) {
+                    openAtwDayDetailsPopup(viewBtn.dataset.empId, viewBtn.dataset.dateIso);
+                }
+            });
+        }
+
+        const btnBackToAtw = document.getElementById('btnBackToAtwList');
+        if (btnBackToAtw) {
+            btnBackToAtw.addEventListener('click', function() {
+                const dInst = bootstrap.Modal.getInstance(atwDetailModalEl);
+                if (dInst) dInst.hide();
+                if (atwModalEl) bootstrap.Modal.getOrCreateInstance(atwModalEl).show();
             });
         }
     });

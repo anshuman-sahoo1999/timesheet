@@ -789,7 +789,7 @@
                         </div>
                         {% endif %}
                         <div class="row g-3 mb-4">
-                            <div class="col-md-6">
+                            <div class="col-md-5">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <label class="form-label fw-bold text-dark mb-0">Start Date</label>
                                     <span id="actualDurationDaysBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">0 days</span>
@@ -811,7 +811,7 @@
                                 </small>
                                 {% endif %}
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-md-5">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <label class="form-label fw-bold text-dark mb-0">End Date</label>
                                     {% if current_user.role in ['PM', 'MD', 'Admin'] and not pending_timeline_cr and not (approved_timeline_cr or indent.has_extended_deadline) %}
@@ -840,6 +840,14 @@
                                     {% endif %}
                                 </small>
                                 {% endif %}
+                            </div>
+                            <div class="col-md-2">
+                                <label for="actualTotalDaysInput" class="form-label fw-bold text-dark mb-1">Total Days</label>
+                                <div class="input-group">
+                                    <input type="text" id="actualTotalDaysInput" class="form-control text-center fw-bold bg-light font-monospace text-primary" value="0" readonly aria-label="Total Execution Days">
+                                    <span class="input-group-text bg-light text-muted small">days</span>
+                                </div>
+                                <small class="text-muted d-block mt-1">Auto-calculated</small>
                             </div>
                         </div>
 
@@ -1531,7 +1539,7 @@
                     <div class="small text-white-50">Rendering document viewer...</div>
                 </div>
                 <!-- Iframe Viewer -->
-                <iframe id="docViewerFrame" src="about:blank" style="width: 100%; height: 100%; border: none; background: #ffffff;" onload="onDocViewerLoaded()"></iframe>
+                <iframe id="docViewerFrame" src="about:blank" style="width: 100%; height: 100%; border: none; background: #ffffff;"></iframe>
             </div>
         </div>
     </div>
@@ -1814,15 +1822,43 @@
         return out;
     }
 
+    function readDateInputIso(el) {
+        if (!el) return '';
+        let raw = toIsoStr(el.value);
+        if (!raw && el._flatpickr) {
+            if (el._flatpickr.selectedDates && el._flatpickr.selectedDates[0]) {
+                raw = toIsoStr(el._flatpickr.selectedDates[0]);
+            }
+            if (!raw && el._flatpickr.altInput && el._flatpickr.altInput.value) {
+                raw = toIsoStr(el._flatpickr.altInput.value);
+            }
+            if (raw && el.value !== raw) el.value = raw;
+        }
+        return raw;
+    }
+
     function updateActualDurationBadge() {
         const sEl = document.getElementById('actualStartDate');
         const eEl = document.getElementById('actualEndDate');
         const badge = document.getElementById('actualDurationDaysBadge');
-        if (!badge || !sEl || !eEl) return;
-        const s = toIsoStr(sEl.value);
-        const e = toIsoStr(eEl.value);
+        const daysInput = document.getElementById('actualTotalDaysInput');
+        if (!sEl || !eEl) return;
+        const s = readDateInputIso(sEl);
+        const e = readDateInputIso(eEl);
         const d = calculateDays(s, e);
-        badge.textContent = `${d} ${d === 1 ? 'day' : 'days'}`;
+        if (badge) {
+            badge.textContent = `${d} ${d === 1 ? 'day' : 'days'}`;
+        }
+        if (daysInput) {
+            daysInput.value = d;
+            daysInput.setAttribute('value', d);
+        }
+        const sumStart = document.getElementById('summaryActualStartText');
+        const sumEnd = document.getElementById('summaryActualEndText');
+        const ovExec = document.getElementById('overviewExecutionText');
+        if (sumStart) sumStart.textContent = s ? fmtD(s) : 'Not Set';
+        if (sumEnd) sumEnd.textContent = e ? fmtD(e) : 'Not Set';
+        if (ovExec) ovExec.textContent = (s && e) ? `${fmtD(s)} to ${fmtD(e)}` : 'Not Set Yet';
 
         const fyRow = document.getElementById('actualFySplitRow');
         const fyContainer = document.getElementById('actualFySplitBadges');
@@ -1845,8 +1881,8 @@
         const eEl = document.getElementById('actualEndDate');
         if (!sEl || !eEl) return;
 
-        let sVal = toIsoStr(sEl.value);
-        let eVal = toIsoStr(eEl.value);
+        let sVal = readDateInputIso(sEl);
+        let eVal = readDateInputIso(eEl);
         if (sVal && sEl.value !== sVal) sEl.value = sVal;
         if (eVal && eEl.value !== eVal) eEl.value = eVal;
 
@@ -1896,16 +1932,16 @@
             savedMilestones.forEach((m, idx) => {
                 const ms = toIsoStr(m.start_date);
                 const me = toIsoStr(m.end_date);
+                let rowUpdated = false;
                 if (!m.name && !m.description && (!ms || ms === _prevActualStart || ms === CONTRACT_START) && (!me || me === _prevActualEnd || me === CONTRACT_END)) {
                     m.start_date = sVal;
                     m.end_date = eVal;
                     m.days = calculateDays(sVal, eVal);
                     msChanged = true;
-                } else if (ms && me && (ms < sVal || me > eVal)) {
-                    // Only clamp if untouched blank row; keep explicit custom dates intact
+                    rowUpdated = true;
                 }
                 const rowEl = document.querySelectorAll('#milestonesTableBody tr')[idx];
-                if (msChanged && rowEl) {
+                if (rowUpdated && rowEl) {
                     const mStartInp = rowEl.querySelector('.ms-start');
                     const mEndInp = rowEl.querySelector('.ms-end');
                     const mDaysInp = rowEl.querySelector('.ms-days');
@@ -1952,8 +1988,8 @@
         if (rows[idx]) {
             const sInput = rows[idx].querySelector('.ms-start');
             const eInput = rows[idx].querySelector('.ms-end');
-            let sVal = toIsoStr(sInput.value);
-            let eVal = toIsoStr(eInput.value);
+            let sVal = readDateInputIso(sInput);
+            let eVal = readDateInputIso(eInput);
             if (sVal && sInput.value !== sVal) sInput.value = sVal;
             if (eVal && eInput.value !== eVal) eInput.value = eVal;
 
@@ -2002,6 +2038,7 @@
                 savedMilestones[idx].end_date = e;
                 savedMilestones[idx].days = d;
             }
+            renderMilestoneStatusTab();
         }
     }
 
@@ -2217,8 +2254,8 @@
         if (rows[idx]) {
             const sInput = rows[idx].querySelector('.res-start');
             const eInput = rows[idx].querySelector('.res-end');
-            let sVal = toIsoStr(sInput.value);
-            let eVal = toIsoStr(eInput.value);
+            let sVal = readDateInputIso(sInput);
+            let eVal = readDateInputIso(eInput);
             if (sVal && sInput.value !== sVal) sInput.value = sVal;
             if (eVal && eInput.value !== eVal) eInput.value = eVal;
 
@@ -2778,6 +2815,13 @@
     // -------------------------------------------------------------
     function toIsoStr(val) {
         if (!val) return '';
+        if (val instanceof Date) {
+            if (isNaN(val.getTime())) return '';
+            const y = String(val.getFullYear());
+            const m = String(val.getMonth() + 1).padStart(2, '0');
+            const d = String(val.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
         if (window._toIsoDateStr) {
             const iso = window._toIsoDateStr(val);
             if (iso) return iso;
@@ -2873,6 +2917,7 @@
         
         const frame = document.getElementById('docViewerFrame');
         if (frame) {
+            frame.onload = onDocViewerLoaded;
             frame.src = fileUrl;
         }
         
@@ -3007,8 +3052,8 @@
 
     // Initialize everything on load
     document.addEventListener('DOMContentLoaded', function() {
-        _prevActualStart = toIsoStr(document.getElementById('actualStartDate')?.value) || CONTRACT_START;
-        _prevActualEnd = toIsoStr(document.getElementById('actualEndDate')?.value) || CONTRACT_END;
+        _prevActualStart = readDateInputIso(document.getElementById('actualStartDate')) || CONTRACT_START;
+        _prevActualEnd = readDateInputIso(document.getElementById('actualEndDate')) || CONTRACT_END;
         updateActualDurationBadge();
 
         renderMilestones();
@@ -3020,6 +3065,28 @@
 
         if (window.initDdMmYyyyPickers) {
             window.initDdMmYyyyPickers(document);
+        }
+
+        // Delegate change/input events for dynamic & flatpickr-wrapped date controls
+        const msTbody = document.getElementById('milestonesTableBody');
+        if (msTbody) {
+            msTbody.addEventListener('change', function(e) {
+                if (e.target.classList.contains('ms-start') || e.target.classList.contains('ms-end')) {
+                    const tr = e.target.closest('tr');
+                    const idx = tr ? Array.from(msTbody.children).indexOf(tr) : -1;
+                    if (idx >= 0) onMilestoneDateChange(idx);
+                }
+            });
+        }
+        const resTbody = document.getElementById('resourcesTableBody');
+        if (resTbody) {
+            resTbody.addEventListener('change', function(e) {
+                if (e.target.classList.contains('res-start') || e.target.classList.contains('res-end')) {
+                    const tr = e.target.closest('tr');
+                    const idx = tr ? Array.from(resTbody.children).indexOf(tr) : -1;
+                    if (idx >= 0) onResourceDateChange(idx);
+                }
+            });
         }
 
         const newCrModalEl = document.getElementById('newChangeRequestModal');

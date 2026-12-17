@@ -1079,7 +1079,7 @@
                     <div class="small text-white-50">Rendering document viewer...</div>
                 </div>
                 <!-- Iframe Viewer -->
-                <iframe id="docViewerFrame" src="about:blank" style="width: 100%; height: 100%; border: none; background: #ffffff;" onload="onDocViewerLoaded()"></iframe>
+                <iframe id="docViewerFrame" src="about:blank" style="width: 100%; height: 100%; border: none; background: #ffffff;"></iframe>
             </div>
         </div>
     </div>
@@ -1109,6 +1109,7 @@ function openPdfModal(fileUrl, title, filename) {
     
     const frame = document.getElementById('docViewerFrame');
     if (frame) {
+        frame.onload = onDocViewerLoaded;
         frame.src = fileUrl;
     }
     

@@ -1927,15 +1927,22 @@
                             {% endif %}
                         </a>
                         {% endif %}
+                        {% if current_user.role == 'MD' %}
+                        <a href="{{ url_for('ceo_timesheet_summary') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'ceo_timesheet_summary' }}">
+                            <span>Timesheet Summary</span>
+                        </a>
+                        {% endif %}
                     </div>
                 </div>
             </div>
             {% endif %}
 
             <!-- SECTION 4: ENTERPRISE & HR -->
-            {% if current_user.role in ['Admin', 'MD', 'HR'] or current_user.has_hr_permission('employee_create') or
+            {% if current_user.role in ['Admin', 'HR'] or (current_user.role != 'MD' and (
+            current_user.has_hr_permission('employee_create') or
             current_user.has_hr_permission('employee_edit') or current_user.has_hr_permission('employee_delete') or
-            current_user.has_hr_permission('employee_block') or current_user.has_hr_permission('employee_archive') %}
+            current_user.has_hr_permission('employee_block') or current_user.has_hr_permission('employee_archive'))) %}
             <div class="nav-section-label">Enterprise & HR</div>
 
             <!-- Tab: Employees -->
@@ -2954,7 +2961,7 @@
                                     }
                                     return;
                                 }
-                                if (/^\d{2}[\/\-]\d{2}[\/\-]\d{4}$/.test(raw) || /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+                                if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}$/.test(raw) || /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
                                     const iso = window._toIsoDateStr(raw);
                                     if (iso) {
                                         const minCur = window._toIsoDateStr(el.getAttribute('min') || el.min || '');
@@ -2979,6 +2986,13 @@
                                     });
                                 }
                             }
+                        }
+                    },
+                    onChange: function (selectedDates, dateStr, instance) {
+                        const iso = (selectedDates && selectedDates[0]) ? window._toIsoDateStr(selectedDates[0]) : (dateStr || '');
+                        if (el.value !== iso) {
+                            el.value = iso;
+                            el.dispatchEvent(new Event('change', { bubbles: true }));
                         }
                     }
                 };
@@ -3034,7 +3048,10 @@
                     if (isoVal && el.value !== isoVal) el.value = isoVal;
                     fp.set('minDate', minVal);
                     fp.set('maxDate', maxVal);
-                    fp.setDate(isoVal || null, false);
+                    const curFpIso = (fp.selectedDates && fp.selectedDates[0]) ? window._toIsoDateStr(fp.selectedDates[0]) : '';
+                    if (curFpIso !== isoVal && !(fp.altInput && document.activeElement === fp.altInput)) {
+                        fp.setDate(isoVal || null, false);
+                    }
                     if (fp.altInput) {
                         const isDis = el.disabled || el.hasAttribute('disabled');
                         fp.altInput.disabled = isDis;

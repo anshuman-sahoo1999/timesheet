@@ -1,0 +1,927 @@
+{% extends "layout.html" %}
+
+{% block title %}Timesheet Summary - CEO Portal{% endblock %}
+
+{% block extra_css %}
+<style>
+    .ts-summary-hero {
+        background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 20px 24px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+
+    .ts-scope-tabs {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        background: #f1f5f9;
+        padding: 5px;
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+    }
+
+    .ts-scope-tab-btn {
+        border: none;
+        background: transparent;
+        color: #475569;
+        font-weight: 700;
+        font-size: 0.86rem;
+        padding: 9px 18px;
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+
+    .ts-scope-tab-btn:hover {
+        color: #0f172a;
+        background: rgba(255, 255, 255, 0.65);
+    }
+
+    .ts-scope-tab-btn.active {
+        background: linear-gradient(135deg, #059669, #10b981);
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+    }
+
+    .ts-scope-tab-btn .tab-pill-count {
+        background: rgba(15, 23, 42, 0.08);
+        color: inherit;
+        padding: 2px 8px;
+        border-radius: 99px;
+        font-size: 0.74rem;
+        font-weight: 700;
+    }
+
+    .ts-scope-tab-btn.active .tab-pill-count {
+        background: rgba(255, 255, 255, 0.22);
+        color: #ffffff;
+    }
+
+    .ts-filter-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 18px 20px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+
+    .ts-table-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+        overflow: hidden;
+    }
+
+    .badge-soft-success { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; border-radius: 99px; }
+    .badge-soft-warning { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; border-radius: 99px; }
+    .badge-soft-danger  { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 99px; }
+    .badge-soft-secondary { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 99px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-2 px-md-3 py-2"
+     id="ceoTimesheetSummaryRoot"
+     data-default-month="{{ default_month }}"
+     data-default-from="{{ default_from_date }}"
+     data-default-to="{{ default_to_date }}">
+
+    <!-- Header & Scope Tabs -->
+    <div class="ts-summary-hero mb-4" data-aos="fade-down">
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+            <div>
+                <h4 class="fw-bold text-dark mb-1">
+                    <i class="fas fa-chart-column text-success me-2"></i>Timesheet Summary
+                </h4>
+                <p class="text-muted small mb-0">
+                    Review direct reportees and organization-wide employee timesheet hours, submissions, and compliance.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-success fw-semibold" id="btnSummaryExportMaster">
+                    <i class="fas fa-file-excel me-1"></i>Export Master Excel
+                </button>
+                <a href="{{ url_for('verify_timesheets') }}" class="btn btn-sm btn-outline-primary fw-semibold">
+                    <i class="fas fa-clipboard-check me-1"></i>Verify &amp; Approvals
+                </a>
+            </div>
+        </div>
+
+        <div class="mt-3 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="ts-scope-tabs" role="tablist" aria-label="Timesheet Summary Scope Tabs">
+                <button type="button"
+                        class="ts-scope-tab-btn active"
+                        id="tabBtnReportsToMe"
+                        data-scope="reports_to_me"
+                        role="tab"
+                        aria-selected="true">
+                    <i class="fas fa-user-check"></i>
+                    <span>Reports to me</span>
+                    <span class="tab-pill-count" id="tabCountReportsToMe">0</span>
+                </button>
+                <button type="button"
+                        class="ts-scope-tab-btn"
+                        id="tabBtnAllEmployees"
+                        data-scope="all"
+                        role="tab"
+                        aria-selected="false">
+                    <i class="fas fa-users"></i>
+                    <span>All Employees</span>
+                    <span class="tab-pill-count" id="tabCountAllEmployees">0</span>
+                </button>
+            </div>
+            <div class="small text-muted fw-semibold" id="summaryPeriodLabel">
+                <i class="far fa-calendar-alt text-primary me-1"></i>
+                <span>{{ default_from_date }} to {{ default_to_date }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4 KPI Cards (Styled with Shared Wave Theme) -->
+    <div class="row g-3 mb-4" data-aos="fade-up">
+        <div class="col-6 col-md-3">
+            <div class="kpi-card kpi-blue">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="kpi-value" id="kpiEmpCount">0</div>
+                        <div class="kpi-label">No. of Employees</div>
+                        <div class="small text-muted mt-1" id="kpiActiveSubmittersSub">0 active submitters</div>
+                    </div>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-users"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="kpi-card kpi-purple">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="kpi-value" id="kpiTotalHoursLogged">0 hrs</div>
+                        <div class="kpi-label">Total Hours Logged</div>
+                        <div class="small text-muted mt-1" id="kpiWorkingDaysSub">0 working days</div>
+                    </div>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-clock"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="kpi-card kpi-green">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="kpi-value" id="kpiTotalSubmissions">0</div>
+                        <div class="kpi-label">No. of Submissions</div>
+                        <div class="small text-muted mt-1">Logged timesheet entries</div>
+                    </div>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-file-signature"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="kpi-card kpi-amber">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="kpi-value" id="kpiAvgSubmissionPct">0%</div>
+                        <div class="kpi-label">Average % of Submissions</div>
+                        <div class="small text-muted mt-1">Working-day compliance</div>
+                    </div>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-chart-line"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters Bar (Shared for both Reports to me & All Employees tabs) -->
+    <div class="ts-filter-card mb-4" data-aos="fade-up">
+        <div class="row g-3 align-items-end">
+            <div class="col-6 col-md-2">
+                <label for="summaryMonthFilter" class="form-label small fw-bold text-secondary mb-1">
+                    <i class="far fa-calendar text-primary me-1"></i>Month
+                </label>
+                <input type="month" class="form-control form-control-sm" id="summaryMonthFilter" value="{{ default_month }}">
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="summaryFromDate" class="form-label small fw-bold text-secondary mb-1">
+                    <i class="far fa-calendar-alt text-primary me-1"></i>From Date
+                </label>
+                <input type="date" class="form-control form-control-sm jc-date-ddmmyyyy" id="summaryFromDate" value="{{ default_from_date }}">
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="summaryToDate" class="form-label small fw-bold text-secondary mb-1">
+                    <i class="far fa-calendar-check text-primary me-1"></i>To Date
+                </label>
+                <input type="date" class="form-control form-control-sm jc-date-ddmmyyyy" id="summaryToDate" value="{{ default_to_date }}">
+            </div>
+            <div class="col-12 col-md-3">
+                <label for="summaryEmployeeFilter" class="form-label small fw-bold text-secondary mb-1">
+                    <i class="fas fa-user-tie text-primary me-1"></i>Employee Dropdown
+                </label>
+                <select class="form-select form-select-sm searchable-emp-select" id="summaryEmployeeFilter" data-search-placeholder="Filter employee...">
+                    <option value="">All Employees</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label for="summarySearchInput" class="form-label small fw-bold text-secondary mb-1">
+                    <i class="fas fa-search text-primary me-1"></i>Search Name / Emp No.
+                </label>
+                <div class="d-flex gap-2">
+                    <div class="input-group input-group-sm flex-grow-1">
+                        <span class="input-group-text bg-light"><i class="fas fa-search text-muted"></i></span>
+                        <input type="text" class="form-control" id="summarySearchInput" placeholder="Name or Emp ID...">
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" id="btnSummaryResetFilters" title="Reset Filters">
+                        <i class="fas fa-rotate-left"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filtered Employee Summary Table -->
+    <div class="ts-table-card" data-aos="fade-up">
+        <div class="card-header bg-white py-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <i class="fas fa-table-list text-success"></i>
+                <h6 class="fw-bold mb-0 text-dark" id="summaryTableHeading">Direct Reportees Timesheet Summary</h6>
+                <span class="badge bg-light text-dark border px-2 py-1" id="summaryRowCountBadge">0 Employees</span>
+            </div>
+            <div class="small text-muted d-flex flex-wrap gap-2">
+                <span class="badge badge-soft-success px-2 py-1">Regular (&ge;85%)</span>
+                <span class="badge badge-soft-warning px-2 py-1">Partial (50-84%)</span>
+                <span class="badge badge-soft-danger px-2 py-1">Irregular (&lt;50%)</span>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light small text-uppercase text-secondary fw-bold" style="letter-spacing: 0.04em;">
+                        <tr>
+                            <th class="ps-3 text-center" style="width: 55px;">Sl.</th>
+                            <th style="min-width: 220px;">Employee</th>
+                            <th style="min-width: 110px;">Emp No.</th>
+                            <th style="min-width: 140px;">Reports To</th>
+                            <th class="text-center" style="min-width: 120px;">Hours Logged</th>
+                            <th class="text-center" style="min-width: 120px;">Submissions</th>
+                            <th class="text-center" style="min-width: 150px;">Submission %</th>
+                            <th class="text-end pe-3" style="width: 110px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="summaryEmployeesTableBody" style="font-size: 0.87rem;">
+                        <tr>
+                            <td colspan="8" class="text-center py-5 text-muted">
+                                <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+                                Loading timesheet summary...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Employee Date-Wise Timesheet Drill-Down Modal -->
+<div class="modal fade" id="summaryDrilldownModal" tabindex="-1" aria-labelledby="summaryDrilldownModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 1150px;">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; overflow: hidden;">
+            <div class="modal-header text-white px-4 py-3 border-0" style="background: linear-gradient(135deg, #059669, #047857);">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="avatar-circle shadow overflow-hidden" id="sdAvatar" style="width: 48px; height: 48px; font-size: 1.05rem; background: #ffffff; color: #059669; font-weight: 800; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                        EM
+                    </div>
+                    <div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <h5 class="modal-title fw-bold mb-0 text-white" id="summaryDrilldownModalLabel">Employee Timesheet</h5>
+                            <span class="badge bg-white text-dark shadow-sm" id="sdEmpId">EMP-ID</span>
+                            <span class="badge bg-light bg-opacity-25 text-white" id="sdDept">Department</span>
+                            <span class="badge bg-warning text-dark fw-bold" id="sdReportsTo">Reports to</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-3 text-white-50 small mt-1 flex-wrap">
+                            <span><i class="fas fa-briefcase me-1"></i><span id="sdDesignation">Designation</span></span>
+                            <span><i class="fas fa-phone me-1"></i><span id="sdMobile">Mobile</span></span>
+                            <span><i class="fas fa-envelope me-1"></i><span id="sdEmail">Email</span></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-light text-success fw-bold d-inline-flex align-items-center gap-1 shadow-sm" id="btnSdExportEmployee">
+                        <i class="fas fa-file-excel"></i> Export Excel
+                    </button>
+                    <button type="button" class="btn btn-sm btn-warning text-dark fw-bold d-inline-flex align-items-center gap-1 shadow-sm" id="btnSdBulkApprove" style="display: none;">
+                        <i class="fas fa-check-double"></i> Verify &amp; Approve All
+                    </button>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+
+            <div class="modal-body p-4" style="background: #f8fafc;">
+                <!-- Compliance Panel -->
+                <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px; border: 1px solid #e2e8f0 !important;">
+                    <div class="card-body p-3">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                            <h6 class="fw-bold mb-0 text-dark">
+                                <i class="fas fa-calendar-check text-success me-2"></i>Submission Regularity &amp; Period Summary
+                            </h6>
+                            <span class="badge rounded-pill px-3 py-1" id="sdRegularityBadge">--</span>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 px-3 bg-light rounded-2 border text-center">
+                                    <span class="text-muted small d-block" style="font-size: 0.72rem;">Expected Working Days</span>
+                                    <strong class="fs-6 text-dark" id="sdExpectedDays">0</strong>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 px-3 bg-light rounded-2 border text-center">
+                                    <span class="text-muted small d-block" style="font-size: 0.72rem;">Days Submitted</span>
+                                    <strong class="fs-6 text-success" id="sdSubmittedDays">0</strong>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 px-3 bg-light rounded-2 border text-center">
+                                    <span class="text-muted small d-block" style="font-size: 0.72rem;">Missing Days</span>
+                                    <strong class="fs-6 text-danger" id="sdMissingDays">0</strong>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 px-3 bg-light rounded-2 border text-center">
+                                    <span class="text-muted small d-block" style="font-size: 0.72rem;">Compliance Rate</span>
+                                    <strong class="fs-6 text-primary" id="sdRegularityPct">0%</strong>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="sdHoursBanner" class="mb-3 d-none"></div>
+                        <div id="sdMissingDatesBox"></div>
+                    </div>
+                </div>
+
+                <!-- Date-wise Entries -->
+                <div class="card border-0 shadow-sm" style="border-radius: 12px; border: 1px solid #e2e8f0 !important; overflow: hidden;">
+                    <div class="card-header bg-white py-3 px-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="fas fa-list-check text-primary"></i>
+                            <h6 class="fw-bold mb-0 text-dark">Date-wise Timesheet Entries</h6>
+                            <span class="badge bg-light text-dark border" id="sdEntryCountBadge">0 Entries</span>
+                        </div>
+                        <span class="small text-muted" id="sdPeriodText">Period: --</span>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive" style="max-height: 400px;">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light sticky-top small text-uppercase text-secondary">
+                                    <tr>
+                                        <th class="ps-3 py-3" style="min-width: 135px;">Date &amp; Day</th>
+                                        <th style="min-width: 180px;">Project</th>
+                                        <th style="min-width: 170px;">Task</th>
+                                        <th class="text-center" style="width: 85px;">Hours</th>
+                                        <th style="min-width: 220px;">Progress / Remarks</th>
+                                        <th class="text-center" style="width: 120px;">Status</th>
+                                        <th class="text-end pe-3" style="width: 140px;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sdTimesheetTableBody" style="font-size: 0.85rem;"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light px-4 py-2 border-top">
+                <button type="button" class="btn btn-sm btn-secondary px-4 fw-semibold" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const root = document.getElementById('ceoTimesheetSummaryRoot');
+    if (!root) return;
+
+    const DEFAULT_MONTH = root.dataset.defaultMonth || '';
+    const DEFAULT_FROM = root.dataset.defaultFrom || '';
+    const DEFAULT_TO = root.dataset.defaultTo || '';
+
+    let activeScope = 'reports_to_me';
+    let currentDrillEmpId = null;
+    let searchTimer = null;
+
+    const tabFilters = {
+        reports_to_me: { month: DEFAULT_MONTH, from_date: DEFAULT_FROM, to_date: DEFAULT_TO, employee_id: '', search: '' },
+        all:           { month: DEFAULT_MONTH, from_date: DEFAULT_FROM, to_date: DEFAULT_TO, employee_id: '', search: '' }
+    };
+
+    const monthEl = document.getElementById('summaryMonthFilter');
+    const fromEl = document.getElementById('summaryFromDate');
+    const toEl = document.getElementById('summaryToDate');
+    const empSelEl = document.getElementById('summaryEmployeeFilter');
+    const searchEl = document.getElementById('summarySearchInput');
+    const tbodyEl = document.getElementById('summaryEmployeesTableBody');
+
+    function escHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function readIso(el, fallback) {
+        if (!el) return fallback || '';
+        const raw = el.value || (el._flatpickr && el._flatpickr.altInput ? el._flatpickr.altInput.value : '') || '';
+        if (window._toIsoDateStr) {
+            const iso = window._toIsoDateStr(raw);
+            if (iso) return iso;
+        }
+        return /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : (fallback || '');
+    }
+
+    function setIsoInput(el, isoVal) {
+        if (!el) return;
+        el.value = isoVal || '';
+        if (window.syncDatePickerEl) window.syncDatePickerEl(el);
+    }
+
+    function saveCurrentTabInputs() {
+        const st = tabFilters[activeScope];
+        st.month = monthEl ? (monthEl.value || '') : '';
+        st.from_date = readIso(fromEl, st.from_date);
+        st.to_date = readIso(toEl, st.to_date);
+        st.employee_id = empSelEl ? (empSelEl.value || '') : '';
+        st.search = searchEl ? (searchEl.value || '') : '';
+    }
+
+    function restoreTabInputs(scope) {
+        const st = tabFilters[scope];
+        if (monthEl) monthEl.value = st.month || '';
+        setIsoInput(fromEl, st.from_date);
+        setIsoInput(toEl, st.to_date);
+        if (searchEl) searchEl.value = st.search || '';
+        if (empSelEl) empSelEl.value = st.employee_id || '';
+    }
+
+    function populateEmployeeDropdown(scopeEmployees, selectedVal) {
+        if (!empSelEl) return;
+        const defaultText = activeScope === 'reports_to_me' ? 'All Direct Reportees' : 'All Employees';
+        let opts = `<option value="">${defaultText}</option>`;
+        (scopeEmployees || []).forEach(emp => {
+            const sel = String(emp.id) === String(selectedVal) ? 'selected' : '';
+            opts += `<option value="${emp.id}" data-emp-id="${escHtml(emp.emp_id)}" data-dept="${escHtml(emp.department)}" ${sel}>${escHtml(emp.name)} (${escHtml(emp.emp_id)}) - ${escHtml(emp.designation)}</option>`;
+        });
+        empSelEl.innerHTML = opts;
+        if (window.refreshSearchableSelect) {
+            window.refreshSearchableSelect(empSelEl);
+        }
+    }
+
+    function updateScopeTabCounts(summary) {
+        if (summary.scope === 'reports_to_me') {
+            const el = document.getElementById('tabCountReportsToMe');
+            if (el) el.textContent = summary.scope_total_employees ?? summary.total_reportees ?? 0;
+        } else {
+            const el = document.getElementById('tabCountAllEmployees');
+            if (el) el.textContent = summary.scope_total_employees ?? summary.total_reportees ?? 0;
+        }
+    }
+
+    async function loadSummaryData() {
+        saveCurrentTabInputs();
+        const st = tabFilters[activeScope];
+        const params = new URLSearchParams({
+            scope: activeScope,
+            from_date: st.from_date || '',
+            to_date: st.to_date || '',
+            employee_id: st.employee_id || '',
+            search: st.search || ''
+        });
+        if (st.month) params.set('month', st.month);
+
+        tbodyEl.innerHTML = `
+            <tr>
+                <td colspan="8" class="text-center py-5 text-muted">
+                    <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+                    Loading ${activeScope === 'reports_to_me' ? 'Direct Reportees' : 'All Employees'} timesheet summary...
+                </td>
+            </tr>`;
+
+        try {
+            const res = await fetch(`/api/executive/timesheets?${params.toString()}`);
+            const data = await res.json();
+            if (!data.success) {
+                tbodyEl.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-danger">${escHtml(data.error || 'Failed to load summary.')}</td></tr>`;
+                return;
+            }
+
+            const s = data.summary || {};
+            populateEmployeeDropdown(data.scope_employees || [], st.employee_id);
+            updateScopeTabCounts(s);
+
+            const isReports = (activeScope === 'reports_to_me');
+            document.getElementById('summaryTableHeading').textContent = isReports
+                ? 'Direct Reportees Timesheet Summary'
+                : 'All Employees Timesheet Summary';
+
+            const fmtFrom = window.formatDateDDMMYYYY ? window.formatDateDDMMYYYY(s.from_date) : s.from_date;
+            const fmtTo = window.formatDateDDMMYYYY ? window.formatDateDDMMYYYY(s.to_date) : s.to_date;
+            document.getElementById('summaryPeriodLabel').innerHTML =
+                `<i class="far fa-calendar-alt text-primary me-1"></i><span>${escHtml(fmtFrom)} to ${escHtml(fmtTo)} (${s.working_days || 0} working days)</span>`;
+
+            document.getElementById('kpiEmpCount').textContent = s.total_reportees ?? 0;
+            document.getElementById('kpiActiveSubmittersSub').textContent = `${s.active_submitters ?? 0} active submitters`;
+            document.getElementById('kpiTotalHoursLogged').textContent = `${s.worked_hours ?? 0} hrs`;
+            document.getElementById('kpiWorkingDaysSub').textContent = `${s.working_days ?? 0} working days in period`;
+            document.getElementById('kpiTotalSubmissions').textContent = s.total_submissions ?? 0;
+            document.getElementById('kpiAvgSubmissionPct').textContent = `${s.submission_percentage ?? 0}%`;
+
+            const list = data.employees || [];
+            document.getElementById('summaryRowCountBadge').textContent = `${list.length} Employee${list.length === 1 ? '' : 's'}`;
+
+            if (!list.length) {
+                tbodyEl.innerHTML = `
+                    <tr>
+                        <td colspan="8" class="text-center py-5 text-muted">
+                            <i class="fas fa-folder-open fs-2 d-block mb-2 opacity-50"></i>
+                            <strong>No employees match the selected filters.</strong><br>
+                            <span class="small">Try changing the Month, Date Range, Employee dropdown, or Search text.</span>
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            let html = '';
+            list.forEach((emp, idx) => {
+                const init = emp.initials || (emp.name || 'EM').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+                let pctCls = 'badge-soft-secondary';
+                if (emp.submission_percentage >= 85) pctCls = 'badge-soft-success';
+                else if (emp.submission_percentage >= 50) pctCls = 'badge-soft-warning';
+                else if (emp.total_submissions > 0) pctCls = 'badge-soft-danger';
+
+                const reportsBadge = emp.reports_to === 'CEO'
+                    ? `<span class="badge bg-warning-subtle text-dark border border-warning-subtle fw-bold"><i class="fas fa-user-tie me-1 text-warning"></i>CEO</span>`
+                    : `<span class="badge bg-light text-secondary border">${escHtml(emp.reports_to)}</span>`;
+
+                html += `
+                    <tr>
+                        <td class="ps-3 text-center text-muted fw-semibold">${idx + 1}</td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="avatar-circle shadow-sm" style="width: 34px; height: 34px; font-size: 0.78rem; background: linear-gradient(135deg, #059669, #10b981); color: #fff; font-weight: 700; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                    ${window._avatarInnerHtml ? window._avatarInnerHtml(emp.has_profile_photo, emp.profile_photo_url, init) : escHtml(init)}
+                                </div>
+                                <div>
+                                    <a href="javascript:void(0)" onclick="if(window.openCeoEmployeeProfileModal){openCeoEmployeeProfileModal(${emp.id});}" class="fw-bold text-dark text-decoration-none d-block">${escHtml(emp.name)}</a>
+                                    <small class="text-muted" style="font-size: 0.74rem;">${escHtml(emp.designation)} &bull; ${escHtml(emp.department)}</small>
+                                </div>
+                            </div>
+                        </td>
+                        <td><span class="badge bg-light text-dark border font-monospace">${escHtml(emp.emp_id)}</span></td>
+                        <td>${reportsBadge}</td>
+                        <td class="text-center">
+                            <span class="fw-bold text-dark">${emp.worked_hours ?? 0} hrs</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 fw-bold">${emp.total_submissions ?? 0}</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge ${pctCls} fw-bold px-2 py-1">${emp.submission_percentage ?? 0}%</span>
+                            <div class="small text-muted mt-1" style="font-size: 0.7rem;">${emp.submitted_working_days ?? 0}/${emp.working_days ?? 0} days</div>
+                        </td>
+                        <td class="text-end pe-3">
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold summary-view-btn" data-emp-id="${emp.id}">
+                                <i class="fas fa-eye me-1"></i>View
+                            </button>
+                        </td>
+                    </tr>`;
+            });
+            tbodyEl.innerHTML = html;
+        } catch (err) {
+            console.error('Timesheet summary load error:', err);
+            tbodyEl.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-danger">Error loading summary: ${escHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    async function openEmployeeViewModal(empId) {
+        currentDrillEmpId = empId;
+        const st = tabFilters[activeScope];
+        const modalEl = document.getElementById('summaryDrilldownModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+
+        const sdBody = document.getElementById('sdTimesheetTableBody');
+        sdBody.innerHTML = `<tr><td colspan="7" class="text-center py-5 text-muted"><div class="spinner-border spinner-border-sm text-success me-2"></div>Loading employee timesheet entries...</td></tr>`;
+
+        try {
+            const params = new URLSearchParams({
+                from_date: st.from_date || '',
+                to_date: st.to_date || ''
+            });
+            const res = await fetch(`/api/executive/employee-timesheets/${empId}?${params.toString()}`);
+            const data = await res.json();
+            if (!data.success) {
+                sdBody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-danger">${escHtml(data.error || 'Failed to load details.')}</td></tr>`;
+                return;
+            }
+
+            const emp = data.employee;
+            const comp = data.compliance;
+            const list = data.timesheets || [];
+
+            const avatarEl = document.getElementById('sdAvatar');
+            const init = emp.initials || (emp.name || 'EM').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+            if (window._renderPortalAvatar) {
+                window._renderPortalAvatar(avatarEl, emp.has_profile_photo, emp.profile_photo_url, init);
+            } else if (avatarEl) {
+                avatarEl.textContent = init;
+            }
+
+            document.getElementById('summaryDrilldownModalLabel').textContent = emp.name;
+            document.getElementById('sdEmpId').textContent = emp.emp_id;
+            document.getElementById('sdDept').textContent = emp.department;
+            document.getElementById('sdDesignation').textContent = emp.designation;
+            document.getElementById('sdMobile').textContent = emp.mobile;
+            document.getElementById('sdEmail').textContent = emp.email;
+            document.getElementById('sdReportsTo').textContent = emp.is_direct_reportee
+                ? `Direct Reportee (${emp.reports_to})`
+                : `Reports to: ${emp.reports_to}`;
+
+            document.getElementById('sdPeriodText').textContent = `Period: ${data.period.from_date} to ${data.period.to_date}`;
+            document.getElementById('sdEntryCountBadge').textContent = `${list.length} Entries`;
+            document.getElementById('sdExpectedDays').textContent = comp.expected_working_days;
+            document.getElementById('sdSubmittedDays').textContent = comp.submitted_working_days;
+            document.getElementById('sdMissingDays').textContent = comp.missing_days_count;
+            document.getElementById('sdRegularityPct').textContent = `${comp.regularity_percentage}%`;
+
+            const regBadge = document.getElementById('sdRegularityBadge');
+            regBadge.textContent = comp.compliance_status;
+            regBadge.className = `badge rounded-pill px-3 py-1 ${comp.compliance_badge_class}`;
+
+            const bulkBtn = document.getElementById('btnSdBulkApprove');
+            if (bulkBtn) {
+                bulkBtn.style.display = list.some(t => t.can_ceo_approve) ? 'inline-flex' : 'none';
+            }
+
+            const hBanner = document.getElementById('sdHoursBanner');
+            if (hBanner) {
+                hBanner.className = 'alert alert-info py-2 px-3 mb-3 border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2';
+                hBanner.innerHTML = `
+                    <div class="small fw-semibold text-dark">
+                        <i class="fas fa-clock text-primary me-1"></i>
+                        Worked Hours Logged: <strong>${comp.worked_hours ?? 0} hrs</strong>
+                        &bull; Holiday &amp; Off Credit: <strong>${comp.holiday_hours ?? 0} hrs</strong>
+                    </div>
+                    <div class="small fw-bold text-success">
+                        Effective Total: ${comp.effective_total_hours ?? 0} hrs
+                    </div>`;
+            }
+
+            const missingBox = document.getElementById('sdMissingDatesBox');
+            if (comp.missing_dates && comp.missing_dates.length) {
+                const tags = comp.missing_dates.map(d =>
+                    `<span class="badge bg-danger-subtle text-danger border border-danger-subtle me-1 mb-1 px-2 py-1">${escHtml(d.display)}</span>`
+                ).join('');
+                missingBox.innerHTML = `
+                    <div class="alert alert-warning border-0 p-3 mb-0" style="border-radius: 8px; background: #fffbeb; border-left: 4px solid #f59e0b !important;">
+                        <strong class="text-dark d-block mb-1">Missing Working Days (${comp.missing_days_count}):</strong>
+                        <div class="d-flex flex-wrap gap-1">${tags}</div>
+                    </div>`;
+            } else {
+                missingBox.innerHTML = `
+                    <div class="alert alert-success border-0 p-3 mb-0" style="border-radius: 8px; background: #f0fdf4; border-left: 4px solid #22c55e !important;">
+                        <i class="fas fa-circle-check text-success me-1"></i>
+                        <strong>Full Submission Compliance (100%)</strong> for all working days in this period.
+                    </div>`;
+            }
+
+            if (!list.length) {
+                sdBody.innerHTML = `<tr><td colspan="7" class="text-center py-5 text-muted">No timesheet submissions recorded in this date range.</td></tr>`;
+                return;
+            }
+
+            let rows = '';
+            list.forEach(ts => {
+                const isApproved = Boolean(ts.is_approved || ['CEO Approved', 'HR Approved', 'Verified', 'Approved'].includes(ts.status));
+                const isRejected = Boolean(ts.is_rejected || ts.status === 'Rejected');
+                const statusBadge = isRejected
+                    ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Rejected</span>`
+                    : isApproved
+                        ? `<span class="badge bg-success-subtle text-success border border-success-subtle">${escHtml(ts.status)}</span>`
+                        : `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">${escHtml(ts.status)}</span>`;
+
+                const actionHtml = isRejected
+                    ? `<span class="text-danger small fw-semibold">Rejected</span>`
+                    : isApproved
+                        ? `<span class="text-success small fw-semibold">Approved</span>`
+                        : `<div class="d-inline-flex gap-1">
+                               <button type="button" class="btn btn-xs btn-success fw-bold px-2 py-1 sd-verify-btn" data-ts-id="${ts.id}" data-emp-id="${empId}"><i class="fas fa-check"></i> Verify</button>
+                               <button type="button" class="btn btn-xs btn-outline-danger px-2 py-1 sd-reject-btn" data-ts-id="${ts.id}" data-emp-id="${empId}"><i class="fas fa-times"></i></button>
+                           </div>`;
+
+                rows += `
+                    <tr>
+                        <td class="ps-3">
+                            <span class="fw-bold text-dark d-block">${escHtml(ts.date_formatted)}</span>
+                            <small class="text-muted">${escHtml(ts.day_name)}</small>
+                        </td>
+                        <td><span class="badge bg-light text-dark border text-wrap text-start">${escHtml(ts.project_name)}</span></td>
+                        <td><span class="small text-secondary">${escHtml(ts.task_description)}</span></td>
+                        <td class="text-center"><span class="badge bg-primary text-white fw-bold">${ts.hours} hrs</span></td>
+                        <td><span class="small text-dark">${escHtml(ts.progress)}</span></td>
+                        <td class="text-center">${statusBadge}</td>
+                        <td class="text-end pe-3">${actionHtml}</td>
+                    </tr>`;
+            });
+            sdBody.innerHTML = rows;
+        } catch (err) {
+            console.error('Drilldown error:', err);
+            sdBody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-danger">Error: ${escHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    async function runExecAction(payload, empId) {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        const res = await fetch('/api/executive/timesheets/verify-approve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success) {
+            await openEmployeeViewModal(empId);
+            loadSummaryData();
+        } else {
+            alert(data.error || 'Action failed.');
+        }
+    }
+
+    // Scope Tabs switching
+    document.querySelectorAll('.ts-scope-tab-btn').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const targetScope = this.dataset.scope;
+            if (!targetScope || targetScope === activeScope) return;
+            saveCurrentTabInputs();
+            activeScope = targetScope;
+            document.querySelectorAll('.ts-scope-tab-btn').forEach(b => {
+                const isAct = (b.dataset.scope === activeScope);
+                b.classList.toggle('active', isAct);
+                b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+            });
+            restoreTabInputs(activeScope);
+            loadSummaryData();
+        });
+    });
+
+    // Month filter auto-updates From Date & To Date
+    if (monthEl) {
+        monthEl.addEventListener('change', function () {
+            const val = this.value;
+            if (val && /^\d{4}-\d{2}$/.test(val)) {
+                const [y, m] = val.split('-').map(Number);
+                const lastDay = new Date(y, m, 0).getDate();
+                const fromIso = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
+                const toIso = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+                setIsoInput(fromEl, fromIso);
+                setIsoInput(toEl, toIso);
+            }
+            loadSummaryData();
+        });
+    }
+
+    // Date duration changes clear custom month tag if manual range differs and reload
+    [fromEl, toEl].forEach(el => {
+        if (el) {
+            el.addEventListener('change', function () {
+                if (monthEl) monthEl.value = '';
+                loadSummaryData();
+            });
+        }
+    });
+
+    if (empSelEl) {
+        empSelEl.addEventListener('change', loadSummaryData);
+    }
+
+    if (searchEl) {
+        searchEl.addEventListener('input', function () {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(loadSummaryData, 280);
+        });
+    }
+
+    const resetBtn = document.getElementById('btnSummaryResetFilters');
+    if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+            tabFilters[activeScope] = {
+                month: DEFAULT_MONTH,
+                from_date: DEFAULT_FROM,
+                to_date: DEFAULT_TO,
+                employee_id: '',
+                search: ''
+            };
+            restoreTabInputs(activeScope);
+            loadSummaryData();
+        });
+    }
+
+    tbodyEl.addEventListener('click', function (e) {
+        const btn = e.target.closest('.summary-view-btn');
+        if (btn && btn.dataset.empId) {
+            openEmployeeViewModal(Number(btn.dataset.empId));
+        }
+    });
+
+    document.getElementById('sdTimesheetTableBody').addEventListener('click', function (e) {
+        const vBtn = e.target.closest('.sd-verify-btn');
+        if (vBtn) {
+            runExecAction({ action: 'single', timesheet_id: Number(vBtn.dataset.tsId) }, Number(vBtn.dataset.empId));
+            return;
+        }
+        const rBtn = e.target.closest('.sd-reject-btn');
+        if (rBtn) {
+            const reason = prompt('Please enter reason for rejecting this timesheet entry:');
+            if (reason !== null) {
+                runExecAction({ action: 'reject', timesheet_id: Number(rBtn.dataset.tsId), reason }, Number(rBtn.dataset.empId));
+            }
+        }
+    });
+
+    const bulkApproveBtn = document.getElementById('btnSdBulkApprove');
+    if (bulkApproveBtn) {
+        bulkApproveBtn.addEventListener('click', function () {
+            if (!currentDrillEmpId) return;
+            if (!confirm('Verify and approve all pending timesheet entries for this employee in the selected period?')) return;
+            const st = tabFilters[activeScope];
+            runExecAction({
+                action: 'bulk',
+                employee_id: currentDrillEmpId,
+                from_date: st.from_date || '',
+                to_date: st.to_date || ''
+            }, currentDrillEmpId);
+        });
+    }
+
+    const exportMasterBtn = document.getElementById('btnSummaryExportMaster');
+    if (exportMasterBtn) {
+        exportMasterBtn.addEventListener('click', function () {
+            const st = tabFilters[activeScope];
+            const params = new URLSearchParams({ scope: activeScope });
+            if (st.from_date) params.set('from_date', st.from_date);
+            if (st.to_date) params.set('to_date', st.to_date);
+            window.location.href = `/api/executive/timesheets/export?${params.toString()}`;
+        });
+    }
+
+    const exportEmpBtn = document.getElementById('btnSdExportEmployee');
+    if (exportEmpBtn) {
+        exportEmpBtn.addEventListener('click', function () {
+            if (!currentDrillEmpId) return;
+            const st = tabFilters[activeScope];
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = `/export/employee/${currentDrillEmpId}/report`;
+            form.style.display = 'none';
+            const addField = (k, v) => {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = k;
+                inp.value = v;
+                form.appendChild(inp);
+            };
+            if (csrf) addField('csrf_token', csrf);
+            if (st.from_date) addField('from_date', st.from_date);
+            if (st.to_date) addField('to_date', st.to_date);
+            document.body.appendChild(form);
+            form.submit();
+            setTimeout(() => form.remove(), 1000);
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        // Pre-fetch All Employees count badge quietly and load active Reports to me tab
+        fetch(`/api/executive/timesheets?scope=all&from_date=${encodeURIComponent(DEFAULT_FROM)}&to_date=${encodeURIComponent(DEFAULT_TO)}`)
+            .then(r => r.json())
+            .then(d => {
+                if (d.success && d.summary) {
+                    const el = document.getElementById('tabCountAllEmployees');
+                    if (el) el.textContent = d.summary.scope_total_employees ?? d.summary.total_reportees ?? 0;
+                }
+            }).catch(() => {});
+        loadSummaryData();
+    });
+})();
+</script>
+{% endblock %}

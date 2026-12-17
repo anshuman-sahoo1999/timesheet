@@ -176,11 +176,14 @@ document.addEventListener('DOMContentLoaded', function() {
         return Math.round(diff / 86400000) + 1;
     }
 
+    let prevProjectStart = toIsoDate(projectStartDateInput?.value) || contractStartDateStr;
+    let prevProjectEnd = toIsoDate(projectEndDateInput?.value) || contractEndDateStr;
+
     function syncProjectDateBounds() {
         if (!projectStartDateInput || !projectEndDateInput) return;
         const fmt = (v) => (window.formatDateDDMMYYYY ? window.formatDateDDMMYYYY(v) : v);
-        let ps = toIsoDate(projectStartDateInput.value);
-        let pe = toIsoDate(projectEndDateInput.value);
+        let ps = toIsoDate(projectStartDateInput.value || projectStartDateInput._flatpickr?.altInput?.value);
+        let pe = toIsoDate(projectEndDateInput.value || projectEndDateInput._flatpickr?.altInput?.value);
         if (ps && projectStartDateInput.value !== ps) projectStartDateInput.value = ps;
         if (pe && projectEndDateInput.value !== pe) projectEndDateInput.value = pe;
 
@@ -221,17 +224,24 @@ document.addEventListener('DOMContentLoaded', function() {
             const pDays = calcInclusiveDays(ps, pe);
             daysBadge.textContent = `${pDays} ${pDays === 1 ? 'day' : 'days'}`;
         }
-        // Keep team assignment bounds updated with current project dates
+        // Keep team assignment bounds & default-range man-days updated with current project dates
         document.querySelectorAll('.team-row').forEach(r => {
             const ts = r.querySelector('.timeline-start');
             const te = r.querySelector('.timeline-end');
+            const curTs = toIsoDate(ts?.value);
+            const curTe = toIsoDate(te?.value);
+            if (ts && (!curTs || curTs === prevProjectStart || curTs === contractStartDateStr) && ps) {
+                ts.value = ps;
+            }
+            if (te && (!curTe || curTe === prevProjectEnd || curTe === contractEndDateStr) && pe) {
+                te.value = pe;
+            }
             if (ts) { ts.min = contractStartDateStr; ts.max = contractEndDateStr; }
             if (te) { te.min = toIsoDate(ts?.value) || contractStartDateStr; te.max = contractEndDateStr; }
-            if (window.syncDatePickerEl) {
-                if (ts) window.syncDatePickerEl(ts);
-                if (te) window.syncDatePickerEl(te);
-            }
+            syncTeamRowDatesAndDays(r);
         });
+        prevProjectStart = ps;
+        prevProjectEnd = pe;
     }
     if (projectStartDateInput && projectEndDateInput) {
         projectStartDateInput.addEventListener('change', syncProjectDateBounds);
@@ -712,8 +722,14 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         // Update manpower cost when team assignment changes
         teamContainer.addEventListener('input', function(e) {
-            if (e.target.classList.contains('man-days-input') || e.target.classList.contains('timeline-start')) {
+            if (e.target.classList.contains('man-days-input') || e.target.classList.contains('timeline-start') || e.target.classList.contains('timeline-end')) {
                 updateManpowerRow();
+            }
+        });
+        teamContainer.addEventListener('change', function(e) {
+            if (e.target.classList.contains('timeline-start') || e.target.classList.contains('timeline-end')) {
+                const row = e.target.closest('.team-row');
+                if (row) syncTeamRowDatesAndDays(row);
             }
         });
         // Seed existing budget items on edit or initial active categories on create

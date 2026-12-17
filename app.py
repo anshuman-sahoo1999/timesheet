@@ -6599,6 +6599,21 @@ def verify_timesheets():
 
     return render_template('timesheets/verify_timesheets.html', timesheets=timesheets, employees=employees_list)
 
+@app.route('/timesheets/summary')
+@login_required
+@nocache
+def ceo_timesheet_summary():
+    """Executive Timesheet Summary for CEO/MD with Reports-to-Me & All-Employees tabs."""
+    if current_user.role != 'MD':
+        abort(403)
+    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+    return render_template(
+        'timesheets/ceo_timesheet_summary.html',
+        default_month=today_ist.strftime('%Y-%m'),
+        default_from_date=today_ist.replace(day=1).strftime('%Y-%m-%d'),
+        default_to_date=today_ist.strftime('%Y-%m-%d'),
+    )
+
 @app.route('/employees')
 @login_required
 @nocache
@@ -12311,31 +12326,33 @@ def api_executive_timesheets():
         return jsonify({'success': False, 'error': 'Unauthorized access. MD role required.'}), 403
 
     scope = request.args.get('scope', 'reports_to_me')
-    from_date_str = request.args.get('from_date')
-    to_date_str = request.args.get('to_date')
+    month_str = (request.args.get('month') or '').strip()
+    from_date_str = (request.args.get('from_date') or '').strip()
+    to_date_str = (request.args.get('to_date') or '').strip()
+    employee_id_str = (request.args.get('employee_id') or '').strip()
     search_query = (request.args.get('search') or '').strip().lower()
 
-    today = date.today()
+    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
 
-    # Parse date range
-    try:
-        if from_date_str:
-            from_date = datetime.strptime(from_date_str, '%Y-%m-%d').date()
-        else:
-            from_date = today.replace(day=1)
-    except ValueError:
-        from_date = today.replace(day=1)
-
-    try:
-        if to_date_str:
-            to_date = datetime.strptime(to_date_str, '%Y-%m-%d').date()
-        else:
-            to_date = today
-    except ValueError:
-        to_date = today
+    # Parse date range: explicit from_date/to_date take precedence, else month (YYYY-MM), else current month-to-date
+    if from_date_str or to_date_str:
+        try:
+            from_date = datetime.strptime(from_date_str, '%Y-%m-%d').date() if from_date_str else today_ist.replace(day=1)
+        except ValueError:
+            from_date = today_ist.replace(day=1)
+        try:
+            to_date = datetime.strptime(to_date_str, '%Y-%m-%d').date() if to_date_str else today_ist
+        except ValueError:
+            to_date = today_ist
+        if to_date < from_date:
+            from_date, to_date = to_date, from_date
+    elif month_str:
+        from_date, to_date, _, _ = _resolve_report_date_range(month_str, None, None, default_full_month=True)
+    else:
+        from_date = today_ist.replace(day=1)
+        to_date = today_ist
 
     # Calculate total expected working days up to today (excluding Sundays, 2nd Saturdays & HolidayMaster holidays)
-    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
     calc_end_date = min(to_date, today_ist)
     h_map_range = _load_holiday_map_for_range(from_date, max(to_date, calc_end_date))
     working_days = 0
@@ -12351,11 +12368,13 @@ def api_executive_timesheets():
     all_employees = Employee.query.filter(
         Employee.is_active.is_(True),
         or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None))
-    ).all()
+    ).order_by(Employee.name.asc()).all()
 
     # Define direct reportees for CEO/MD:
     # Specifically employees whose manager_id points to CEO, or top leadership with no manager
     def is_direct_reportee(emp):
+        if emp.id == current_user.id or emp.role == 'MD':
+            return False
         if emp.manager_id == current_user.id:
             return True
         if emp.manager_id is None:
@@ -12487,6 +12506,11 @@ def api_executive_timesheets():
             'regularity_badge': regularity_badge
         })
 
+    # Apply employee dropdown filter if provided
+    if employee_id_str.isdigit():
+        target_emp_id = int(employee_id_str)
+        processed_list = [item for item in processed_list if item['id'] == target_emp_id]
+
     # Apply search filter if query is provided
     if search_query:
         processed_list = [
@@ -12499,13 +12523,19 @@ def api_executive_timesheets():
             or any(search_query in p.lower() for p in item['projects'])
         ]
 
-    # Calculate overall summary KPIs
-    total_reportees_count = len(target_employees)
-    if total_reportees_count > 0 and working_days > 0:
-        overall_pct = round((sum(item['submitted_working_days'] for item in processed_list) / (total_reportees_count * working_days)) * 100, 1)
+    # Calculate overall summary KPIs based on filtered rows
+    filtered_emp_count = len(processed_list)
+    filtered_active_submitters = sum(1 for item in processed_list if item['total_submissions'] > 0)
+    filtered_submissions_count = sum(item['total_submissions'] for item in processed_list)
+    filtered_worked_hours = sum(item['worked_hours'] for item in processed_list)
+    filtered_holiday_hours = sum(item['holiday_hours'] for item in processed_list)
+    filtered_effective_hours = sum(item['effective_total_hours'] for item in processed_list)
+
+    if filtered_emp_count > 0 and working_days > 0:
+        overall_pct = round((sum(item['submitted_working_days'] for item in processed_list) / (filtered_emp_count * working_days)) * 100, 1)
         overall_pct = min(100.0, overall_pct)
     else:
-        overall_pct = round(sum(item['submission_percentage'] for item in processed_list) / len(processed_list), 1) if processed_list else 0.0
+        overall_pct = round(sum(item['submission_percentage'] for item in processed_list) / filtered_emp_count, 1) if filtered_emp_count else 0.0
 
     period_cal_days = (to_date - from_date).days + 1 if to_date >= from_date else 0
     return jsonify({
@@ -12518,14 +12548,25 @@ def api_executive_timesheets():
             'calendar_days': period_cal_days,
             'standard_period_hours': round(period_cal_days * 8.0, 1),
             'working_days': working_days,
-            'total_reportees': total_reportees_count,
-            'active_submitters': active_submitters_count,
-            'total_submissions': total_submissions_count,
+            'total_reportees': filtered_emp_count,
+            'scope_total_employees': len(target_employees),
+            'active_submitters': filtered_active_submitters,
+            'total_submissions': filtered_submissions_count,
             'submission_percentage': overall_pct,
-            'worked_hours': round(total_hours_all, 1),
-            'holiday_hours': round(total_holiday_hours_all, 1),
-            'total_hours': round(total_effective_hours_all, 1),
+            'worked_hours': round(filtered_worked_hours, 1),
+            'holiday_hours': round(filtered_holiday_hours, 1),
+            'total_hours': round(filtered_effective_hours, 1),
         },
+        'scope_employees': [
+            {
+                'id': e.id,
+                'emp_id': e.emp_id or f'EMP-{e.id}',
+                'name': e.clean_name or e.name,
+                'designation': e.designation or e.role or 'Team Member',
+                'department': e.department.name if e.department else 'General',
+            }
+            for e in target_employees
+        ],
         'employees': processed_list
     })
 

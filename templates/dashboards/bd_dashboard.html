@@ -138,46 +138,54 @@
 <!-- KPI Cards -->
 <div class="row g-3 mb-4" data-aos="fade-up">
     <div class="col-6 col-md-3">
-        <div class="kpi-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
+        <div class="kpi-card kpi-blue">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0">
                     <div class="kpi-value">{{ total_projects if total_projects is defined else all_indents|length }}</div>
                     <div class="kpi-label">Total Projects</div>
                 </div>
-                <i class="fas fa-project-diagram fa-2x opacity-75 d-none d-sm-block"></i>
+                <div class="kpi-icon-box" aria-hidden="true">
+                    <i class="fas fa-layer-group"></i>
+                </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="kpi-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
+        <div class="kpi-card kpi-purple">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0">
                     <div class="kpi-value" title="₹ {{ '{:,.2f}'.format(total_contract_value or 0) }}">₹ {{ (total_contract_value or 0) | compact_inr }}</div>
                     <div class="kpi-label">Total Contract</div>
                 </div>
-                <i class="fas fa-rupee-sign fa-2x opacity-75 d-none d-sm-block"></i>
+                <div class="kpi-icon-box" aria-hidden="true">
+                    <i class="fas fa-rupee-sign"></i>
+                </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="kpi-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
+        <div class="kpi-card kpi-green">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0">
                     <div class="kpi-value">{{ approved_count }}</div>
                     <div class="kpi-label">Approved</div>
                 </div>
-                <i class="fas fa-check-circle fa-2x opacity-75 d-none d-sm-block"></i>
+                <div class="kpi-icon-box" aria-hidden="true">
+                    <i class="fas fa-check"></i>
+                </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="kpi-card">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
+        <div class="kpi-card kpi-amber">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0">
                     <div class="kpi-value">{{ pending_count }}</div>
                     <div class="kpi-label">Pending Approval</div>
                 </div>
-                <i class="fas fa-clock fa-2x opacity-75 d-none d-sm-block"></i>
+                <div class="kpi-icon-box" aria-hidden="true">
+                    <i class="fas fa-clock"></i>
+                </div>
             </div>
         </div>
     </div>

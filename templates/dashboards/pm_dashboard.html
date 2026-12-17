@@ -156,46 +156,54 @@
     <!-- KPI Cards -->
     <div class="row g-3 mb-4" data-aos="fade-up">
         <div class="col-6 col-md-3">
-            <div class="kpi-card">
-                <div class="d-flex justify-content-between align-items-center">
-                    <div>
+            <div class="kpi-card kpi-blue">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
                         <div class="kpi-value">{{ pm_projects|length }}</div>
                         <div class="kpi-label">Total Projects</div>
                     </div>
-                    <i class="fas fa-project-diagram fa-2x opacity-75 d-none d-sm-block"></i>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-layer-group"></i>
+                    </div>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="kpi-card">
-                <div class="d-flex justify-content-between align-items-center">
-                    <div>
+            <div class="kpi-card kpi-green">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
                         <div class="kpi-value">{{ completed_count }}</div>
                         <div class="kpi-label">Completed</div>
                     </div>
-                    <i class="fas fa-check-circle fa-2x opacity-75 d-none d-sm-block"></i>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-check"></i>
+                    </div>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="kpi-card">
-                <div class="d-flex justify-content-between align-items-center">
-                    <div>
+            <div class="kpi-card kpi-amber">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
                         <div class="kpi-value">{{ in_progress_count }}</div>
                         <div class="kpi-label">Active Projects</div>
                     </div>
-                    <i class="fas fa-spinner fa-2x opacity-75 d-none d-sm-block"></i>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-spinner"></i>
+                    </div>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="kpi-card">
-                <div class="d-flex justify-content-between align-items-center">
-                    <div>
+            <div class="kpi-card kpi-purple">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
                         <div class="kpi-value">{{ team_members|length }}</div>
                         <div class="kpi-label">Team Members</div>
                     </div>
-                    <i class="fas fa-users fa-2x opacity-75 d-none d-sm-block"></i>
+                    <div class="kpi-icon-box" aria-hidden="true">
+                        <i class="fas fa-users"></i>
+                    </div>
                 </div>
             </div>
         </div>

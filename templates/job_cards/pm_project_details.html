@@ -1560,6 +1560,7 @@
     </div>
 </div>
 {% include 'partials/change_request_log_modal.html' %}
+{% include 'partials/resource_capacity_drilldown_modal.html' %}
 <!-- Modal: Modern In-Screen Pop-Up PDF & Document Viewer -->
 <div class="modal fade" id="docViewerModal" tabindex="-1" aria-labelledby="docViewerModalLabel" aria-hidden="true" data-bs-backdrop="static">
     <div class="modal-dialog modal-xl modal-dialog-centered" style="max-width: 92vw;">
@@ -2060,10 +2061,11 @@
             if (msChanged) {
                 renderMilestoneStatusTab();
             }
-            _syncApplicableYearsFromProjectDates(true);
         }
         _prevActualStart = sVal;
         _prevActualEnd = eVal;
+        _syncApplicableYearsFromProjectDates(true);
+        if (sVal && eVal) refreshResourceCapacities(false);
     }
 
     function onMilestoneDateChange(idx) {
@@ -2163,39 +2165,51 @@
     }
 
     // -------------------------------------------------------------
-    // Section B-1: Cumulative Employee Resource Allocation Management
+    // Section B-1: Backend-Driven Slot, Year (365/366) & Month Availability
     // -------------------------------------------------------------
     let _budgetCalcDebounce = null;
+    let _availCalcDebounce = null;
+    let BACKEND_AVAIL_CACHE = {};
+    let BACKEND_PROJECT_SLOT = null;
+
     function scheduleBudgetRecalc() {
         clearTimeout(_budgetCalcDebounce);
         _budgetCalcDebounce = setTimeout(() => recalculateBudget(), 220);
     }
 
+    function scheduleBackendAvailRefresh() {
+        clearTimeout(_availCalcDebounce);
+        _availCalcDebounce = setTimeout(() => refreshResourceCapacities(false), 200);
+    }
+
     function refreshResourceCapacities(showToast = false) {
-        const yrs = APPLICABLE_YEARS.length ? APPLICABLE_YEARS : [new Date().getFullYear()];
-        return fetch('/api/resource-capacity/batch', {
+        collectResourcesFromDOM();
+        const actualStart = readDateInputIso(document.getElementById('actualStartDate')) || CONTRACT_START;
+        const actualEnd = readDateInputIso(document.getElementById('actualEndDate')) || CONTRACT_END;
+        return fetch(`/api/job-card/${INDENT_ID}/validate-availability`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRFToken': CSRF_TOKEN
             },
             body: JSON.stringify({
-                years: yrs,
-                exclude_job_card_id: JOB_CARD_ID
+                actual_start_date: actualStart,
+                actual_end_date: actualEnd,
+                resources: savedResources
             })
         })
         .then(r => r.json())
         .then(data => {
-            if (data.success && data.capacities) {
-                CAPACITY_CACHE = data.capacities;
-                YEAR_CAPS_META = data.year_capacities || {};
+            if (data.success && data.employees) {
+                BACKEND_AVAIL_CACHE = data.employees;
+                BACKEND_PROJECT_SLOT = data.project_slot || null;
                 updateAllResourceBalancePanels();
                 if (showToast) {
-                    showFloatingAlert('Live 365/366-day employee capacity balances refreshed.', 'success');
+                    showFloatingAlert('Live database availability recalculated cleanly.', 'success');
                 }
             }
         })
-        .catch(err => console.error('Capacity fetch error:', err));
+        .catch(err => console.error('Availability validation error:', err));
     }
 
     function _getRowAllocatedDays(res) {
@@ -2204,44 +2218,26 @@
         return (!isNaN(val) && val > 0) ? Math.round(val * 100) / 100 : 0;
     }
 
-    function _computeRowTotalsByEmployee() {
-        const empTotals = {};
-        savedResources.forEach(res => {
-            const eid = String(res.employee_id || '').trim();
-            if (!eid) return;
-            const dVal = _getRowAllocatedDays(res);
-            empTotals[eid] = Math.round(((empTotals[eid] || 0) + dVal) * 100) / 100;
-        });
-        return empTotals;
-    }
-
-    function _getEmployeePoolStats(eid, empTotalsMap) {
-        const empCap = CAPACITY_CACHE[eid];
-        if (!empCap || !empCap.years) return null;
-        const yrs = APPLICABLE_YEARS.length ? APPLICABLE_YEARS : [new Date().getFullYear()];
-        let capTotal = 0;
-        let prevOccupied = 0;
-        let availBefore = 0;
-        yrs.forEach(yr => {
-            const yInfo = empCap.years[String(yr)] || {
-                annual_capacity: _calendarYearCap(yr),
-                occupied_days: 0
-            };
-            const c = Number(yInfo.annual_capacity || _calendarYearCap(yr));
-            const occ = Math.round((parseFloat(yInfo.occupied_days) || 0) * 100) / 100;
-            capTotal += c;
-            prevOccupied = Math.round((prevOccupied + occ) * 100) / 100;
-            availBefore = Math.round((availBefore + (yrs.length === 1 ? (c - occ) : Math.max(0, c - occ))) * 100) / 100;
-        });
-        const newAlloc = Math.round((empTotalsMap[eid] || 0) * 100) / 100;
-        const remAvail = Math.round((availBefore - newAlloc) * 100) / 100;
-        return { capTotal, prevOccupied, availBefore, newAlloc, remAvail };
-    }
+    window.openRowCapacityDrilldown = function(idx) {
+        const res = savedResources[idx];
+        const eid = res ? String(res.employee_id || '').trim() : '';
+        if (!eid) return;
+        const empInfo = BACKEND_AVAIL_CACHE[eid];
+        if (!empInfo) {
+            refreshResourceCapacities(false).then(() => {
+                if (BACKEND_AVAIL_CACHE[eid] && window.openResourceCapacityDrilldownModal) {
+                    window.openResourceCapacityDrilldownModal(BACKEND_AVAIL_CACHE[eid]);
+                }
+            });
+            return;
+        }
+        if (window.openResourceCapacityDrilldownModal) {
+            window.openResourceCapacityDrilldownModal(empInfo);
+        }
+    };
 
     function updateAllResourceBalancePanels() {
         const rows = document.querySelectorAll('#resourcesTableBody tr');
-        const empTotals = _computeRowTotalsByEmployee();
-        let hasAnyError = false;
         const summaryProblems = [];
 
         rows.forEach((tr, idx) => {
@@ -2255,40 +2251,55 @@
                 balanceCell.innerHTML = '<span class="text-muted small">Select an employee to view available days</span>';
                 return;
             }
-            const stats = _getEmployeePoolStats(eid, empTotals);
-            if (!stats) {
-                balanceCell.innerHTML = '<span class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Loading...</span>';
+            const empInfo = BACKEND_AVAIL_CACHE[eid];
+            if (!empInfo) {
+                balanceCell.innerHTML = '<span class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Validating...</span>';
                 return;
             }
 
-            const { capTotal, prevOccupied, availBefore, newAlloc, remAvail } = stats;
-            const usedTotal = Math.round((prevOccupied + newAlloc) * 100) / 100;
-            const pct = capTotal > 0 ? Math.min(100, Math.max(0, Math.round((usedTotal / capTotal) * 100))) : 0;
-            const isOver = remAvail < -0.001;
-            if (isOver) {
-                hasAnyError = true;
-                summaryProblems.push(`${res.employee_name || 'Employee'}: Over by ${Math.abs(remAvail)}d (Avail before: ${availBefore}d)`);
+            const avail = empInfo.available_days;
+            const isOver = Boolean(empInfo.is_over_allocated);
+            if (isOver && empInfo.error_message) {
+                summaryProblems.push(`${empInfo.employee_name}: ${empInfo.error_message}`);
             }
-            const barCls = isOver ? 'bg-danger' : (pct >= 85 ? 'bg-warning' : 'bg-success');
+
+            const limCap = empInfo.limiting_year_cap || 365;
+            const limBal = empInfo.limiting_year_balance;
+            const slotBal = empInfo.slot_balance;
+            const slotDays = empInfo.slot_days || 0;
+            const usedSlotPct = slotDays > 0 ? Math.min(100, Math.max(0, Math.round(((empInfo.requested_days || 0) / slotDays) * 100))) : 0;
+
+            const barCls = isOver ? 'bg-danger' : (avail === 0 ? 'bg-warning' : 'bg-success');
             const badgeHtml = isOver
-                ? `<span class="badge bg-danger">Over by ${Math.abs(remAvail)}d</span>`
-                : (remAvail === 0
+                ? `<span class="badge bg-danger">Over-Allocated</span>`
+                : (avail === 0
                     ? `<span class="badge bg-warning text-dark">Full</span>`
                     : `<span class="badge bg-success-subtle text-success border border-success-subtle">Available</span>`);
-            const availText = isOver ? `-${Math.abs(remAvail)} days` : `${remAvail} days`;
+            const availText = isOver
+                ? (empInfo.slot_exceeded ? `-${Math.abs(avail)} days` : `Over by ${Math.abs(avail)}d`)
+                : `${avail} days`;
             const availCls = isOver ? 'text-danger fw-bold' : 'text-success fw-bold';
 
             balanceCell.innerHTML = `
                 <div class="p-2 rounded border ${isOver ? 'border-danger bg-danger-subtle' : 'bg-light'}">
-                    <div class="d-flex justify-content-between align-items-center gap-2">
-                        <span class="font-monospace fs-6 ${availCls}">${availText}</span>
+                    <div class="d-flex justify-content-between align-items-center gap-1">
+                        <div class="d-flex align-items-center gap-1">
+                            <span class="font-monospace fs-6 ${availCls}">${availText}</span>
+                            <button type="button"
+                                    class="btn btn-xs btn-outline-primary rounded-circle p-0 d-inline-flex align-items-center justify-content-center btn-cap-info"
+                                    style="width: 20px; height: 20px; font-size: 0.72rem;"
+                                    onclick="openRowCapacityDrilldown(${idx})"
+                                    title="Click for Year-Wise & Month-Wise Consumed / Balance">
+                                <i class="fas fa-info"></i>
+                            </button>
+                        </div>
                         ${badgeHtml}
                     </div>
-                    <div class="text-muted font-monospace mt-1" style="font-size: 0.72rem;">
-                        Prev: <strong>${prevOccupied}d</strong> + Alloc: <strong>${newAlloc}d</strong> / ${capTotal}d
+                    <div class="text-muted font-monospace mt-1" style="font-size: 0.7rem;">
+                        Slot Bal: <strong>${slotBal}/${slotDays}d</strong> &bull; Yr ${empInfo.limiting_year}: <strong>${limBal}/${limCap}d</strong>
                     </div>
-                    <div class="progress mt-1" style="height: 5px;">
-                        <div class="progress-bar ${barCls}" style="width: ${pct}%;"></div>
+                    <div class="progress mt-1" style="height: 4px;">
+                        <div class="progress-bar ${barCls}" style="width: ${isOver ? 100 : usedSlotPct}%;"></div>
                     </div>
                 </div>`;
         });
@@ -2297,9 +2308,10 @@
         if (sumEl) {
             const totalProjDays = savedResources.reduce((acc, r) => acc + _getRowAllocatedDays(r), 0);
             if (summaryProblems.length) {
-                sumEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i>Over-Allocation: ${escapeHtml(summaryProblems[0])}</span>`;
+                sumEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i>${escapeHtml(summaryProblems[0])}</span>`;
             } else {
-                sumEl.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Total Mapped Effort: <strong>${Math.round(totalProjDays * 100) / 100}</strong> day(s)</span>`;
+                const slotTxt = BACKEND_PROJECT_SLOT ? ` &bull; Project Slot: ${BACKEND_PROJECT_SLOT.slot_days}d` : '';
+                sumEl.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Total Mapped Effort: <strong>${Math.round(totalProjDays * 100) / 100}</strong> day(s)${slotTxt}</span>`;
             }
         }
     }
@@ -2386,7 +2398,7 @@
 
         if (window.initSearchableSelects) window.initSearchableSelects(tbody);
         if (!CAN_PM_EDIT && !CAN_EDIT_LEGACY_RESOURCES) {
-            tbody.querySelectorAll('input, select, button').forEach(inp => {
+            tbody.querySelectorAll('input, select, button.btn-circle-minus').forEach(inp => {
                 inp.setAttribute('disabled', 'disabled');
             });
         }
@@ -2415,6 +2427,7 @@
             savedResources.splice(idx, 1);
         }
         renderResources();
+        refreshResourceCapacities(false);
     }
 
     function onResourceEmpChange(idx, selectEl) {
@@ -2433,7 +2446,7 @@
         if (row) {
             row.querySelector('.res-grade').value = grade;
         }
-        updateAllResourceBalancePanels();
+        refreshResourceCapacities(false);
         recalculateBudget();
         renderTeamTab();
     }
@@ -2446,7 +2459,7 @@
             savedResources[idx].days = daysVal;
             delete savedResources[idx].year_allocations;
         }
-        updateAllResourceBalancePanels();
+        scheduleBackendAvailRefresh();
         renderTeamTab();
         scheduleBudgetRecalc();
     }
@@ -2497,7 +2510,7 @@
 
     function validateResourcesBeforeSave(strictAllRows = true) {
         collectResourcesFromDOM();
-        const empTotals = _computeRowTotalsByEmployee();
+        const checkedEmps = new Set();
         for (let idx = 0; idx < savedResources.length; idx++) {
             const res = savedResources[idx];
             const dVal = _getRowAllocatedDays(res);
@@ -2511,16 +2524,14 @@
                 alert(`Resource #${idx + 1} (${res.employee_name || 'Employee'}): Allocated Days must be greater than zero.`);
                 return false;
             }
-        }
-        // Check cumulative available days per employee
-        for (const eid of Object.keys(empTotals)) {
-            const stats = _getEmployeePoolStats(eid, empTotals);
-            if (!stats) continue;
-            if (stats.remAvail < -0.001) {
-                const empRow = savedResources.find(r => String(r.employee_id) === String(eid));
-                const empName = (empRow && empRow.employee_name) || `Employee #${eid}`;
-                alert(`Over-Allocation Blocked for ${empName}:\nAvailable Days: ${stats.availBefore} days\nRequested: ${stats.newAlloc} days\nExceeds available days by ${Math.abs(stats.remAvail)} days.`);
-                return false;
+            const eid = String(res.employee_id);
+            if (!checkedEmps.has(eid)) {
+                checkedEmps.add(eid);
+                const info = BACKEND_AVAIL_CACHE[eid];
+                if (info && info.is_over_allocated) {
+                    alert(`Over-Allocation Blocked for ${info.employee_name}:\n${info.error_message || 'Requested days exceed available capacity.'}`);
+                    return false;
+                }
             }
         }
         return true;

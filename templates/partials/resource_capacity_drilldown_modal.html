@@ -1,0 +1,221 @@
+<!-- Shared Year-Wise & Month-Wise Resource Capacity Drilldown Modal -->
+<div class="modal fade" id="resCapacityDrilldownModal" tabindex="-1" aria-hidden="true" style="z-index: 1090;">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+            <div class="modal-header bg-dark text-white">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-calendar-check me-2 text-info"></i>
+                        <span id="rcdModalEmpTitle">Employee Capacity Breakdown</span>
+                    </h5>
+                    <small class="text-white-50" id="rcdModalSubtitle">Calendar-Year (365/366d) &amp; Month-Wise Consumption</small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4" id="rcdModalBody">
+                <div class="text-center text-muted py-4">Loading live breakdown...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    function _escRcd(v) {
+        return String(v == null ? '' : v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function _portalDrilldownModal() {
+        const el = document.getElementById('resCapacityDrilldownModal');
+        if (!el) return null;
+        if (el.parentElement !== document.body) {
+            document.body.appendChild(el);
+        }
+        return el;
+    }
+
+    window.toggleYearMonthBreakdown = function(empId, yearVal) {
+        const rowEl = document.getElementById(`rcdMonthRow_${empId}_${yearVal}`);
+        const btnEl = document.getElementById(`rcdYearInfoBtn_${empId}_${yearVal}`);
+        if (!rowEl) return;
+        const willShow = rowEl.classList.contains('d-none');
+        rowEl.classList.toggle('d-none', !willShow);
+        if (btnEl) {
+            btnEl.classList.toggle('btn-primary', willShow);
+            btnEl.classList.toggle('btn-outline-primary', !willShow);
+        }
+    };
+
+    window.openResourceCapacityDrilldownModal = function(empInfo) {
+        const modalEl = _portalDrilldownModal();
+        if (!modalEl || !empInfo) return;
+
+        document.getElementById('rcdModalEmpTitle').textContent =
+            `${empInfo.employee_name || 'Employee'}${empInfo.emp_code ? ' (' + empInfo.emp_code + ')' : ''} — Capacity Breakdown`;
+
+        const slotStart = empInfo.slot_start_display || '';
+        const slotEnd = empInfo.slot_end_display || '';
+        document.getElementById('rcdModalSubtitle').textContent =
+            `Project Slot: ${slotStart && slotEnd ? slotStart + ' to ' + slotEnd : 'Active Window'} (${empInfo.slot_days || 0} calendar days) • Pool: 365/366 days per calendar year`;
+
+        const yrs = Array.isArray(empInfo.year_breakdown) ? empInfo.year_breakdown : [];
+        const yearsHtml = yrs.map(y => {
+            const months = Array.isArray(y.months) ? y.months : [];
+            const monthRowsHtml = months.map(m => {
+                const projsTxt = (m.projects || []).map(p =>
+                    `<span class="badge bg-light text-dark border me-1">${_escRcd(p.file_number || p.project_name)}: ${p.days}d</span>`
+                ).join('') || '<span class="text-muted small">-</span>';
+                const balCls = m.balance < 0 ? 'text-danger fw-bold' : (m.balance === 0 ? 'text-warning-emphasis fw-bold' : 'text-success fw-bold');
+                const overlapFlag = m.total_consumed > m.calendar_days + 0.01
+                    ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size:0.65rem;">Overlap</span>'
+                    : '';
+                return `
+                    <tr>
+                        <td class="fw-semibold">${_escRcd(m.month_name)}</td>
+                        <td class="text-center font-monospace">${m.calendar_days}d</td>
+                        <td class="text-center font-monospace">${m.prev_consumed}d</td>
+                        <td class="text-center font-monospace text-primary fw-semibold">${m.current_project_share}d</td>
+                        <td class="text-center font-monospace fw-bold">${m.total_consumed}d${overlapFlag}</td>
+                        <td class="text-center font-monospace ${balCls}">${m.balance}d</td>
+                        <td>${projsTxt}</td>
+                    </tr>`;
+            }).join('');
+
+            const yrBalCls = y.is_over ? 'text-danger fw-bold' : 'text-success fw-bold';
+            const yrStatusBadge = y.is_over
+                ? `<span class="badge bg-danger">Over by ${Math.abs(y.balance)}d</span>`
+                : `<span class="badge bg-success-subtle text-success border border-success-subtle">Within Cap</span>`;
+
+            return `
+                <tr class="${y.is_over ? 'table-danger' : ''}">
+                    <td class="fw-bold font-monospace">
+                        ${y.year}
+                        ${y.is_leap ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:0.68rem;">Leap Year</span>' : ''}
+                    </td>
+                    <td class="text-center font-monospace fw-bold">${y.annual_capacity}d</td>
+                    <td class="text-center font-monospace">${y.prev_consumed}d</td>
+                    <td class="text-center font-monospace text-primary fw-bold">${y.current_project_share}d</td>
+                    <td class="text-center font-monospace fw-bold">${y.total_consumed}d</td>
+                    <td class="text-center font-monospace ${yrBalCls}">${y.balance}d ${yrStatusBadge}</td>
+                    <td class="text-center">
+                        <button type="button"
+                                id="rcdYearInfoBtn_${empInfo.employee_id}_${y.year}"
+                                class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0 fw-semibold"
+                                onclick="toggleYearMonthBreakdown(${empInfo.employee_id}, ${y.year})"
+                                title="Click to view month-wise consumed & balance for ${y.year}">
+                            <i class="fas fa-circle-info me-1"></i>Months
+                        </button>
+                    </td>
+                </tr>
+                <tr id="rcdMonthRow_${empInfo.employee_id}_${y.year}" class="d-none bg-light">
+                    <td colspan="7" class="p-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-bold small text-dark"><i class="fas fa-calendar-days text-primary me-1"></i>Month-Wise Consumed &amp; Balance (${y.year} &bull; ${y.annual_capacity}d Annual Cap)</span>
+                            <small class="text-muted">Proportional across each project's execution dates</small>
+                        </div>
+                        <div class="table-responsive border rounded bg-white">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.8rem;">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Month</th>
+                                        <th class="text-center">Month Days</th>
+                                        <th class="text-center">Prev. Consumed</th>
+                                        <th class="text-center">This Project</th>
+                                        <th class="text-center">Total Consumed</th>
+                                        <th class="text-center">Month Balance</th>
+                                        <th>Mapped Projects</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${monthRowsHtml}</tbody>
+                            </table>
+                        </div>
+                    </td>
+                </tr>`;
+        }).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">No calendar year records available.</td></tr>';
+
+        const projRows = (empInfo.project_history || []).map((p, i) => {
+            const splitTxt = Object.entries(p.year_breakdown || {}).map(([yr, d]) =>
+                `<span class="badge bg-light text-dark border font-monospace me-1">${_escRcd(yr)}: ${d}d</span>`
+            ).join('');
+            return `
+                <tr>
+                    <td>${i + 1}</td>
+                    <td><strong>${_escRcd(p.project_name)}</strong><br><small class="text-muted font-monospace">${_escRcd(p.file_number)}</small></td>
+                    <td><span class="badge ${p.role_in_project === 'Project Manager' ? 'bg-primary' : 'bg-secondary'}">${_escRcd(p.role_in_project)}</span></td>
+                    <td><span class="badge bg-light text-dark border">${_escRcd(p.job_card_status)}</span></td>
+                    <td>${splitTxt || '-'}</td>
+                    <td class="text-end fw-bold font-monospace">${p.total_allocated_days}d</td>
+                </tr>`;
+        }).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">No other active project allocations.</td></tr>';
+
+        const slotBalCls = empInfo.slot_exceeded ? 'text-danger fw-bold' : 'text-success fw-bold';
+        document.getElementById('rcdModalBody').innerHTML = `
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-md-3">
+                    <div class="p-3 rounded border bg-light h-100">
+                        <div class="text-muted small fw-semibold">Project Slot Duration</div>
+                        <div class="fs-5 fw-bold font-monospace text-dark">${empInfo.slot_days || 0} days</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="p-3 rounded border bg-light h-100">
+                        <div class="text-muted small fw-semibold">Allocated (This Project)</div>
+                        <div class="fs-5 fw-bold font-monospace text-primary">${empInfo.requested_days || 0} days</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="p-3 rounded border ${empInfo.slot_exceeded ? 'border-danger bg-danger-subtle' : 'bg-light'} h-100">
+                        <div class="text-muted small fw-semibold">Project Slot Balance</div>
+                        <div class="fs-5 font-monospace ${slotBalCls}">${empInfo.slot_balance} days</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="p-3 rounded border ${empInfo.is_over_allocated ? 'border-danger bg-danger-subtle' : 'border-success bg-success-subtle'} h-100">
+                        <div class="text-muted small fw-semibold">Max Additional Allowed</div>
+                        <div class="fs-5 fw-bold font-monospace ${empInfo.is_over_allocated ? 'text-danger' : 'text-success'}">${empInfo.available_days} days</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold text-dark mb-0"><i class="fas fa-layer-group text-primary me-1"></i>Year-Wise Consumed &amp; Balance (365 / 366 Days Cap)</h6>
+                <small class="text-muted">Click <strong><i class="fas fa-circle-info"></i> Months</strong> on any year for month-wise breakdown</small>
+            </div>
+            <div class="table-responsive border rounded mb-4">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Calendar Year</th>
+                            <th class="text-center">Annual Cap</th>
+                            <th class="text-center">Prev. Consumed</th>
+                            <th class="text-center">This Project</th>
+                            <th class="text-center">Total Consumed</th>
+                            <th class="text-center">Year Balance</th>
+                            <th class="text-center">Month-Wise</th>
+                        </tr>
+                    </thead>
+                    <tbody>${yearsHtml}</tbody>
+                </table>
+            </div>
+
+            <h6 class="fw-bold text-dark mb-2"><i class="fas fa-briefcase text-secondary me-1"></i>Existing Active Project Allocations (Excluding This Job Card)</h6>
+            <div class="table-responsive border rounded">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr><th>#</th><th>Project</th><th>Role</th><th>Status</th><th>Year Distribution</th><th class="text-end">Allocated</th></tr>
+                    </thead>
+                    <tbody>${projRows}</tbody>
+                </table>
+            </div>
+        `;
+
+        modalEl.style.zIndex = '1090';
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    };
+})();
+</script>

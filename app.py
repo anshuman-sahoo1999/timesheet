@@ -4507,6 +4507,26 @@ def api_calculate_job_card_budget(indent_id):
         'grand_total': grand_total
     })
 
+
+@app.route('/api/job-card/<int:indent_id>/validate-availability', methods=['POST'])
+@login_required
+def api_validate_job_card_availability(indent_id):
+    """Live backend calculation of project-slot, year-wise (365/366), and month-wise employee availability."""
+    indent = JobIndent.query.get_or_404(indent_id)
+    if current_user.role not in ['MD', 'Admin', 'PM', 'BD'] and indent.project_manager_id != current_user.id:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+
+    data = request.get_json(silent=True) or {}
+    jc = indent.job_card
+    p_start = _parse_iso_date_safe(data.get('actual_start_date'))
+    p_end = _parse_iso_date_safe(data.get('actual_end_date'))
+    resources = data.get('resources') or []
+
+    payload = compute_job_card_resource_availability(
+        indent, jc, p_start, p_end, resources
+    )
+    return jsonify(payload)
+
 @app.route('/api/job-card/<int:indent_id>/save-draft', methods=['POST'])
 @login_required
 def api_save_job_card_draft(indent_id):
@@ -4552,11 +4572,9 @@ def api_save_job_card_draft(indent_id):
         if m_err:
             return jsonify({'success': False, 'error': m_err}), 400
 
-    applicable_years = _project_applicable_calendar_years(
-        indent, jc,
-        actual_start or (jc.actual_start_date if jc else None) or indent.contract_start_date,
-        actual_end or (jc.actual_end_date if jc else None) or indent.contract_end_date,
-    )
+    slot_s = actual_start or (jc.actual_start_date if jc else None) or (jc.project_start_date if jc else None) or indent.contract_start_date
+    slot_e = actual_end or (jc.actual_end_date if jc else None) or (jc.project_end_date if jc else None) or indent.contract_end_date
+    applicable_years = _project_applicable_calendar_years(indent, jc, slot_s, slot_e)
 
     # When saving only Section A (Deliverables) before resources are filled, ignore unpopulated rows
     filtered_resources = resources or []
@@ -4567,7 +4585,8 @@ def api_save_job_card_draft(indent_id):
         ]
 
     normalized_rows, merged_by_emp, res_err = _normalize_resource_payload_entries(
-        filtered_resources, applicable_years, indent=indent
+        filtered_resources, applicable_years, indent=indent,
+        project_start_date=slot_s, project_end_date=slot_e,
     )
     if res_err:
         return jsonify({'success': False, 'error': res_err}), 400
@@ -4720,13 +4739,12 @@ def api_save_legacy_job_card_resources(indent_id):
     if not resources:
         return jsonify({'success': False, 'error': 'At least one Resource Allocation row is required.'}), 400
 
-    applicable_years = _project_applicable_calendar_years(
-        indent, jc,
-        jc.actual_start_date or jc.project_start_date or indent.contract_start_date,
-        jc.actual_end_date or jc.project_end_date or indent.contract_end_date,
-    )
+    slot_s = jc.actual_start_date or jc.project_start_date or indent.contract_start_date
+    slot_e = jc.actual_end_date or jc.project_end_date or indent.contract_end_date
+    applicable_years = _project_applicable_calendar_years(indent, jc, slot_s, slot_e)
     normalized_rows, merged_by_emp, res_err = _normalize_resource_payload_entries(
-        resources, applicable_years, indent=indent
+        resources, applicable_years, indent=indent,
+        project_start_date=slot_s, project_end_date=slot_e,
     )
     if res_err:
         return jsonify({'success': False, 'error': res_err}), 400
@@ -4901,13 +4919,12 @@ def api_submit_job_card(indent_id):
         if m_err:
             return jsonify({'success': False, 'error': m_err}), 400
 
-    applicable_years = _project_applicable_calendar_years(
-        indent, jc,
-        eff_actual_start or indent.contract_start_date,
-        eff_actual_end or indent.contract_end_date,
-    )
+    slot_s = eff_actual_start or (jc.project_start_date if jc else None) or indent.contract_start_date
+    slot_e = eff_actual_end or (jc.project_end_date if jc else None) or indent.contract_end_date
+    applicable_years = _project_applicable_calendar_years(indent, jc, slot_s, slot_e)
     normalized_rows, merged_by_emp, res_err = _normalize_resource_payload_entries(
-        resources, applicable_years, indent=indent
+        resources, applicable_years, indent=indent,
+        project_start_date=slot_s, project_end_date=slot_e,
     )
     if res_err:
         return jsonify({'success': False, 'error': res_err}), 400
@@ -6016,8 +6033,11 @@ def create_job_card(indent_id):
             flash('Please allocate at least one resource / task before submitting.', 'danger')
             return redirect(url_for('create_job_card', indent_id=indent_id))
 
+        slot_s = p_start or indent.contract_start_date
+        slot_e = p_end or indent.contract_end_date
         normalized_rows, merged_by_emp, res_err = _normalize_resource_payload_entries(
-            form_resources, applicable_years, indent=indent
+            form_resources, applicable_years, indent=indent,
+            project_start_date=slot_s, project_end_date=slot_e,
         )
         if res_err:
             flash(res_err, 'danger')
@@ -6251,8 +6271,11 @@ def edit_job_card(card_id):
             flash('Please allocate at least one resource / task before updating.', 'danger')
             return redirect(url_for('edit_job_card', card_id=card_id))
 
+        slot_s = p_start or job_card.actual_start_date or indent.contract_start_date
+        slot_e = p_end or job_card.actual_end_date or indent.contract_end_date
         normalized_rows, merged_by_emp, res_err = _normalize_resource_payload_entries(
-            form_resources, applicable_years, indent=indent
+            form_resources, applicable_years, indent=indent,
+            project_start_date=slot_s, project_end_date=slot_e,
         )
         if res_err:
             flash(res_err, 'danger')
@@ -11102,36 +11125,6 @@ def send_monthly_missing_timesheet_reminder():
                     </ul>
                 </div>
                 <p>Please log in to DayLog and submit your timesheets for the dates listed above to ensure accurate payroll and monthly project progress reporting.</p>
-                <div style="text-align: center; margin: 25px 0;">
-                    <a href="https://pmstimesheet.vercel.app/login" style="background-color: #dc2626; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Submit Missed Timesheets</a>
-                </div>
-                <p style="color: #64748b; font-size: 13px;">Note: Sundays, Second Saturdays, and declared company holidays have already been excluded.</p>
-                <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
-                <p style="color: #94a3b8; font-size: 12px; margin-bottom: 0;">DayLog &bull; Unified Timesheet & Project Management System &bull; Ecometrix Consultants Pvt. Ltd.</p>
-            </div>
-            """
-            dispatch_templated_email(
-                step_key='timesheet_reminder_monthly',
-                to=emp.email,
-                context={
-                    'employee_name': emp.name,
-                    'month_name': month_name,
-                    'missed_count': len(missed_dates),
-                    'missed_dates_list': missed_list_html,
-                    'portal_url': 'https://pmstimesheet.vercel.app/login',
-                },
-                fallback_subject=subject,
-                fallback_body=body
-            )
-
-def send_missing_log_alerts():
-    """Legacy wrapper calling send_monthly_missing_timesheet_reminder"""
-    send_monthly_missing_timesheet_reminder()
-
-# System-wide notification functions
-def send_project_deadline_notifications():
-    """Send notifications for upcoming project deadlines"""
-    today = date.today()
     upcoming_deadline = today + timedelta(days=7)
     
     projects = JobIndent.query.filter(
@@ -14376,18 +14369,308 @@ def _get_applicable_rate_for_employee(emp):
     return float(monthly_sal) / 30.0
 
 
-def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=None):
+def _resolve_project_slot_bounds(indent=None, jc=None, start_date=None, end_date=None):
+    """Resolve effective project execution window (slot_start, slot_end, slot_days) without altering Contract dates."""
+    s = _parse_iso_date_safe(start_date) if start_date and not isinstance(start_date, date) else start_date
+    e = _parse_iso_date_safe(end_date) if end_date and not isinstance(end_date, date) else end_date
+    if not s and jc:
+        s = jc.actual_start_date or jc.project_start_date
+    if not e and jc:
+        e = jc.actual_end_date or jc.project_end_date
+    if not s and indent:
+        disp_s, _ = indent.display_execution_dates
+        s = disp_s or indent.effective_start_date or indent.contract_start_date
+    if not e and indent:
+        _, disp_e = indent.display_execution_dates
+        e = disp_e or indent.effective_end_date or indent.contract_end_date
+    if s and not e:
+        e = s
+    if e and not s:
+        s = e
+    if s and e and e < s:
+        s, e = e, s
+    slot_days = ((e - s).days + 1) if (s and e) else None
+    return s, e, slot_days
+
+
+def _distribute_days_by_month_in_year(span_start, span_end, year, year_days):
+    """Split allocated days for a single calendar year across overlapped calendar months (1..12), preserving sum."""
+    year = int(year)
+    yr_total = round(float(year_days or 0), 2)
+    cy_s = date(year, 1, 1)
+    cy_e = date(year, 12, 31)
+    s = max(span_start, cy_s) if span_start else cy_s
+    e = min(span_end, cy_e) if span_end else cy_e
+    if e < s:
+        s, e = cy_s, cy_e
+
+    month_spans = []
+    for mo in range(1, 13):
+        last_d = calendar.monthrange(year, mo)[1]
+        ms = date(year, mo, 1)
+        me = date(year, mo, last_d)
+        ov_s = max(s, ms)
+        ov_e = min(e, me)
+        if ov_s <= ov_e:
+            month_spans.append((mo, (ov_e - ov_s).days + 1))
+
+    if not month_spans or yr_total <= 0:
+        return {}
+
+    total_span = sum(d for _, d in month_spans) or 1
+    is_int = abs(yr_total - round(yr_total)) < 1e-6
+    unit = 1.0 if is_int else 0.01
+    target_units = int(round(yr_total / unit))
+
+    raw_shares = [(mo, (sp_d / total_span) * target_units) for mo, sp_d in month_spans]
+    floored = {mo: int(val) for mo, val in raw_shares}
+    remainder = target_units - sum(floored.values())
+    rem_sorted = sorted(raw_shares, key=lambda x: (x[1] - int(x[1])), reverse=True)
+    idx = 0
+    while remainder > 0 and rem_sorted:
+        mo = rem_sorted[idx % len(rem_sorted)][0]
+        floored[mo] += 1
+        remainder -= 1
+        idx += 1
+    return {mo: round(cnt * unit, 2) for mo, cnt in floored.items() if cnt > 0}
+
+
+def compute_job_card_resource_availability(indent, jc, project_start, project_end, resources_raw):
+    """
+    Compute live backend project-slot availability, year-wise (365/366) consumed & balance,
+    and month-wise (Jan..Dec) consumed & balance for every resource row / employee on a Job Card.
+    """
+    _ensure_resource_allocation_tables(run_backfill=True)
+    slot_s, slot_e, slot_days = _resolve_project_slot_bounds(indent, jc, project_start, project_end)
+    applicable_years = _project_applicable_calendar_years(indent, jc, slot_s, slot_e)
+    slot_year_splits = _split_span_by_calendar_year(slot_s, slot_e)
+    slot_days_by_yr = {sp['year']: sp['days'] for sp in slot_year_splits}
+    eff_slot_days = slot_days or sum(calendar_year_capacity(y) for y in applicable_years[:1])
+
+    req_by_emp = defaultdict(float)
+    explicit_yrs_by_emp = defaultdict(dict)
+    emp_ids_ordered = []
+    for res in (resources_raw or []):
+        if not isinstance(res, dict):
+            continue
+        eid_raw = res.get('employee_id')
+        if not eid_raw or not str(eid_raw).isdigit():
+            continue
+        eid = int(eid_raw)
+        if eid not in emp_ids_ordered:
+            emp_ids_ordered.append(eid)
+        d_val = _resolve_resource_days(res)
+        if d_val > 0:
+            req_by_emp[eid] = round(req_by_emp[eid] + d_val, 2)
+        raw_ys = res.get('year_allocations')
+        if isinstance(raw_ys, dict):
+            for k, v in raw_ys.items():
+                if str(k).isdigit() and float(v or 0) > 0:
+                    yr_i = int(k)
+                    explicit_yrs_by_emp[eid][yr_i] = round(explicit_yrs_by_emp[eid].get(yr_i, 0.0) + float(v), 2)
+
+    if indent.project_manager_id and indent.project_manager_id not in emp_ids_ordered:
+        emp_ids_ordered.append(indent.project_manager_id)
+
+    excl_jc_id = jc.id if jc else None
+    batch = get_batch_employee_calendar_capacity(emp_ids_ordered, years=applicable_years, exclude_job_card_id=excl_jc_id) if emp_ids_ordered else {}
+    emp_objs = {e.id: e for e in Employee.query.filter(Employee.id.in_(emp_ids_ordered)).all()} if emp_ids_ordered else {}
+
+    alloc_rows = []
+    if emp_ids_ordered:
+        q = (
+            db.session.query(EmployeeResourceAllocationYear, EmployeeResourceAllocation, JobCard, JobIndent)
+            .join(EmployeeResourceAllocation, EmployeeResourceAllocationYear.allocation_id == EmployeeResourceAllocation.id)
+            .join(JobCard, EmployeeResourceAllocation.job_card_id == JobCard.id)
+            .join(JobIndent, EmployeeResourceAllocation.job_indent_id == JobIndent.id)
+            .filter(
+                EmployeeResourceAllocation.employee_id.in_(emp_ids_ordered),
+                EmployeeResourceAllocation.status == 'Committed',
+                JobIndent.status.notin_(['Rejected', 'Cancelled']),
+                JobCard.status.in_(['Submitted', 'Approved']),
+            )
+        )
+        if excl_jc_id:
+            q = q.filter(EmployeeResourceAllocation.job_card_id != int(excl_jc_id))
+        alloc_rows = q.all()
+
+    prev_month_map = defaultdict(lambda: defaultdict(float))
+    prev_month_projs = defaultdict(lambda: defaultdict(list))
+    for yr_row, alloc, a_jc, a_ind in alloc_rows:
+        eid = alloc.employee_id
+        yr = int(yr_row.calendar_year)
+        ydays = round(float(yr_row.allocated_days or 0), 2)
+        if ydays <= 0:
+            continue
+        p_s = a_jc.actual_start_date or a_jc.project_start_date or a_ind.contract_start_date
+        p_e = a_jc.actual_end_date or a_jc.project_end_date or a_ind.contract_end_date
+        m_splits = _distribute_days_by_month_in_year(p_s, p_e, yr, ydays)
+        for mo, mdays in m_splits.items():
+            prev_month_map[(eid, yr)][mo] = round(prev_month_map[(eid, yr)][mo] + mdays, 2)
+            prev_month_projs[(eid, yr)][mo].append({
+                'project_name': a_ind.project_name,
+                'file_number': a_ind.file_number,
+                'days': mdays,
+            })
+
+    employees_out = {}
+    for eid in emp_ids_ordered:
+        emp = emp_objs.get(eid)
+        cap_info = batch.get(eid, {})
+        yrs_dict = cap_info.get('years') or {}
+        req_days = round(req_by_emp.get(eid, 0.0), 2)
+
+        if explicit_yrs_by_emp.get(eid) and abs(sum(explicit_yrs_by_emp[eid].values()) - req_days) <= 0.01:
+            req_yr_map = explicit_yrs_by_emp[eid]
+        elif req_days > 0:
+            req_yr_map = _distribute_days_proportionally_by_calendar_year(slot_s, slot_e, req_days)
+        else:
+            req_yr_map = {}
+
+        all_years_for_emp = sorted(set(applicable_years) | set(yrs_dict.keys()) | set(req_yr_map.keys()))
+        max_by_years = float(eff_slot_days)
+        limiting_yr = applicable_years[0]
+        limiting_yr_cap = calendar_year_capacity(limiting_yr)
+        limiting_yr_bal = float(limiting_yr_cap)
+        is_over_allocated = req_days > eff_slot_days + 1e-4
+        over_reasons = []
+        if is_over_allocated:
+            over_reasons.append(f"Requested {req_days:g}d exceeds Project Slot ({eff_slot_days}d)")
+
+        for yr in applicable_years:
+            yi = yrs_dict.get(yr, {'annual_capacity': calendar_year_capacity(yr), 'occupied_days': 0.0})
+            ann_cap = int(yi.get('annual_capacity') or calendar_year_capacity(yr))
+            prev_occ = round(float(yi.get('occupied_days') or 0.0), 2)
+            free_before = round(ann_cap - prev_occ, 2)
+            slot_in_yr = int(slot_days_by_yr.get(yr) or (eff_slot_days if len(applicable_years) == 1 else 0))
+            weight = (slot_in_yr / eff_slot_days) if eff_slot_days and slot_in_yr > 0 else (1.0 / max(1, len(applicable_years)))
+            if weight > 0:
+                cap_bound = 0.0 if free_before <= 0 else min(float(eff_slot_days), round(free_before / weight, 2))
+                if cap_bound < max_by_years:
+                    max_by_years = cap_bound
+                    limiting_yr = yr
+                    limiting_yr_cap = ann_cap
+
+        max_bookable_total = round(min(float(eff_slot_days), max(0.0, max_by_years)), 2)
+        year_breakdown = []
+        min_rem_after = None
+
+        for yr in all_years_for_emp:
+            yi = yrs_dict.get(yr, {'annual_capacity': calendar_year_capacity(yr), 'occupied_days': 0.0})
+            ann_cap = int(yi.get('annual_capacity') or calendar_year_capacity(yr))
+            prev_occ = round(float(yi.get('occupied_days') or 0.0), 2)
+            cur_share = round(float(req_yr_map.get(yr, 0.0)), 2)
+            tot_occ = round(prev_occ + cur_share, 2)
+            bal = round(ann_cap - tot_occ, 2)
+            is_yr_over = tot_occ > ann_cap + 1e-4
+            if yr in applicable_years and is_yr_over:
+                is_over_allocated = True
+                over_reasons.append(f"{yr}: {tot_occ:g}/{ann_cap}d (Over {tot_occ - ann_cap:g}d)")
+            if yr in applicable_years and (min_rem_after is None or bal < min_rem_after):
+                min_rem_after = bal
+                limiting_yr = yr
+                limiting_yr_cap = ann_cap
+                limiting_yr_bal = bal
+
+            cur_months = _distribute_days_by_month_in_year(slot_s, slot_e, yr, cur_share) if cur_share > 0 else {}
+            months_list = []
+            for mo in range(1, 13):
+                cal_m_days = calendar.monthrange(yr, mo)[1]
+                prev_m = round(prev_month_map[(eid, yr)].get(mo, 0.0), 2)
+                cur_m = round(cur_months.get(mo, 0.0), 2)
+                tot_m = round(prev_m + cur_m, 2)
+                bal_m = round(cal_m_days - tot_m, 2)
+                projs_m = list(prev_month_projs[(eid, yr)].get(mo, []))
+                if cur_m > 0:
+                    projs_m.append({
+                        'project_name': indent.project_name,
+                        'file_number': f"{indent.file_number} (This)",
+                        'days': cur_m,
+                    })
+                months_list.append({
+                    'month': mo,
+                    'month_name': calendar.month_name[mo],
+                    'month_short': calendar.month_abbr[mo],
+                    'calendar_days': cal_m_days,
+                    'prev_consumed': prev_m,
+                    'current_project_share': cur_m,
+                    'total_consumed': tot_m,
+                    'balance': bal_m,
+                    'projects': projs_m,
+                })
+
+            slot_yr_d = int(slot_days_by_yr.get(yr, 0))
+            year_breakdown.append({
+                'year': yr,
+                'is_leap': calendar.isleap(yr),
+                'annual_capacity': ann_cap,
+                'slot_days_in_year': slot_yr_d,
+                'prev_consumed': prev_occ,
+                'current_project_share': cur_share,
+                'total_consumed': tot_occ,
+                'balance': bal,
+                'slot_balance_in_year': round(slot_yr_d - cur_share, 2) if slot_yr_d > 0 else 0.0,
+                'is_over': is_yr_over,
+                'months': months_list,
+            })
+
+        slot_bal = round(eff_slot_days - req_days, 2)
+        slot_exceeded = req_days > eff_slot_days + 1e-4
+        available_days = round(max_bookable_total - req_days, 2) if not is_over_allocated else round(min(slot_bal, limiting_yr_bal if min_rem_after is not None else slot_bal), 2)
+        if slot_exceeded:
+            available_days = slot_bal
+        elif is_over_allocated and min_rem_after is not None and min_rem_after < 0:
+            available_days = min_rem_after
+
+        employees_out[str(eid)] = {
+            'employee_id': eid,
+            'employee_name': (emp.clean_name or emp.name) if emp else f'EMP-{eid}',
+            'emp_code': (emp.emp_id or '') if emp else '',
+            'requested_days': req_days,
+            'slot_days': eff_slot_days,
+            'slot_start_display': slot_s.strftime('%d/%m/%Y') if slot_s else '',
+            'slot_end_display': slot_e.strftime('%d/%m/%Y') if slot_e else '',
+            'slot_balance': slot_bal,
+            'slot_exceeded': slot_exceeded,
+            'max_bookable_total': max_bookable_total,
+            'available_days': available_days,
+            'limiting_year': limiting_yr,
+            'limiting_year_cap': limiting_yr_cap,
+            'limiting_year_balance': limiting_yr_bal,
+            'is_over_allocated': is_over_allocated,
+            'error_message': '; '.join(over_reasons),
+            'year_breakdown': year_breakdown,
+            'project_history': cap_info.get('project_history') or [],
+        }
+
+    return {
+        'success': True,
+        'project_slot': {
+            'start_date': slot_s.isoformat() if slot_s else '',
+            'end_date': slot_e.isoformat() if slot_e else '',
+            'start_display': slot_s.strftime('%d/%m/%Y') if slot_s else '',
+            'end_display': slot_e.strftime('%d/%m/%Y') if slot_e else '',
+            'slot_days': eff_slot_days,
+            'applicable_years': applicable_years,
+        },
+        'employees': employees_out,
+    }
+
+
+def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=None, project_start_date=None, project_end_date=None):
     """
     Validate and normalize submitted resource mappings (without resource From/To dates).
     Enforces:
-      - Allocated engagement days must be numeric and > 0
-      - Year-wise allocations sum == allocated_days
-      - Multi-year projects require distribution across applicable calendar years
-      - Single-year allocations <= 365/366 per calendar year
+      - Allocated days numeric > 0
+      - Allocated days <= Project Slot Duration (and per-employee total <= Project Slot Duration)
+      - Multi-year projects distribute proportionally across spanned calendar years (365/366 per year)
+      - Year-wise allocations sum == allocated_days and each year <= 365/366
     Returns (normalized_rows, merged_by_emp, error_msg).
     """
+    jc_obj = indent.job_card if indent else None
+    slot_s, slot_e, slot_days = _resolve_project_slot_bounds(indent, jc_obj, project_start_date, project_end_date)
     if not applicable_years:
-        applicable_years = _project_applicable_calendar_years(indent=indent)
+        applicable_years = _project_applicable_calendar_years(indent=indent, jc=jc_obj, start_date=slot_s, end_date=slot_e)
     app_years_set = {int(y) for y in applicable_years}
     is_multi_year = len(applicable_years) > 1
 
@@ -14411,6 +14694,14 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
         if alloc_days <= 0:
             return None, None, f"Resource #{idx} ({emp.clean_name or emp.name}): Allocated Engagement Days must be greater than zero."
         alloc_days = round(alloc_days, 2)
+
+        if slot_days and alloc_days > slot_days + 1e-4:
+            return (
+                None,
+                None,
+                f"Resource #{idx} ({emp.clean_name or emp.name}): Allocated Days ({alloc_days:g}) cannot exceed "
+                f"Project Slot Duration ({slot_days} days: {slot_s.strftime('%d/%m/%Y')} to {slot_e.strftime('%d/%m/%Y')})."
+            )
 
         raw_ys = res.get('year_allocations')
         year_map = {}
@@ -14437,19 +14728,12 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
                 year_map[int(k)] = round(d_v, 2)
 
         if not year_map:
-            if is_multi_year:
-                pool_cap = sum(calendar_year_capacity(yr) for yr in applicable_years)
-                if alloc_days > pool_cap:
-                    return (
-                        None,
-                        None,
-                        f"Resource #{idx} ({emp.clean_name or emp.name}): {alloc_days:g} allocated days exceeds "
-                        f"combined calendar capacity ({pool_cap} days)."
-                    )
-                clean_year_map = {}
+            if is_multi_year and slot_s and slot_e:
+                year_map = _distribute_days_proportionally_by_calendar_year(slot_s, slot_e, alloc_days)
+            elif is_multi_year:
+                year_map = {applicable_years[0]: alloc_days}
             else:
                 year_map = {applicable_years[0]: alloc_days}
-                clean_year_map = {applicable_years[0]: alloc_days}
         else:
             invalid_years = [yr for yr, yv in year_map.items() if yv > 0 and yr not in app_years_set]
             if invalid_years:
@@ -14467,9 +14751,10 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
                     f"Resource #{idx} ({emp.clean_name or emp.name}): Sum of year-wise allocations ({year_sum:g} days) "
                     f"must equal total Allocated Engagement Days ({alloc_days:g} days)."
                 )
-            clean_year_map = {int(yr): round(float(val), 2) for yr, val in sorted(year_map.items()) if float(val or 0) > 0}
-            if not clean_year_map:
-                return None, None, f"Resource #{idx} ({emp.clean_name or emp.name}): At least one calendar year must have > 0 allocated days."
+
+        clean_year_map = {int(yr): round(float(val), 2) for yr, val in sorted(year_map.items()) if float(val or 0) > 0}
+        if not clean_year_map:
+            return None, None, f"Resource #{idx} ({emp.clean_name or emp.name}): At least one calendar year must have > 0 allocated days."
 
         for yr, ydays in clean_year_map.items():
             cap = calendar_year_capacity(yr)
@@ -14503,18 +14788,20 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
             'allocated_days': 0.0,
             'tasks': [],
             'year_map': defaultdict(float),
-            'auto_years': sorted(applicable_years),
-            'needs_auto_year_distribution': False,
         })
         agg['allocated_days'] = round(agg['allocated_days'] + alloc_days, 2)
+        if slot_days and agg['allocated_days'] > slot_days + 1e-4:
+            return (
+                None,
+                None,
+                f"{emp.clean_name or emp.name}: Combined Allocated Days ({agg['allocated_days']:g}) cannot exceed "
+                f"Project Slot Duration ({slot_days} days)."
+            )
         for t in clean_tasks:
             if t not in agg['tasks']:
                 agg['tasks'].append(t)
-        if clean_year_map:
-            for yr, ydays in clean_year_map.items():
-                agg['year_map'][yr] = round(agg['year_map'][yr] + ydays, 2)
-        else:
-            agg['needs_auto_year_distribution'] = True
+        for yr, ydays in clean_year_map.items():
+            agg['year_map'][yr] = round(agg['year_map'][yr] + ydays, 2)
 
     return normalized_rows, merged_by_emp, None
 
@@ -14714,70 +15001,13 @@ def _validate_and_sync_job_card_allocations(indent, jc, normalized_rows, merged_
     all_requested_years = sorted({
         yr
         for agg in merged_by_emp.values()
-        for yr in (list(agg['year_map'].keys()) + list(agg.get('auto_years') or []))
+        for yr in agg['year_map'].keys()
     })
     cap_snapshot = get_batch_employee_calendar_capacity(
         list(merged_by_emp.keys()),
         years=all_requested_years,
         exclude_job_card_id=jc.id,
     )
-
-    # Resolve any PM allocations without explicit year breakdown using capacity-aware water-fill
-    for eid, agg in merged_by_emp.items():
-        if not agg.get('needs_auto_year_distribution'):
-            continue
-        emp = agg['employee']
-        emp_name = emp.clean_name or emp.name
-        emp_cap = cap_snapshot.get(eid, {}).get('years', {})
-        yrs = sorted(agg.get('auto_years') or all_requested_years)
-        explicit_used = {int(yr): round(float(d or 0), 2) for yr, d in agg['year_map'].items()}
-
-        headroom = {}
-        for yr in yrs:
-            y_info = emp_cap.get(yr, {'annual_capacity': calendar_year_capacity(yr), 'occupied_days': 0.0})
-            ann_cap = y_info['annual_capacity']
-            prev_occ = round(float(y_info['occupied_days'] or 0.0), 2)
-            headroom[yr] = round(max(0.0, ann_cap - prev_occ - explicit_used.get(yr, 0.0)), 2)
-
-        total_free = round(sum(headroom.values()), 2)
-        needed = round(float(agg['allocated_days'] or 0.0) - sum(explicit_used.values()), 2)
-        if needed > total_free + 1e-4:
-            return None, (
-                f"Over-Allocation Blocked for {emp_name}: "
-                f"Available Days = {total_free:g} days, Requested = {needed:g} days "
-                f"(Exceeds remaining capacity by {needed - total_free:g} days)."
-            )
-
-        rem = needed
-        auto_split = {}
-        for yr in yrs:
-            if rem <= 1e-4:
-                break
-            take = round(min(rem, headroom.get(yr, 0.0)), 2)
-            if take > 0:
-                agg['year_map'][yr] = round(agg['year_map'].get(yr, 0.0) + take, 2)
-                auto_split[yr] = take
-                rem = round(rem - take, 2)
-
-        # Backfill normalized_rows for any rows belonging to this employee that lacked year_allocations
-        unfilled_rows = [r for r in normalized_rows if int(r.get('employee_id') or 0) == eid and not r.get('year_allocations')]
-        if unfilled_rows:
-            rem_pool = dict(auto_split)
-            for idx_u, row_u in enumerate(unfilled_rows):
-                if idx_u == len(unfilled_rows) - 1:
-                    row_u['year_allocations'] = {str(y): round(v, 2) for y, v in sorted(rem_pool.items()) if v > 0}
-                else:
-                    need_r = round(float(row_u.get('allocated_days') or 0), 2)
-                    r_map = {}
-                    for y in sorted(rem_pool.keys()):
-                        if need_r <= 1e-4:
-                            break
-                        take_r = round(min(need_r, rem_pool[y]), 2)
-                        if take_r > 0:
-                            r_map[str(y)] = take_r
-                            rem_pool[y] = round(rem_pool[y] - take_r, 2)
-                            need_r = round(need_r - take_r, 2)
-                    row_u['year_allocations'] = r_map
 
     # Enforce cumulative calendar-year capacity across all projects before persisting
     for eid, agg in merged_by_emp.items():

@@ -258,36 +258,70 @@ document.addEventListener('DOMContentLoaded', function() {
     const teamContainer = document.getElementById('team-container');
     const addTeamBtn = document.getElementById('add-team-btn');
 
+    let JC_AVAIL_CACHE = {};
+    let _jcAvailDebounce = null;
+
     function jcCapForYear(yr) {
         const y = Number(yr);
         return JC_YEAR_CAPS[String(y)] || (((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0) ? 366 : 365);
     }
 
+    function _collectJcPayloadResources() {
+        const list = [];
+        document.querySelectorAll('.team-row').forEach(row => {
+            const eid = row.querySelector('.team-member')?.value;
+            const md = parseFloat(row.querySelector('.man-days-input')?.value || '0') || 0;
+            if (eid) {
+                list.push({ employee_id: eid, allocated_days: md, days: md });
+            }
+        });
+        return list;
+    }
+
     function refreshJcCapacities() {
         const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
-        return fetch('/api/resource-capacity/batch', {
+        const ps = toIsoDate(projectStartDateInput?.value) || contractStartDateStr;
+        const pe = toIsoDate(projectEndDateInput?.value) || contractEndDateStr;
+        return fetch(`/api/job-card/${INDENT_ID}/validate-availability`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-            body: JSON.stringify({ years: JC_APPLICABLE_YEARS, exclude_job_card_id: JOB_CARD_ID })
+            body: JSON.stringify({
+                actual_start_date: ps,
+                actual_end_date: pe,
+                resources: _collectJcPayloadResources()
+            })
         })
         .then(r => r.json())
         .then(data => {
-            if (data.success && data.capacities) {
-                JC_CAP_CACHE = data.capacities;
-                JC_YEAR_CAPS = data.year_capacities || {};
+            if (data.success && data.employees) {
+                JC_AVAIL_CACHE = data.employees;
                 updateAllTeamBalanceCards();
             }
         })
         .catch(() => {});
     }
 
-    window._updateJcFormApplicableYears = function(nextYears) {
-        const changed = JSON.stringify(nextYears) !== JSON.stringify(JC_APPLICABLE_YEARS);
-        JC_APPLICABLE_YEARS = nextYears;
-        if (changed) {
-            document.querySelectorAll('.team-row').forEach(r => rebuildRowYearInputs(r));
-            refreshJcCapacities();
+    function scheduleJcAvailRefresh() {
+        clearTimeout(_jcAvailDebounce);
+        _jcAvailDebounce = setTimeout(refreshJcCapacities, 200);
+    }
+
+    window.openJcFormCapacityDrilldown = function(eid) {
+        const info = JC_AVAIL_CACHE[String(eid)];
+        if (info && window.openResourceCapacityDrilldownModal) {
+            window.openResourceCapacityDrilldownModal(info);
+        } else {
+            refreshJcCapacities().then(() => {
+                if (JC_AVAIL_CACHE[String(eid)] && window.openResourceCapacityDrilldownModal) {
+                    window.openResourceCapacityDrilldownModal(JC_AVAIL_CACHE[String(eid)]);
+                }
+            });
         }
+    };
+
+    window._updateJcFormApplicableYears = function(nextYears) {
+        JC_APPLICABLE_YEARS = nextYears;
+        refreshJcCapacities();
     };
 
     function rebuildRowYearInputs(row) {
@@ -298,18 +332,10 @@ document.addEventListener('DOMContentLoaded', function() {
     function syncRowYearJsonAndBalances(row) {
         const hiddenJson = row.querySelector('.year-alloc-json');
         if (hiddenJson) hiddenJson.value = '{}';
-        updateAllTeamBalanceCards();
+        scheduleJcAvailRefresh();
     }
 
     function updateAllTeamBalanceCards() {
-        const totalsByEmp = {};
-        document.querySelectorAll('.team-row').forEach(row => {
-            const eid = row.querySelector('.team-member')?.value;
-            if (!eid) return;
-            const md = parseFloat(row.querySelector('.man-days-input')?.value || '0') || 0;
-            totalsByEmp[eid] = Math.round(((totalsByEmp[eid] || 0) + md) * 100) / 100;
-        });
-
         document.querySelectorAll('.team-row').forEach(row => {
             const box = row.querySelector('.jc-emp-capacity-box');
             const eid = row.querySelector('.team-member')?.value;
@@ -318,28 +344,24 @@ document.addEventListener('DOMContentLoaded', function() {
                 box.innerHTML = '<span class="text-muted small">Select employee to view available days</span>';
                 return;
             }
-            const c = JC_CAP_CACHE[String(eid)];
-            if (!c || !c.years) {
-                box.innerHTML = '<span class="text-muted small">Loading available days...</span>';
+            const info = JC_AVAIL_CACHE[String(eid)];
+            if (!info) {
+                box.innerHTML = '<span class="text-muted small">Validating availability...</span>';
                 return;
             }
-            let capSum = 0;
-            let prevSum = 0;
-            let availBefore = 0;
-            JC_APPLICABLE_YEARS.forEach(yr => {
-                const yi = c.years[String(yr)] || { annual_capacity: jcCapForYear(yr), occupied_days: 0 };
-                const cap = Number(yi.annual_capacity || jcCapForYear(yr));
-                const prev = Math.round((parseFloat(yi.occupied_days) || 0) * 100) / 100;
-                capSum += cap;
-                prevSum = Math.round((prevSum + prev) * 100) / 100;
-                availBefore = Math.round((availBefore + (JC_APPLICABLE_YEARS.length === 1 ? (cap - prev) : Math.max(0, cap - prev))) * 100) / 100;
-            });
-            const newD = Math.round((totalsByEmp[eid] || 0) * 100) / 100;
-            const rem = Math.round((availBefore - newD) * 100) / 100;
-            const isOver = rem < -0.001;
-            box.innerHTML = `<span class="badge ${isOver ? 'bg-danger' : 'bg-success-subtle text-success border border-success-subtle'} font-monospace px-2 py-1">` +
-                `Available Days: ${isOver ? 'Over by ' + Math.abs(rem) + 'd!' : rem + ' days'} ` +
-                `<span class="${isOver ? 'text-white-50' : 'text-muted'} ms-1">(Prev: ${prevSum}d + Alloc: ${newD}d / Cap: ${capSum}d)</span></span>`;
+            const isOver = Boolean(info.is_over_allocated);
+            const avail = info.available_days;
+            const availLbl = isOver ? (info.slot_exceeded ? `-${Math.abs(avail)}d` : `Over ${Math.abs(avail)}d`) : `${avail} days`;
+            box.innerHTML = `
+                <div class="d-inline-flex flex-wrap align-items-center gap-1 p-1 px-2 rounded border ${isOver ? 'border-danger bg-danger-subtle text-danger' : 'border-success-subtle bg-success-subtle text-success'} font-monospace" style="font-size: 0.78rem;">
+                    <strong>Avail: ${availLbl}</strong>
+                    <button type="button" class="btn btn-xs btn-outline-primary rounded-circle p-0 d-inline-flex align-items-center justify-content-center"
+                            style="width: 18px; height: 18px; font-size: 0.68rem;"
+                            onclick="openJcFormCapacityDrilldown(${eid})" title="View Year-Wise & Month-Wise Consumed / Balance">
+                        <i class="fas fa-info"></i>
+                    </button>
+                    <small class="text-muted ms-1">Slot: ${info.slot_balance}/${info.slot_days}d | Yr ${info.limiting_year}: ${info.limiting_year_balance}/${info.limiting_year_cap}d</small>
+                </div>`;
         });
     }
 
@@ -706,8 +728,8 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     window.validateJcFormBeforeSubmit = function() {
-        const totalsByEmp = {};
         const rows = document.querySelectorAll('.team-row');
+        const seenEmps = new Set();
         for (let i = 0; i < rows.length; i++) {
             const r = rows[i];
             const eid = r.querySelector('.team-member')?.value;
@@ -722,21 +744,13 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             const hiddenJson = r.querySelector('.year-alloc-json');
             if (hiddenJson) hiddenJson.value = '{}';
-            totalsByEmp[eid] = Math.round(((totalsByEmp[eid] || 0) + md) * 100) / 100;
-        }
-        for (const [eid, reqTotal] of Object.entries(totalsByEmp)) {
-            const c = JC_CAP_CACHE[String(eid)];
-            if (!c || !c.years) continue;
-            let availBefore = 0;
-            JC_APPLICABLE_YEARS.forEach(yr => {
-                const yi = c.years[String(yr)] || { annual_capacity: jcCapForYear(yr), occupied_days: 0 };
-                const cap = Number(yi.annual_capacity || jcCapForYear(yr));
-                const prev = Math.round((parseFloat(yi.occupied_days) || 0) * 100) / 100;
-                availBefore = Math.round((availBefore + (JC_APPLICABLE_YEARS.length === 1 ? (cap - prev) : Math.max(0, cap - prev))) * 100) / 100;
-            });
-            if (reqTotal > availBefore + 0.001) {
-                alert(`Over-Allocation Blocked: Available Days = ${availBefore}d, Requested = ${reqTotal}d.`);
-                return false;
+            if (!seenEmps.has(String(eid))) {
+                seenEmps.add(String(eid));
+                const info = JC_AVAIL_CACHE[String(eid)];
+                if (info && info.is_over_allocated) {
+                    alert(`Over-Allocation Blocked for ${info.employee_name}:\n${info.error_message || 'Requested days exceed available capacity.'}`);
+                    return false;
+                }
             }
         }
         document.getElementById('estimated_value').value = document.getElementById('total-budget').textContent;
@@ -822,4 +836,5 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
+{% include 'partials/resource_capacity_drilldown_modal.html' %}
 {% endblock %} 

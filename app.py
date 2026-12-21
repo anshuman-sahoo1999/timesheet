@@ -11125,6 +11125,36 @@ def send_monthly_missing_timesheet_reminder():
                     </ul>
                 </div>
                 <p>Please log in to DayLog and submit your timesheets for the dates listed above to ensure accurate payroll and monthly project progress reporting.</p>
+                <div style="text-align: center; margin: 25px 0;">
+                    <a href="https://pmstimesheet.vercel.app/login" style="background-color: #dc2626; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Submit Missed Timesheets</a>
+                </div>
+                <p style="color: #64748b; font-size: 13px;">Note: Sundays, Second Saturdays, and declared company holidays have already been excluded.</p>
+                <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
+                <p style="color: #94a3b8; font-size: 12px; margin-bottom: 0;">DayLog &bull; Unified Timesheet & Project Management System &bull; Ecometrix Consultants Pvt. Ltd.</p>
+            </div>
+            """
+            dispatch_templated_email(
+                step_key='timesheet_reminder_monthly',
+                to=emp.email,
+                context={
+                    'employee_name': emp.name,
+                    'month_name': month_name,
+                    'missed_count': len(missed_dates),
+                    'missed_dates_list': missed_list_html,
+                    'portal_url': 'https://pmstimesheet.vercel.app/login',
+                },
+                fallback_subject=subject,
+                fallback_body=body
+            )
+
+def send_missing_log_alerts():
+    """Legacy wrapper calling send_monthly_missing_timesheet_reminder"""
+    send_monthly_missing_timesheet_reminder()
+
+# System-wide notification functions
+def send_project_deadline_notifications():
+    """Send notifications for upcoming project deadlines"""
+    today = date.today()
     upcoming_deadline = today + timedelta(days=7)
     
     projects = JobIndent.query.filter(

@@ -258,7 +258,7 @@ def generate_employee_load_report_excel(app, month_str=None, from_date_str=None,
             'Total Projects', 'Active Tasks', 'Completed Tasks',
             'Calendar Days', 'Holiday & Off Days', 'Holiday Hours (8h/day)',
             'Worked Hours', 'Total Counted Hours', 'Standard Period Hours',
-            'FY Allocations (Days / Hrs)'
+            'Calendar Year Capacity (Occupied / Cap)'
         ]
         ws.append(headers)
         for c in ws[4]:
@@ -276,9 +276,9 @@ def generate_employee_load_report_excel(app, month_str=None, from_date_str=None,
             p_stats = _compute_employee_period_hours_report(emp, start_date, end_date, holiday_map=h_map)
             fy_alloc = _compute_person_fy_allocations(emp.id)
             fy_text = '; '.join(
-                f"FY {f['fy']}: {f['unique_days']}d / {f['unique_hours']}h"
+                f"{f['fy']}: {f['unique_days']}/{f['fy_capacity_days']}d ({f.get('utilization_pct', 0)}%)"
                 for f in fy_alloc
-            ) or 'No Active FY Assignment'
+            ) or '0d Occupied'
 
             ws.append([
                 emp.emp_id or f'EMP-{emp.id}',

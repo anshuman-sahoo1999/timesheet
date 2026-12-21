@@ -486,7 +486,7 @@
             const statusClass = p.status === 'Completed' || p.status === 'Closed' ? 'bg-success' : 'bg-info text-dark';
             const fySplitHtml = (Array.isArray(p.fy_splits) && p.fy_splits.length > 0)
                 ? `<div class="d-flex flex-wrap gap-1 mt-1">${p.fy_splits.map(sp =>
-                    `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.66rem;">FY ${_esc(sp.fy)}: ${sp.days}d / ${sp.hours}h</span>`
+                    `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.66rem;">${_esc(sp.fy)}: ${sp.days}d (${sp.hours}h)</span>`
                 ).join('')}</div>`
                 : '';
             return `
@@ -544,13 +544,22 @@
                     fyCapStrip.className = 'mb-2';
                     tabContent.parentElement.insertBefore(fyCapStrip, tabContent);
                 }
+                const matchYearPill = (a) => {
+                    if (!selectedFy) return true;
+                    if (String(a.fy) === String(selectedFy)) return true;
+                    if (String(selectedFy).includes('-')) {
+                        const baseYr = Number(String(selectedFy).split('-')[0]);
+                        return Number(a.year || a.fy) === baseYr || Number(a.year || a.fy) === (baseYr + 1);
+                    }
+                    return false;
+                };
                 const allocs = (_ceoProfPayload && Array.isArray(_ceoProfPayload.fy_allocations))
-                    ? _ceoProfPayload.fy_allocations.filter(a => !selectedFy || a.fy === selectedFy)
+                    ? _ceoProfPayload.fy_allocations.filter(matchYearPill)
                     : [];
                 if (allocs.length > 0) {
                     fyCapStrip.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-2 p-2 rounded-3 bg-light border">
-                        <span class="small fw-bold text-secondary"><i class="fas fa-calendar-check text-primary me-1"></i>Unique FY Engagement (Max 365/366d per FY):</span>
-                        ${allocs.map(a => `<span class="badge bg-white text-dark border font-monospace">FY ${_esc(a.fy)}: <strong>${a.unique_days}/${a.fy_capacity_days}d</strong> (${a.unique_hours}h)</span>`).join('')}
+                        <span class="small fw-bold text-secondary"><i class="fas fa-calendar-check text-primary me-1"></i>Cumulative Calendar-Year Capacity (365/366d Pool):</span>
+                        ${allocs.map(a => `<span class="badge ${a.is_over_allocated ? 'bg-danger text-white' : 'bg-white text-dark border'} font-monospace">${_esc(a.fy)}: <strong>${a.unique_days}/${a.fy_capacity_days}d</strong> (${a.utilization_pct || 0}% &bull; Avail ${a.available_days ?? a.remaining_days}d)</span>`).join('')}
                     </div>`;
                     fyCapStrip.classList.remove('d-none');
                 } else {

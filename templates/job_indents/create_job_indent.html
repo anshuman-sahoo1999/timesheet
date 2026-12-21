@@ -891,33 +891,58 @@
         // Trigger initial calculation
         fetchNextFileNumber();
 
-        // PM Occupancy Checking (when CEO/MD PM selector exists)
+        // PM Occupancy & Central Cumulative Calendar-Year Capacity Check (when CEO/MD selects PM)
         const pmSelect = document.getElementById('project_manager_id');
         const startDateInput = document.getElementById('contract_start_date');
         const endDateInput = document.getElementById('contract_end_date');
         const occupancyWarning = document.getElementById('pm_occupancy_warning');
         const occupancyMessage = document.getElementById('pm_occupancy_message');
 
-        if (pmSelect && startDateInput && endDateInput && occupancyWarning && occupancyMessage) {
+        function _escPm(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function _renderPmCapacityAlert(occ) {
+            if (!occupancyWarning || !occupancyMessage) return;
+            const years = occ.year_capacities || [];
+            const isDanger = Boolean(occ.is_fully_exhausted || occ.has_zero_capacity_year);
+            const isWarn = !isDanger && Boolean(occ.is_high_utilization || occ.is_occupied);
+            occupancyWarning.className = `alert ${isDanger ? 'alert-danger' : (isWarn ? 'alert-warning' : 'alert-success')} mb-0 py-2 px-3`;
+            const yrHtml = years.map(y => {
+                const badgeCls = y.available_days <= 0 ? 'bg-danger' : (y.utilization_pct >= 80 ? 'bg-warning text-dark' : 'bg-success');
+                return `<span class="badge ${badgeCls} font-monospace me-1 mb-1">${y.year}: ${y.occupied_days}/${y.annual_capacity}d used (${y.available_days}d free &bull; ${y.utilization_pct}%)</span>`;
+            }).join('');
+            const activeProjs = (occ.project_history || []).filter(p => p.is_active_mapping);
+            const pendingPm = occ.pending_pm_projects || [];
+            const projHtml = activeProjs.length
+                ? `<div class="mt-1 small text-dark"><strong>Active Allocations:</strong> ${activeProjs.slice(0, 4).map(p => `${_escPm(p.project_name)} (${p.total_allocated_days}d)`).join(', ')}${activeProjs.length > 4 ? ` +${activeProjs.length - 4} more` : ''}</div>`
+                : '';
+            const pendHtml = pendingPm.length
+                ? `<div class="mt-1 small text-muted"><strong>Pending PM Projects (Draft JC):</strong> ${pendingPm.map(p => _escPm(p.project_name)).join(', ')}</div>`
+                : '';
+            occupancyMessage.innerHTML = `<div class="fw-bold mb-1">${_escPm(occ.message)}</div><div class="d-flex flex-wrap">${yrHtml}</div>${projHtml}${pendHtml}`;
+            occupancyWarning.style.display = 'block';
+        }
+
+        if (pmSelect && occupancyWarning && occupancyMessage) {
             function triggerPMOccupancyCheck() {
                 const pmId = pmSelect.value;
-                const sDate = startDateInput.value;
-                const eDate = endDateInput.value;
+                const sDate = startDateInput ? startDateInput.value : '';
+                const eDate = endDateInput ? endDateInput.value : '';
 
-                if (pmId && sDate && eDate) {
+                if (pmId) {
                     fetch('/api/check-pm-occupancy', {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
                             'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value
                         },
-                        body: JSON.stringify({ pm_id: pmId, start_date: sDate, end_date: eDate })
+                        body: JSON.stringify({ pm_id: pmId, start_date: sDate || null, end_date: eDate || null })
                     })
                     .then(r => r.json())
                     .then(data => {
-                        if (data.success && data.occupancy && data.occupancy.is_occupied) {
-                            occupancyMessage.textContent = data.occupancy.message;
-                            occupancyWarning.style.display = 'block';
+                        if (data.success && data.occupancy) {
+                            _renderPmCapacityAlert(data.occupancy);
                         } else {
                             occupancyWarning.style.display = 'none';
                         }
@@ -929,8 +954,8 @@
             }
 
             pmSelect.addEventListener('change', triggerPMOccupancyCheck);
-            startDateInput.addEventListener('change', triggerPMOccupancyCheck);
-            endDateInput.addEventListener('change', triggerPMOccupancyCheck);
+            if (startDateInput) startDateInput.addEventListener('change', triggerPMOccupancyCheck);
+            if (endDateInput) endDateInput.addEventListener('change', triggerPMOccupancyCheck);
         }
     });
 </script>

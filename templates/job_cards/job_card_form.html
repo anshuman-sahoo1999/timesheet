@@ -6,10 +6,14 @@
 <div id="jobCardFormBootstrap" hidden
      data-cfg="{{ {
          'indentId': indent.id|int,
+         'jobCardId': job_card.id if job_card else none,
+         'pmDefaultId': pm_default_id if pm_default_id else (indent.project_manager_id or current_user.id),
          'contractStart': indent.effective_start_date.strftime('%Y-%m-%d') if indent.effective_start_date else '',
          'contractEnd': indent.effective_end_date.strftime('%Y-%m-%d') if indent.effective_end_date else '',
+         'applicableYears': project_applicable_years if project_applicable_years else [],
          'scheduleBoundLabel': 'Approved Extended' if indent.has_extended_deadline else 'Contract'
      }|tojson|forceescape }}"
+     data-existing-resources="{{ (job_card.resources_json if job_card and job_card.resources_json else '[]')|forceescape }}"
      data-budget-items="{{ (job_card.budget_items | map(attribute='category') | list if job_card and job_card.budget_items else [])|length }}">
     {% for cat in categories or [] %}
     <span class="jc-cat-seed" data-cat="{{ cat.name }}"></span>
@@ -23,14 +27,14 @@
         <option value="">Select Employee</option>
         {% for emp in all_employees %}
         {% if emp.employment_type != 'DEPARTMENT' %}
-        <option value="{{ emp.id }}" data-salary="{{ emp.monthly_salary or 0 }}" data-emp-id="{{ emp.emp_id or '' }}" data-dept="{{ emp.department.name if emp.department else 'General' }}">{{ emp.clean_name or emp.name }} ({{ emp.emp_id or 'N/A' }}) - {{ emp.designation or emp.role }}</option>
+        <option value="{{ emp.id }}" data-salary="{{ (emp.monthly_salary or 30000) if current_user.role in ['MD', 'Admin'] else 0 }}" data-emp-id="{{ emp.emp_id or '' }}" data-dept="{{ emp.department.name if emp.department else 'General' }}">{{ emp.clean_name or emp.name }} ({{ emp.emp_id or 'N/A' }}) - {{ emp.designation or emp.role }}</option>
         {% endif %}
         {% endfor %}
     </select>
 </div>
 <div class="container-fluid">
     <h1 class="mt-4">Job Card: {{ indent.project_name }}</h1>
-    <form method="POST" onsubmit="document.getElementById('estimated_value').value = document.getElementById('total-budget').textContent; return true;">
+    <form method="POST" onsubmit="return validateJcFormBeforeSubmit()">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <input type="hidden" id="estimated_value" name="estimated_value" value="0.00"/>
         <!-- Project Details Section -->
@@ -136,7 +140,7 @@
                 <button type="button" id="add-budget-row-btn" class="btn btn-secondary mt-2">Add Budget Item</button>
                 <div class="mt-3">
                     <strong>Subtotal: ₹<span id="subtotal-budget">0.00</span></strong><br>
-                    <strong>Total Budget (with 20% overhead): ₹<span id="total-budget">0.00</span></strong>
+                    <strong>Total Budget (with 30% overhead): ₹<span id="total-budget">0.00</span></strong>
                 </div>
             </div>
         </div>
@@ -224,257 +228,254 @@ document.addEventListener('DOMContentLoaded', function() {
             const pDays = calcInclusiveDays(ps, pe);
             daysBadge.textContent = `${pDays} ${pDays === 1 ? 'day' : 'days'}`;
         }
-        // Keep team assignment bounds & default-range man-days updated with current project dates
-        document.querySelectorAll('.team-row').forEach(r => {
-            const ts = r.querySelector('.timeline-start');
-            const te = r.querySelector('.timeline-end');
-            const curTs = toIsoDate(ts?.value);
-            const curTe = toIsoDate(te?.value);
-            if (ts && (!curTs || curTs === prevProjectStart || curTs === contractStartDateStr) && ps) {
-                ts.value = ps;
-            }
-            if (te && (!curTe || curTe === prevProjectEnd || curTe === contractEndDateStr) && pe) {
-                te.value = pe;
-            }
-            if (ts) { ts.min = contractStartDateStr; ts.max = contractEndDateStr; }
-            if (te) { te.min = toIsoDate(ts?.value) || contractStartDateStr; te.max = contractEndDateStr; }
-            syncTeamRowDatesAndDays(r);
-        });
+        // Recompute applicable calendar years from Project Dates (never per-resource dates)
+        let nextYrs = [];
+        if (ps && pe && pe >= ps) {
+            for (let y = Number(ps.slice(0, 4)); y <= Number(pe.slice(0, 4)); y++) nextYrs.push(y);
+        } else if (ps) {
+            nextYrs = [Number(ps.slice(0, 4))];
+        }
+        if (nextYrs.length && typeof window._updateJcFormApplicableYears === 'function') {
+            window._updateJcFormApplicableYears(nextYrs);
+        }
         prevProjectStart = ps;
         prevProjectEnd = pe;
     }
     if (projectStartDateInput && projectEndDateInput) {
         projectStartDateInput.addEventListener('change', syncProjectDateBounds);
         projectEndDateInput.addEventListener('change', syncProjectDateBounds);
-        syncProjectDateBounds();
     }
 
-    // Team Assignment Section
+    // Team Assignment Section (Cumulative 365/366 Calendar-Year Allocation)
     let teamIdx = 0;
+    const JOB_CARD_ID = _jcCfg.jobCardId || null;
+    const PM_DEFAULT_ID = _jcCfg.pmDefaultId || null;
+    let JC_APPLICABLE_YEARS = Array.isArray(_jcCfg.applicableYears) && _jcCfg.applicableYears.length
+        ? _jcCfg.applicableYears.map(Number)
+        : [new Date().getFullYear()];
+    let JC_CAP_CACHE = {};
+    let JC_YEAR_CAPS = {};
     const teamContainer = document.getElementById('team-container');
     const addTeamBtn = document.getElementById('add-team-btn');
 
-    function syncTeamRowDatesAndDays(row) {
-        if (!row) return;
-        const sInp = row.querySelector('.timeline-start');
-        const eInp = row.querySelector('.timeline-end');
-        const manDaysInp = row.querySelector('.man-days-input');
-        const manHoursOut = row.querySelector('.man-hours-output');
-        const empSel = row.querySelector('.team-member');
-        if (!sInp || !eInp) return;
-
-        let sVal = toIsoDate(sInp.value);
-        let eVal = toIsoDate(eInp.value);
-        if (sVal && sInp.value !== sVal) sInp.value = sVal;
-        if (eVal && eInp.value !== eVal) eInp.value = eVal;
-
-        if (contractStartDateStr && sVal && sVal < contractStartDateStr) {
-            sInp.value = contractStartDateStr;
-            sVal = contractStartDateStr;
-        }
-        if (contractEndDateStr && sVal && sVal > contractEndDateStr) {
-            sInp.value = contractEndDateStr;
-            sVal = contractEndDateStr;
-        }
-        if (contractStartDateStr && eVal && eVal < contractStartDateStr) {
-            eInp.value = contractStartDateStr;
-            eVal = contractStartDateStr;
-        }
-        if (contractEndDateStr && eVal && eVal > contractEndDateStr) {
-            eInp.value = contractEndDateStr;
-            eVal = contractEndDateStr;
-        }
-        if (sVal && eVal && eVal < sVal) {
-            eInp.value = sVal;
-            eVal = sVal;
-        }
-        sInp.min = contractStartDateStr;
-        sInp.max = contractEndDateStr;
-        eInp.min = sVal || contractStartDateStr;
-        eInp.max = contractEndDateStr;
-        if (window.syncDatePickerEl) {
-            window.syncDatePickerEl(sInp);
-            window.syncDatePickerEl(eInp);
-        }
-
-        if (sVal && eVal) {
-            const calcDays = calcInclusiveDays(sVal, eVal);
-            if (manDaysInp && calcDays > 0) manDaysInp.value = calcDays;
-            if (manHoursOut) manHoursOut.value = (calcDays > 0 ? calcDays : 0) * 8;
-        }
-        if (typeof updateManpowerRow === 'function') {
-            updateManpowerRow();
-        }
-        if (empSel && empSel.value && sVal && eVal) {
-            checkEmployeeOccupancy(empSel.value, sVal, eVal, empSel);
-        }
+    function jcCapForYear(yr) {
+        const y = Number(yr);
+        return JC_YEAR_CAPS[String(y)] || (((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0) ? 366 : 365);
     }
 
-    function createTeamRow() {
+    function refreshJcCapacities() {
+        const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
+        return fetch('/api/resource-capacity/batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ years: JC_APPLICABLE_YEARS, exclude_job_card_id: JOB_CARD_ID })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success && data.capacities) {
+                JC_CAP_CACHE = data.capacities;
+                JC_YEAR_CAPS = data.year_capacities || {};
+                updateAllTeamBalanceCards();
+            }
+        })
+        .catch(() => {});
+    }
+
+    window._updateJcFormApplicableYears = function(nextYears) {
+        const changed = JSON.stringify(nextYears) !== JSON.stringify(JC_APPLICABLE_YEARS);
+        JC_APPLICABLE_YEARS = nextYears;
+        if (changed) {
+            document.querySelectorAll('.team-row').forEach(r => rebuildRowYearInputs(r));
+            refreshJcCapacities();
+        }
+    };
+
+    function rebuildRowYearInputs(row) {
+        const wrap = row.querySelector('.jc-year-split-wrap');
+        const hiddenJson = row.querySelector('.year-alloc-json');
+        if (!wrap || !hiddenJson) return;
+        let existingMap = {};
+        try { existingMap = JSON.parse(hiddenJson.value || '{}'); } catch (e) { existingMap = {}; }
+
+        if (JC_APPLICABLE_YEARS.length <= 1) {
+            const md = parseFloat(row.querySelector('.man-days-input')?.value || '0') || 0;
+            const y0 = String(JC_APPLICABLE_YEARS[0]);
+            hiddenJson.value = md > 0 ? JSON.stringify({ [y0]: md }) : '{}';
+            wrap.innerHTML = `<span class="badge bg-light text-dark border font-monospace">Calendar Year ${y0} (Cap: ${jcCapForYear(y0)}d)</span>`;
+            return;
+        }
+        wrap.innerHTML = `
+            <div class="small fw-semibold text-muted mb-1">Year-Wise Distribution (${JC_APPLICABLE_YEARS[0]}–${JC_APPLICABLE_YEARS[JC_APPLICABLE_YEARS.length - 1]}):</div>
+            <div class="d-flex flex-wrap gap-1">
+                ${JC_APPLICABLE_YEARS.map(yr => `
+                    <div class="input-group input-group-sm" style="max-width: 112px;">
+                        <span class="input-group-text px-1 font-monospace">${yr}</span>
+                        <input type="number" step="any" min="0" max="${jcCapForYear(yr)}" class="form-control text-center jc-yr-inp" data-year="${yr}" value="${existingMap[String(yr)] ?? ''}" placeholder="0">
+                    </div>
+                `).join('')}
+            </div>
+            <div class="small mt-1 jc-yr-match-status text-muted"></div>
+        `;
+        wrap.querySelectorAll('.jc-yr-inp').forEach(inp => {
+            inp.addEventListener('input', () => syncRowYearJsonAndBalances(row));
+        });
+        syncRowYearJsonAndBalances(row);
+    }
+
+    function syncRowYearJsonAndBalances(row) {
+        const hiddenJson = row.querySelector('.year-alloc-json');
+        const mdInp = row.querySelector('.man-days-input');
+        const md = parseFloat(mdInp?.value || '0') || 0;
+        if (JC_APPLICABLE_YEARS.length <= 1) {
+            const y0 = String(JC_APPLICABLE_YEARS[0]);
+            hiddenJson.value = md > 0 ? JSON.stringify({ [y0]: md }) : '{}';
+        } else {
+            const yMap = {};
+            let sum = 0;
+            row.querySelectorAll('.jc-yr-inp').forEach(inp => {
+                const yr = inp.getAttribute('data-year');
+                const v = parseFloat(inp.value);
+                if (yr && !isNaN(v) && v >= 0) {
+                    yMap[yr] = Math.round(v * 100) / 100;
+                    sum += yMap[yr];
+                }
+            });
+            sum = Math.round(sum * 100) / 100;
+            hiddenJson.value = JSON.stringify(yMap);
+            const matchEl = row.querySelector('.jc-yr-match-status');
+            if (matchEl) {
+                if (md > 0 && Math.abs(sum - md) > 0.01) {
+                    matchEl.innerHTML = `<span class="text-danger fw-bold">Sum: ${sum} / ${md} days mismatch</span>`;
+                } else if (md > 0) {
+                    matchEl.innerHTML = `<span class="text-success fw-bold">Year Sum Matched: ${sum} / ${md}d</span>`;
+                } else {
+                    matchEl.innerHTML = '';
+                }
+            }
+        }
+        updateAllTeamBalanceCards();
+    }
+
+    function updateAllTeamBalanceCards() {
+        const totalsByEmp = {};
+        document.querySelectorAll('.team-row').forEach(row => {
+            const eid = row.querySelector('.team-member')?.value;
+            if (!eid) return;
+            let yMap = {};
+            try { yMap = JSON.parse(row.querySelector('.year-alloc-json')?.value || '{}'); } catch (e) { yMap = {}; }
+            if (!totalsByEmp[eid]) totalsByEmp[eid] = {};
+            JC_APPLICABLE_YEARS.forEach(yr => {
+                const yk = String(yr);
+                totalsByEmp[eid][yk] = (totalsByEmp[eid][yk] || 0) + (parseFloat(yMap[yk] || 0) || 0);
+            });
+        });
+
+        document.querySelectorAll('.team-row').forEach(row => {
+            const box = row.querySelector('.jc-emp-capacity-box');
+            const eid = row.querySelector('.team-member')?.value;
+            if (!box) return;
+            if (!eid) {
+                box.innerHTML = '<span class="text-muted small">Select employee to view 365/366d balance</span>';
+                return;
+            }
+            const c = JC_CAP_CACHE[String(eid)];
+            if (!c || !c.years) {
+                box.innerHTML = '<span class="text-muted small">Loading balance...</span>';
+                return;
+            }
+            box.innerHTML = JC_APPLICABLE_YEARS.map(yr => {
+                const yk = String(yr);
+                const yi = c.years[yk] || { annual_capacity: jcCapForYear(yr), occupied_days: 0 };
+                const cap = yi.annual_capacity;
+                const prev = Math.round((parseFloat(yi.occupied_days) || 0) * 100) / 100;
+                const newD = Math.round(((totalsByEmp[eid] && totalsByEmp[eid][yk]) || 0) * 100) / 100;
+                const tot = Math.round((prev + newD) * 100) / 100;
+                const rem = Math.round((cap - tot) * 100) / 100;
+                const isOver = rem < -0.001;
+                return `<span class="badge ${isOver ? 'bg-danger' : 'bg-light text-dark border'} font-monospace me-1 mb-1">${yr}: Cap ${cap} | Prev ${prev} + New ${newD} = ${tot} (Avail: ${rem})</span>`;
+            }).join('');
+        });
+    }
+
+    function createTeamRow(seed = null) {
+        const idx = teamIdx;
         const row = document.createElement('div');
-        row.classList.add('row', 'g-2', 'mb-3', 'p-2', 'p-md-3', 'border', 'rounded', 'bg-light', 'align-items-end', 'team-row');
-        const defS = toIsoDate(projectStartDateInput?.value) || contractStartDateStr;
-        const defE = toIsoDate(projectEndDateInput?.value) || contractEndDateStr;
-        const defDays = (defS && defE) ? Math.max(1, calcInclusiveDays(defS, defE)) : 1;
+        row.classList.add('row', 'g-2', 'mb-3', 'p-2', 'p-md-3', 'border', 'rounded', 'bg-light', 'align-items-start', 'team-row');
+        const defDays = seed ? (parseFloat(seed.allocated_days || seed.days || 0) || '') : '';
+        const defHrs = defDays ? Math.round(defDays * 8) : 0;
+        const defTask = seed && seed.tasks && seed.tasks.length ? seed.tasks.join(', ') : (idx === 0 ? 'Project Planning & Management' : '');
+        const seedYearJson = seed && seed.year_allocations ? JSON.stringify(seed.year_allocations) : '{}';
         row.innerHTML = `
             <div class="col-12 col-md-3">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Task Description</label>
-                <input type="text" name="task_desc_${teamIdx}" class="form-control task-desc" placeholder="Describe the task" required>
+                <input type="text" name="task_desc_${idx}" class="form-control task-desc" placeholder="Describe the task" value="${defTask.replace(/"/g, '&quot;')}" required>
             </div>
             <div class="col-12 col-md-3">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Employee</label>
-                <select name="team_member_${teamIdx}" class="form-select team-member searchable-emp-select" data-search-placeholder="Search Employee or ID..." required>
+                <select name="team_member_${idx}" class="form-select team-member searchable-emp-select" data-search-placeholder="Search Employee or ID..." required>
                     ${empOptionsSeedHtml}
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Man Days</label>
-                <input type="number" name="man_days_${teamIdx}" class="form-control man-days-input" min="1" value="${defDays}" required>
+                <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Allocated Days</label>
+                <input type="number" step="any" name="man_days_${idx}" class="form-control man-days-input" min="0.5" value="${defDays}" placeholder="Enter days" required>
             </div>
             <div class="col-6 col-md-1">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Hours</label>
-                <input type="number" name="man_hours_${teamIdx}" class="form-control man-hours-output" value="${defDays * 8}" readonly>
+                <input type="number" name="man_hours_${idx}" class="form-control man-hours-output" value="${defHrs}" readonly>
             </div>
-            <div class="col-6 col-md-2">
-                <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Start Date</label>
-                <input type="date" name="timeline_start_${teamIdx}" class="form-control timeline-start jc-date-ddmmyyyy" required min="${contractStartDateStr}" max="${contractEndDateStr}" value="${defS}">
+            <div class="col-10 col-md-2 jc-year-split-wrap pt-md-4"></div>
+            <input type="hidden" name="year_alloc_${idx}" class="year-alloc-json" value='${seedYearJson.replace(/'/g, '&#039;')}'>
+            <div class="col-2 col-md-1 d-flex align-items-end pt-md-4">
+                <button type="button" class="btn btn-danger btn-sm w-100 remove-team-btn py-2">Del</button>
             </div>
-            <div class="col-6 col-md-2">
-                <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">End Date</label>
-                <input type="date" name="timeline_end_${teamIdx}" class="form-control timeline-end jc-date-ddmmyyyy" required min="${defS || contractStartDateStr}" max="${contractEndDateStr}" value="${defE}">
-            </div>
-            <div class="col-4 col-md-1 d-flex align-items-end">
-                <button type="button" class="btn btn-danger btn-sm w-100 remove-team-btn py-2">
-                    <i class="fas fa-trash-alt d-md-none me-1"></i>Del
-                </button>
-            </div>
+            <div class="col-12 mt-2 jc-emp-capacity-box"></div>
         `;
         teamContainer.appendChild(row);
-        if (window.initDdMmYyyyPickers) window.initDdMmYyyyPickers(row);
-        // Man hours auto-calc
+        const empSel = row.querySelector('.team-member');
+        if (seed && seed.employee_id) {
+            empSel.value = String(seed.employee_id);
+        } else if (idx === 0 && PM_DEFAULT_ID) {
+            empSel.value = String(PM_DEFAULT_ID);
+        }
+        rebuildRowYearInputs(row);
+
         const manDaysInput = row.querySelector('.man-days-input');
         const manHoursOutput = row.querySelector('.man-hours-output');
         manDaysInput.addEventListener('input', function() {
-            const md = parseInt(this.value) || 0;
-            manHoursOutput.value = md * 8;
-        });
-        // Prevent duplicate team assignments and check occupancy
-        row.querySelector('.team-member').addEventListener('change', function() {
-            const selectedEmp = this.value;
-            const selectedTask = row.querySelector('.task-desc').value;
-            const startDate = toIsoDate(row.querySelector('.timeline-start').value);
-            const endDate = toIsoDate(row.querySelector('.timeline-end').value);
-            
-            // Check for duplicate assignments
-            document.querySelectorAll('.team-row').forEach(r => {
-                if (r !== row && r.querySelector('.team-member').value === selectedEmp && r.querySelector('.task-desc').value === selectedTask) {
-                    alert('This employee is already assigned to this task!');
-                    this.value = '';
-                    return;
-                }
-            });
-            
+            const md = parseFloat(this.value) || 0;
+            manHoursOutput.value = Math.round(md * 8);
+            syncRowYearJsonAndBalances(row);
             if (typeof updateManpowerRow === 'function') updateManpowerRow();
-            // Check occupancy if employee and dates are selected
-            if (selectedEmp && startDate && endDate) {
-                checkEmployeeOccupancy(selectedEmp, startDate, endDate, this);
-            }
         });
-        
-        // Auto-calculate Man Days, Hours, Bounds & Occupancy when Start or End date changes
-        row.querySelector('.timeline-start').addEventListener('change', function() {
-            syncTeamRowDatesAndDays(row);
-        });
-        
-        row.querySelector('.timeline-end').addEventListener('change', function() {
-            syncTeamRowDatesAndDays(row);
+        empSel.addEventListener('change', function() {
+            syncRowYearJsonAndBalances(row);
+            if (typeof updateManpowerRow === 'function') updateManpowerRow();
         });
         teamIdx++;
     }
     if (addTeamBtn && teamContainer) {
-        addTeamBtn.addEventListener('click', createTeamRow);
+        addTeamBtn.addEventListener('click', () => createTeamRow(null));
         teamContainer.addEventListener('click', function(e) {
             if (e.target.classList.contains('remove-team-btn')) {
-                e.target.closest('.team-row').remove();
-            }
-        });
-        teamContainer.addEventListener('click', function(e) {
-            if (e.target.classList.contains('save-add-another-btn')) {
-                const row = e.target.closest('.team-row');
-                const taskDesc = row.querySelector('.task-desc').value;
-                const teamMember = row.querySelector('.team-member').value;
-                const manDays = row.querySelector('.man-days-input').value;
-                const manHours = row.querySelector('.man-hours-output').value;
-                const startDate = row.querySelector('.timeline-start').value;
-                const endDate = row.querySelector('.timeline-end').value;
-                if (!taskDesc || !teamMember || !manDays || !manHours || !startDate || !endDate) {
-                    alert('Please fill all fields before saving.');
-                    return;
+                if (document.querySelectorAll('.team-row').length > 1) {
+                    e.target.closest('.team-row').remove();
+                    updateAllTeamBalanceCards();
+                    if (typeof updateManpowerRow === 'function') updateManpowerRow();
                 }
-                let indentId = INDENT_ID;
-                if (!indentId) {
-                    alert('Could not determine indent ID.');
-                    return;
-                }
-                fetch(`/job-card/${indentId}/add-task`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value
-                    },
-                    body: JSON.stringify({
-                        task_desc: taskDesc,
-                        team_member: teamMember,
-                        man_days: manDays,
-                        man_hours: manHours,
-                        timeline_start: startDate,
-                        timeline_end: endDate
-                    })
-                })
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success) {
-                        // Clear the row for new entry
-                        row.querySelector('.task-desc').value = '';
-                        row.querySelector('.team-member').selectedIndex = 0;
-                        row.querySelector('.man-days-input').value = 1;
-                        row.querySelector('.man-hours-output').value = 8;
-                        row.querySelector('.timeline-start').value = '';
-                        row.querySelector('.timeline-end').value = '';
-                        alert('Team assignment saved!');
-                        updateAssignmentTable();
-                    } else {
-                        alert('Error: ' + (data.error || JSON.stringify(data) || 'Could not save assignment.'));
-                    }
-                })
-                .catch(() => alert('Error: Could not save assignment.'));
             }
         });
-        teamContainer.addEventListener('input', function(e) {
-            if (!e.target.classList.contains('man-days-input')) return;
-            const row = e.target.closest('.team-row');
-            if (!row) return;
-            const manDaysInput = row.querySelector('.man-days-input');
-            const manHoursInput = row.querySelector('.man-hours-output');
-            const startDateInput = row.querySelector('.timeline-start');
-            const endDateInput = row.querySelector('.timeline-end');
-            const manDays = parseInt(manDaysInput.value) || 1;
-            manHoursInput.value = manDays * 8;
-            // Auto-calculate end date via UTC arithmetic if start date is set
-            const startIso = toIsoDate(startDateInput.value);
-            if (startIso) {
-                const sp = startIso.split('-').map(Number);
-                const endDt = new Date(Date.UTC(sp[0], sp[1] - 1, sp[2] + manDays - 1));
-                let endIso = endDt.toISOString().slice(0, 10);
-                if (contractEndDateStr && endIso > contractEndDateStr) endIso = contractEndDateStr;
-                endDateInput.value = endIso;
-                if (window.syncDatePickerEl) window.syncDatePickerEl(endDateInput);
-            }
-        });
-        // Add one team row by default
-        if (teamContainer.children.length === 0) {
-            createTeamRow();
+        let existingRes = [];
+        try { existingRes = JSON.parse(_jcBoot?.dataset.existingResources || '[]'); } catch (e) { existingRes = []; }
+        if (Array.isArray(existingRes) && existingRes.length > 0) {
+            existingRes.forEach(r => createTeamRow(r));
+        } else {
+            createTeamRow(null);
         }
+        if (projectStartDateInput && projectEndDateInput) {
+            syncProjectDateBounds();
+        }
+        refreshJcCapacities();
     } else {
         console.error('Team Assignment DOM elements not found.');
     }
@@ -669,28 +670,46 @@ document.addEventListener('DOMContentLoaded', function() {
             const manDaysInput = row.querySelector('input[name^="man_days_"]');
             if (employeeSelect && manDaysInput && employeeSelect.value) {
                 const employeeId = employeeSelect.value;
-                const manDays = parseInt(manDaysInput.value) || 0;
+                const manDays = parseFloat(manDaysInput.value) || 0;
                 const employeeOption = employeeSelect.querySelector(`option[value="${employeeId}"]`);
                 const salaryText = employeeOption ? employeeOption.getAttribute('data-salary') : '0';
                 const salary = parseFloat(salaryText) || 0;
-                const dailyRate = (salary / 30) * 1.2;
-                const manpowerCost = dailyRate * manDays;
-                totalManpowerCost += manpowerCost;
+                const dailyRate = (salary > 0 ? salary : 30000.0) / 30.0;
+                totalManpowerCost += Math.round(dailyRate * manDays);
             }
         });
         return totalManpowerCost;
     }
     function updateManpowerRow() {
+        const teamResources = [];
+        document.querySelectorAll('.team-row').forEach(row => {
+            const empId = row.querySelector('select[name^="team_member_"]')?.value;
+            const daysVal = parseFloat(row.querySelector('input[name^="man_days_"]')?.value || '0') || 0;
+            if (empId && daysVal > 0) teamResources.push({ employee_id: empId, allocated_days: daysVal });
+        });
         const manpowerRow = Array.from(document.querySelectorAll('.budget-row')).find(row => {
             const catSel = row.querySelector('.budget-category');
             return catSel && catSel.value === 'Manpower';
         });
-        if (manpowerRow) {
-            const amountInput = manpowerRow.querySelector('.budget-amount');
-            const manpowerCost = calculateManpowerCost();
-            amountInput.value = manpowerCost.toFixed(2);
+        if (!INDENT_ID) {
+            if (manpowerRow) manpowerRow.querySelector('.budget-amount').value = calculateManpowerCost().toFixed(2);
             calculateTotalBudget();
+            return;
         }
+        const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
+        fetch(`/api/job-card/${INDENT_ID}/calculate-budget`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ resources: teamResources, expenditures: [] })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success && manpowerRow) {
+                manpowerRow.querySelector('.budget-amount').value = Number(data.resource_total || 0).toFixed(2);
+                calculateTotalBudget();
+            }
+        })
+        .catch(() => calculateTotalBudget());
     }
     function calculateTotalBudget() {
         let subtotal = 0;
@@ -699,9 +718,8 @@ document.addEventListener('DOMContentLoaded', function() {
             subtotal += parseFloat(input.value) || 0;
         });
         document.getElementById('subtotal-budget').textContent = subtotal.toFixed(2);
-        const total = subtotal * 1.2;
+        const total = subtotal * 1.3;
         document.getElementById('total-budget').textContent = total.toFixed(2);
-        // Update hidden estimated_value field
         const estimatedValueInput = document.getElementById('estimated_value');
         if (estimatedValueInput) {
             estimatedValueInput.value = total.toFixed(2);
@@ -722,14 +740,8 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         // Update manpower cost when team assignment changes
         teamContainer.addEventListener('input', function(e) {
-            if (e.target.classList.contains('man-days-input') || e.target.classList.contains('timeline-start') || e.target.classList.contains('timeline-end')) {
+            if (e.target.classList.contains('man-days-input')) {
                 updateManpowerRow();
-            }
-        });
-        teamContainer.addEventListener('change', function(e) {
-            if (e.target.classList.contains('timeline-start') || e.target.classList.contains('timeline-end')) {
-                const row = e.target.closest('.team-row');
-                if (row) syncTeamRowDatesAndDays(row);
             }
         });
         // Seed existing budget items on edit or initial active categories on create
@@ -749,21 +761,68 @@ document.addEventListener('DOMContentLoaded', function() {
         console.error('Budgeting DOM elements not found.');
     }
 
-    // Add a table to display current assignments
+    window.validateJcFormBeforeSubmit = function() {
+        const totalsByEmp = {};
+        const rows = document.querySelectorAll('.team-row');
+        for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            const eid = r.querySelector('.team-member')?.value;
+            const md = parseFloat(r.querySelector('.man-days-input')?.value || '0') || 0;
+            if (!eid) {
+                alert(`Resource #${i + 1}: Please select an employee.`);
+                return false;
+            }
+            if (md <= 0) {
+                alert(`Resource #${i + 1}: Allocated Days must be greater than zero.`);
+                return false;
+            }
+            let yMap = {};
+            try { yMap = JSON.parse(r.querySelector('.year-alloc-json')?.value || '{}'); } catch (e) { yMap = {}; }
+            if (JC_APPLICABLE_YEARS.length > 1) {
+                const ySum = Math.round(JC_APPLICABLE_YEARS.reduce((a, y) => a + (parseFloat(yMap[String(y)] || 0) || 0), 0) * 100) / 100;
+                if (Math.abs(ySum - md) > 0.01) {
+                    alert(`Resource #${i + 1}: Year-wise sum (${ySum}) must equal Allocated Days (${md}).`);
+                    return false;
+                }
+            } else {
+                yMap[String(JC_APPLICABLE_YEARS[0])] = md;
+                r.querySelector('.year-alloc-json').value = JSON.stringify(yMap);
+            }
+            if (!totalsByEmp[eid]) totalsByEmp[eid] = {};
+            for (const yr of JC_APPLICABLE_YEARS) {
+                const yk = String(yr);
+                totalsByEmp[eid][yk] = (totalsByEmp[eid][yk] || 0) + (parseFloat(yMap[yk] || 0) || 0);
+            }
+        }
+        for (const [eid, yrs] of Object.entries(totalsByEmp)) {
+            const c = JC_CAP_CACHE[String(eid)];
+            for (const [yk, reqD] of Object.entries(yrs)) {
+                if (reqD <= 0) continue;
+                const cap = jcCapForYear(yk);
+                const prev = (c && c.years && c.years[yk]) ? (parseFloat(c.years[yk].occupied_days) || 0) : 0;
+                if (prev + reqD > cap + 0.001) {
+                    alert(`Over-Allocation Blocked in Calendar Year ${yk}: Capacity ${cap}d, Previously Occupied ${prev}d, Requested ${reqD}d.`);
+                    return false;
+                }
+            }
+        }
+        document.getElementById('estimated_value').value = document.getElementById('total-budget').textContent;
+        return true;
+    };
+
+    // Add a table to display saved server assignments (when editing)
     const assignmentTableContainer = document.createElement('div');
     assignmentTableContainer.innerHTML = `
         <div class="mt-4">
-            <h5>Current Team Assignments</h5>
+            <h5>Saved Project Task Assignments</h5>
             <div class="table-responsive">
                 <table class="table table-bordered" id="assignmentTable">
                     <thead>
                         <tr>
                             <th>Assignee Name</th>
                             <th>Task Description</th>
-                            <th>Man Days</th>
+                            <th>Allocated Days</th>
                             <th>Man Hours</th>
-                            <th>Start Date</th>
-                            <th>End Date</th>
                             <th>Action</th>
                         </tr>
                     </thead>
@@ -774,7 +833,6 @@ document.addEventListener('DOMContentLoaded', function() {
     `;
     teamContainer.parentNode.appendChild(assignmentTableContainer);
 
-    // Function to fetch and update the assignment table
     function updateAssignmentTable() {
         let indentId = INDENT_ID;
         if (!indentId) return;
@@ -783,40 +841,22 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(data => {
                 const tbody = document.querySelector('#assignmentTable tbody');
                 tbody.innerHTML = '';
-                let totalManpowerCost = 0;
                 if (data.assignments && data.assignments.length > 0) {
                     data.assignments.forEach(a => {
                         const tr = document.createElement('tr');
                         tr.innerHTML = `
                             <td>${a.assignee_name}</td>
                             <td>${a.task_description}</td>
-                            <td>${a.man_days}</td>
-                            <td>${a.man_hours}</td>
-                            <td>${a.start_date}</td>
-                            <td>${a.end_date}</td>
-                            <td><button class='btn btn-danger btn-sm delete-assignment-btn' data-task-id='${a.task_id}'>Delete</button></td>
+                            <td>${a.man_days} days</td>
+                            <td>${a.man_hours} hrs</td>
+                            <td><button type='button' class='btn btn-danger btn-sm delete-assignment-btn' data-task-id='${a.task_id}'>Delete</button></td>
                         `;
                         tbody.appendChild(tr);
-                        // Calculate manpower cost using salary-based formula
-                        const monthlySalary = parseFloat(a.monthly_salary) || 0;
-                        const dailyRate = (monthlySalary / 30) * 1.2;
-                        const manpowerCost = dailyRate * (parseInt(a.man_days) || 0);
-                        totalManpowerCost += manpowerCost;
                     });
                 } else {
                     const tr = document.createElement('tr');
-                    tr.innerHTML = '<td colspan="7" class="text-center">No assignments yet.</td>';
+                    tr.innerHTML = '<td colspan="5" class="text-center text-muted">No saved task assignments yet.</td>';
                     tbody.appendChild(tr);
-                }
-                // Update Manpower budget row (if present)
-                const manpowerRow = Array.from(document.querySelectorAll('.budget-row')).find(row => {
-                    const catSel = row.querySelector('.budget-category');
-                    return catSel && catSel.value === 'Manpower';
-                });
-                if (manpowerRow) {
-                    const amountInput = manpowerRow.querySelector('.budget-amount');
-                    amountInput.value = totalManpowerCost.toFixed(2);
-                    calculateTotalBudget();
                 }
             });
     }

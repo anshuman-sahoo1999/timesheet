@@ -1857,6 +1857,12 @@
                             class="sub-nav-link {{ 'active' if request.endpoint in ['pm_manage_job_cards', 'pm_projects', 'pm_project_details'] }}">
                             <span>Manage Job Cards</span>
                         </a>
+                        {% if current_user.role in ['MD', 'Admin', 'PM'] or is_assigned_pm %}
+                        <a href="{{ url_for('resource_utilization_dashboard') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'resource_utilization_dashboard' }}">
+                            <span>Resource Capacity</span>
+                        </a>
+                        {% endif %}
                     </div>
                 </div>
             </div>

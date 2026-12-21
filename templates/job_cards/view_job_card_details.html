@@ -426,7 +426,7 @@
                     <div class="d-flex flex-wrap gap-1 mt-1" id="jcFySplitBadges">
                         {% for sp in project_fy_splits %}
                         <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.66rem;">
-                            FY {{ sp.fy }}: {{ sp.days }}d / {{ sp.hours|int }}h
+                            {{ sp.year or sp.fy }}: {{ sp.days }}d span ({{ sp.capacity_days|default(365) }}d cap)
                         </span>
                         {% endfor %}
                     </div>
@@ -612,15 +612,16 @@
                     <thead>
                         <tr>
                             <th style="width: 5%;">Sl.</th>
-                            <th style="width: 22%;">Employee Name & Role</th>
-                            <th style="width: 25%;">Assigned Project Tasks</th>
-                            <th style="width: 10%;" class="text-center">Days</th>
+                            <th style="width: 21%;">Employee Name &amp; Role</th>
+                            <th style="width: 22%;">Assigned Project Tasks</th>
+                            <th style="width: 14%;">Year-Wise Breakdown</th>
+                            <th style="width: 8%;" class="text-center">Allocated Days</th>
                             {% if current_user.role == 'MD' %}
-                            <th style="width: 13%;" class="text-end">Monthly Salary</th>
-                            <th style="width: 12%;" class="text-end">Daily Rate (₹)</th>
-                            <th style="width: 13%;" class="text-end">Total Cost (₹)</th>
+                            <th style="width: 10%;" class="text-end">Monthly Salary</th>
+                            <th style="width: 10%;" class="text-end">Daily Rate (₹)</th>
+                            <th style="width: 10%;" class="text-end">Total Cost (₹)</th>
                             {% else %}
-                            <th style="width: 38%;" class="text-muted">Salary & Daily Rates Kept Confidential</th>
+                            <th style="width: 30%;" class="text-muted">Salary &amp; Daily Rates Kept Confidential</th>
                             {% endif %}
                         </tr>
                     </thead>
@@ -642,7 +643,16 @@
                                         <span class="text-muted small">General Project Execution</span>
                                     {% endif %}
                                 </td>
-                                <td class="text-center fw-bold">{{ r.days|int if r.days else 0 }} days</td>
+                                <td>
+                                    {% if r.year_splits %}
+                                        {% for ys in r.year_splits %}
+                                        <span class="badge bg-light text-dark border font-monospace me-1">{{ ys.year }}: {{ ys.days }}d</span>
+                                        {% endfor %}
+                                    {% else %}
+                                        <span class="text-muted small">&mdash;</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-center fw-bold">{{ r.days|round(2) if r.days else 0 }} days</td>
                                 {% if current_user.role == 'MD' %}
                                 <td class="text-end font-monospace text-secondary">
                                     ₹ {{ r.monthly_salary|inr }}
@@ -660,7 +670,7 @@
                             {% endfor %}
                         {% else %}
                             <tr>
-                                <td colspan="7" class="text-center py-4 text-muted">
+                                <td colspan="8" class="text-center py-4 text-muted">
                                     No manpower resources allocated in this job card.
                                 </td>
                             </tr>
@@ -669,7 +679,7 @@
                     {% if resources and current_user.role == 'MD' %}
                     <tfoot>
                         <tr>
-                            <th colspan="6" class="text-end fw-bold">Total Resource Cost (B-1):</th>
+                            <th colspan="7" class="text-end fw-bold">Total Resource Cost (B-1):</th>
                             <th class="text-end fw-bold fs-6 font-monospace text-success">
                                 ₹ {{ resource_total|inr }}
                             </th>

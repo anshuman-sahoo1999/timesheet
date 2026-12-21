@@ -188,9 +188,9 @@
                 Duration (in Days): {{ actual_days }}
                 {% if project_fy_splits %}
                 <div style="margin-top: 4px; font-size: 8.5pt; color: #0369a1; font-weight: 600;">
-                    FY Breakdown:
+                    Calendar Year Span:
                     {% for sp in project_fy_splits %}
-                        FY {{ sp.fy }} ({{ sp.days }} Days / {{ sp.hours|int }} Hrs){% if not loop.last %} &bull; {% endif %}
+                        {{ sp.year or sp.fy }} ({{ sp.days }} Days){% if not loop.last %} &bull; {% endif %}
                     {% endfor %}
                 </div>
                 {% endif %}
@@ -263,9 +263,8 @@
                 <th style="width: 70px;">Category</th>
                 <th style="width: 130px;">Employee</th>
                 <th style="width: 110px;">Designation</th>
-                <th style="width: 65px;" class="text-center">Start Date</th>
-                <th style="width: 65px;" class="text-center">End Date</th>
-                <th style="width: 40px;" class="text-center">Days</th>
+                <th style="width: 130px;" class="text-center">Year-Wise Distribution</th>
+                <th style="width: 50px;" class="text-center">Days</th>
                 <th style="width: 80px;" class="text-end">Amount</th>
             </tr>
         </thead>
@@ -277,15 +276,14 @@
                     <td>RESOURCE</td>
                     <td class="fw-bold">{{ r.name }}</td>
                     <td>{{ r.designation or '-' }}</td>
-                    <td class="text-center">{{ r.start_date or '-' }}</td>
-                    <td class="text-center">{{ r.end_date or '-' }}</td>
+                    <td class="text-center">{{ r.year_breakdown or '-' }}</td>
                     <td class="text-center">{{ r.days or 0 }}</td>
                     <td class="text-end font-monospace">{{ '{:,.2f}'.format(r.cost) }}</td>
                 </tr>
                 {% endfor %}
             {% else %}
                 <tr>
-                    <td colspan="8" class="text-center" style="color: #6b7280;">No resource estimations recorded.</td>
+                    <td colspan="7" class="text-center" style="color: #6b7280;">No resource estimations recorded.</td>
                 </tr>
             {% endif %}
         </tbody>

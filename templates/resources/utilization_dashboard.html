@@ -1,0 +1,32 @@
+{% extends "layout.html" %}
+
+{% block title %}Employee Resource Capacity & Utilization Dashboard - PMS{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3 px-md-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h1 class="h4 fw-bold text-dark mb-1">
+                <i class="fas fa-chart-pie text-success me-2"></i>Employee Resource Availability &amp; Capacity Dashboard
+            </h1>
+            <p class="text-muted small mb-0">
+                Central 365/366-calendar-day capacity tracking across all projects, roles (PM &amp; Team Members), and calendar years.
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('dashboard') }}" class="btn btn-sm btn-outline-secondary">
+                <i class="fas fa-arrow-left me-1"></i> Back to Dashboard
+            </a>
+            {% if current_user.role in ['PM', 'MD', 'Admin'] %}
+            <a href="{{ url_for('pm_manage_job_cards') }}" class="btn btn-sm btn-success">
+                <i class="fas fa-clipboard-check me-1"></i> Manage Job Cards
+            </a>
+            {% endif %}
+        </div>
+    </div>
+
+    {% with show_exec_buttons=false %}
+        {% include 'resources/_utilization_tracker_panel.html' %}
+    {% endwith %}
+</div>
+{% endblock %}

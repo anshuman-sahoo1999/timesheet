@@ -853,12 +853,12 @@
 
                         <div id="actualFySplitRow" class="d-flex flex-wrap align-items-center gap-2 mb-3 {{ '' if project_fy_splits else 'd-none' }}">
                             <span class="small fw-bold text-secondary">
-                                <i class="fas fa-calendar-week text-primary me-1"></i>FY Allocation (Days &amp; Hours):
+                                <i class="fas fa-calendar-week text-primary me-1"></i>Applicable Calendar Years (365/366d Pool):
                             </span>
                             <div id="actualFySplitBadges" class="d-flex flex-wrap gap-1">
                                 {% for sp in project_fy_splits or [] %}
                                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">
-                                    FY {{ sp.fy }}: {{ sp.days }}d / {{ sp.hours|int }}h
+                                    {{ sp.year }}: {{ sp.days }}d span ({{ sp.capacity_days }}d annual cap)
                                 </span>
                                 {% endfor %}
                             </div>
@@ -915,27 +915,45 @@
 
                             <!-- B-1. Resource Estimation -->
                             <div class="mb-5">
-                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                                    <label class="sub-section-title mb-0">
-                                        B-1. Resource Estimation
-                                    </label>
-                                    <button type="button" class="btn btn-sm btn-outline-success" onclick="saveSectionDraft('resources')">
-                                        <i class="fas fa-save me-1"></i> Save & Draft (Resources)
-                                    </button>
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <div>
+                                        <label class="sub-section-title mb-0">
+                                            B-1. Resource Estimation (Cumulative Annual Capacity: 365/366 Calendar Days)
+                                        </label>
+                                        <div class="text-muted small">
+                                            Specify <strong>Allocated Engagement Days</strong> manually (distributed across calendar years for multi-year projects). Overlapping project timelines are permitted up to each employee's remaining annual capacity.
+                                        </div>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <a href="{{ url_for('resource_utilization_dashboard') }}" target="_blank" class="btn btn-sm btn-outline-primary">
+                                            <i class="fas fa-chart-bar me-1"></i> View Team Capacity
+                                        </a>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="refreshResourceCapacities(true)" title="Refresh Live Capacity Balances">
+                                            <i class="fas fa-sync-alt me-1"></i> Refresh Balance
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-success" onclick="saveSectionDraft('resources')">
+                                            <i class="fas fa-save me-1"></i> Save & Draft (Resources)
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div id="multiYearResourceBanner" class="alert alert-info py-2 px-3 small mb-2 {{ '' if (project_applicable_years and project_applicable_years|length > 1) else 'd-none' }}">
+                                    <i class="fas fa-layer-group me-1"></i>
+                                    <strong>Multi-Year Project (<span id="multiYearRangeLabel">{{ (project_applicable_years[0]|string ~ '–' ~ project_applicable_years[-1]|string) if (project_applicable_years and project_applicable_years|length > 1) else '' }}</span>):</strong>
+                                    Enter total engagement days and distribute them across the applicable calendar years. Each year's allocation is validated independently against that year's 365/366 capacity.
                                 </div>
 
                                 <div class="table-responsive">
                                     <table class="table custom-table align-middle" id="resourcesTable">
                                         <thead>
                                             <tr>
-                                                <th style="width: 4%; min-width: 46px;">Sl. No</th>
-                                                <th style="width: 21%; min-width: 190px;">Employee Name</th>
-                                                <th style="width: 24%; min-width: 190px;">Define Task</th>
-                                                <th style="width: 9%; min-width: 74px;">Salary Grade</th>
-                                                <th style="width: 14%; min-width: 128px;">Start Date</th>
-                                                <th style="width: 14%; min-width: 128px;">End Date</th>
-                                                <th style="width: 9%; min-width: 88px;">No. of days</th>
-                                                <th style="width: 5%; min-width: 52px;">Action</th>
+                                                <th style="width: 4%; min-width: 44px;">Sl. No</th>
+                                                <th style="width: 21%; min-width: 200px;">Employee Name</th>
+                                                <th style="width: 21%; min-width: 175px;">Define Task</th>
+                                                <th style="width: 7%; min-width: 68px;">Grade</th>
+                                                <th style="width: 23%; min-width: 220px;">Allocated Engagement Days &amp; Year Split</th>
+                                                <th style="width: 19%; min-width: 215px;">Cumulative Balance (365/366d)</th>
+                                                <th style="width: 5%; min-width: 50px;">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody id="resourcesTableBody">
@@ -944,10 +962,11 @@
                                     </table>
                                 </div>
 
-                                <div class="mt-2">
+                                <div class="mt-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
                                     <button type="button" class="btn-square-plus" onclick="addResourceRow()" title="Add Resource Row">
                                         <i class="fas fa-plus"></i>
                                     </button>
+                                    <div id="resourcesValidationSummary" class="small fw-semibold text-muted"></div>
                                 </div>
                             </div>
 
@@ -1101,8 +1120,8 @@
                                         <th>Designation</th>
                                         <th>Project Role</th>
                                         <th>Assigned Tasks</th>
-                                        <th>Assigned Period</th>
-                                        <th>Duration</th>
+                                        <th>Year-Wise Distribution</th>
+                                        <th>Allocated Engagement Days</th>
                                     </tr>
                                 </thead>
                                 <tbody id="teamTabBody">
@@ -1335,7 +1354,7 @@
                 <div class="table-responsive mb-4">
                     <table class="table table-sm table-bordered">
                         <thead class="table-light">
-                            <tr><th>Sl.</th><th>Resource Name</th><th>Tasks Assigned</th><th>Grade</th><th>Duration</th><th>Days</th></tr>
+                            <tr><th>Sl.</th><th>Resource Name</th><th>Tasks Assigned</th><th>Grade</th><th>Year-Wise Split</th><th>Allocated Days</th></tr>
                         </thead>
                         <tbody id="previewResourcesTableBody"></tbody>
                     </table>
@@ -1590,18 +1609,23 @@
 <div id="pmProjectBootstrap" hidden
      data-cfg="{{ {
          'indentId': indent.id,
+         'jobCardId': jc.id if jc else none,
          'currentUserId': current_user.id,
          'currentUserName': current_user.name,
          'currentUserGrade': current_user.grade or 'M-2',
+         'pmId': indent.project_manager_id or current_user.id,
+         'pmName': (indent.project_manager.clean_name or indent.project_manager.name) if indent.project_manager else (current_user.clean_name or current_user.name),
+         'pmGrade': (indent.project_manager.grade if indent.project_manager else current_user.grade) or 'M-2',
          'origContractStart': indent.contract_start_date.isoformat() if indent.contract_start_date else '',
          'origContractEnd': indent.contract_end_date.isoformat() if indent.contract_end_date else '',
          'contractStart': effective_start_date.isoformat() if effective_start_date else '',
          'contractEnd': effective_end_date.isoformat() if effective_end_date else '',
+         'applicableYears': project_applicable_years or [],
          'hasExtendedDeadline': (true if indent.has_extended_deadline else false),
          'canPmEdit': (true if (can_pm_edit or current_user.role in ['MD', 'Admin']) else false)
      }|tojson|forceescape }}"
      data-milestones="{{ (jc.milestones_json if jc and jc.milestones_json else '[]')|forceescape }}"
-     data-resources="{{ (jc.resources_json if jc and jc.resources_json else '[]')|forceescape }}"
+     data-resources="{{ (initial_resources_json if initial_resources_json else (jc.resources_json if jc and jc.resources_json else '[]'))|forceescape }}"
      data-expenditures="{{ (jc.expenditures_json if jc and jc.expenditures_json else '[]')|forceescape }}">
     {% for emp in employees %}
     {% if emp.employment_type != 'DEPARTMENT' %}
@@ -1624,15 +1648,24 @@
     const _pmBootEl = document.getElementById('pmProjectBootstrap');
     const _pmCfg = JSON.parse((_pmBootEl && _pmBootEl.dataset.cfg) || '{}');
     const INDENT_ID = _pmCfg.indentId;
+    const JOB_CARD_ID = _pmCfg.jobCardId || null;
     const CURRENT_USER_ID = _pmCfg.currentUserId;
     const CURRENT_USER_NAME = _pmCfg.currentUserName || '';
     const CURRENT_USER_GRADE = _pmCfg.currentUserGrade || 'M-2';
+    const PM_EMP_ID = _pmCfg.pmId || CURRENT_USER_ID;
+    const PM_EMP_NAME = _pmCfg.pmName || CURRENT_USER_NAME;
+    const PM_EMP_GRADE = _pmCfg.pmGrade || CURRENT_USER_GRADE;
     const ORIG_CONTRACT_START = _pmCfg.origContractStart || '';
     const ORIG_CONTRACT_END = _pmCfg.origContractEnd || '';
     const CONTRACT_START = _pmCfg.contractStart || '';
     const CONTRACT_END = _pmCfg.contractEnd || '';
     const HAS_EXTENDED_DEADLINE = Boolean(_pmCfg.hasExtendedDeadline);
     const SCHEDULE_BOUND_LABEL = HAS_EXTENDED_DEADLINE ? 'Approved Extended Schedule' : 'Contract';
+    let APPLICABLE_YEARS = Array.isArray(_pmCfg.applicableYears) && _pmCfg.applicableYears.length
+        ? _pmCfg.applicableYears.map(Number)
+        : [new Date().getFullYear()];
+    let CAPACITY_CACHE = {};
+    let YEAR_CAPS_META = {};
 
     function _parseBootJsonArray(raw) {
         try {
@@ -1800,26 +1833,62 @@
     let _prevActualStart = '';
     let _prevActualEnd = '';
 
+    function _isLeapYear(yr) {
+        const y = Number(yr);
+        return (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+    }
+
+    function _calendarYearCap(yr) {
+        return YEAR_CAPS_META[String(yr)] || (_isLeapYear(yr) ? 366 : 365);
+    }
+
     function _computeClientFySplits(startIso, endIso) {
         if (!startIso || !endIso || endIso < startIso) return [];
         const s = new Date(startIso + 'T00:00:00');
         const e = new Date(endIso + 'T00:00:00');
         if (isNaN(s.getTime()) || isNaN(e.getTime())) return [];
-        let cur = new Date(s.getTime());
         const out = [];
-        while (cur <= e) {
-            const yr = cur.getFullYear();
-            const m = cur.getMonth() + 1;
-            const fyStartYr = (m >= 4) ? yr : (yr - 1);
-            const fyEndDate = new Date(fyStartYr + 1, 2, 31); // 31-Mar
-            const sliceEnd = (e < fyEndDate) ? e : fyEndDate;
-            const days = Math.round((sliceEnd - cur) / 86400000) + 1;
-            const fyShort = String(fyStartYr + 1).slice(-2);
-            out.push({ fy: `${fyStartYr}-${fyShort}`, days, hours: days * 8 });
-            cur = new Date(sliceEnd.getTime());
-            cur.setDate(cur.getDate() + 1);
+        for (let yr = s.getFullYear(); yr <= e.getFullYear(); yr++) {
+            const ys = new Date(yr, 0, 1);
+            const ye = new Date(yr, 11, 31);
+            const ovS = s > ys ? s : ys;
+            const ovE = e < ye ? e : ye;
+            if (ovS <= ovE) {
+                const days = Math.round((ovE - ovS) / 86400000) + 1;
+                out.push({ year: yr, fy: String(yr), days, hours: days * 8, capacity_days: _calendarYearCap(yr) });
+            }
         }
         return out;
+    }
+
+    function _syncApplicableYearsFromProjectDates(triggerRefresh) {
+        const s = readDateInputIso(document.getElementById('actualStartDate')) || CONTRACT_START;
+        const e = readDateInputIso(document.getElementById('actualEndDate')) || CONTRACT_END;
+        let nextYears = [];
+        if (s && e && e >= s) {
+            const sy = Number(s.slice(0, 4));
+            const ey = Number(e.slice(0, 4));
+            for (let y = sy; y <= ey; y++) nextYears.push(y);
+        } else if (s) {
+            nextYears = [Number(s.slice(0, 4))];
+        } else if (e) {
+            nextYears = [Number(e.slice(0, 4))];
+        } else {
+            nextYears = [new Date().getFullYear()];
+        }
+        const changed = JSON.stringify(nextYears) !== JSON.stringify(APPLICABLE_YEARS);
+        APPLICABLE_YEARS = nextYears;
+        const banner = document.getElementById('multiYearResourceBanner');
+        const lbl = document.getElementById('multiYearRangeLabel');
+        if (banner) {
+            banner.classList.toggle('d-none', APPLICABLE_YEARS.length <= 1);
+        }
+        if (lbl && APPLICABLE_YEARS.length > 1) {
+            lbl.textContent = `${APPLICABLE_YEARS[0]}–${APPLICABLE_YEARS[APPLICABLE_YEARS.length - 1]}`;
+        }
+        if (changed && triggerRefresh) {
+            refreshResourceCapacities(false).then(() => renderResources());
+        }
     }
 
     function readDateInputIso(el) {
@@ -1866,7 +1935,7 @@
             const splits = _computeClientFySplits(s, e);
             if (splits.length > 0) {
                 fyContainer.innerHTML = splits.map(sp =>
-                    `<span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">FY ${sp.fy}: ${sp.days}d / ${sp.hours}h</span>`
+                    `<span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">${sp.year}: ${sp.days}d span (${sp.capacity_days}d annual cap)</span>`
                 ).join('');
                 fyRow.classList.remove('d-none');
             } else {
@@ -1951,33 +2020,10 @@
                 }
             });
 
-            let resChanged = false;
-            savedResources.forEach((res, idx) => {
-                const rs = toIsoStr(res.start_date);
-                const re = toIsoStr(res.end_date);
-                if ((!rs || rs === _prevActualStart || rs === CONTRACT_START) && (!re || re === _prevActualEnd || re === CONTRACT_END)) {
-                    res.start_date = sVal;
-                    res.end_date = eVal;
-                    res.days = calculateDays(sVal, eVal);
-                    resChanged = true;
-                    const rowEl = document.querySelectorAll('#resourcesTableBody tr')[idx];
-                    if (rowEl) {
-                        const rStartInp = rowEl.querySelector('.res-start');
-                        const rEndInp = rowEl.querySelector('.res-end');
-                        const rDaysInp = rowEl.querySelector('.res-days');
-                        if (rStartInp) { rStartInp.value = res.start_date; if (window.syncDatePickerEl) window.syncDatePickerEl(rStartInp); }
-                        if (rEndInp) { rEndInp.value = res.end_date; if (window.syncDatePickerEl) window.syncDatePickerEl(rEndInp); }
-                        if (rDaysInp) { rDaysInp.value = res.days; rDaysInp.setAttribute('value', res.days); }
-                    }
-                }
-            });
-            if (resChanged) {
-                recalculateBudget();
-                renderTeamTab();
-            }
             if (msChanged) {
                 renderMilestoneStatusTab();
             }
+            _syncApplicableYearsFromProjectDates(true);
         }
         _prevActualStart = sVal;
         _prevActualEnd = eVal;
@@ -2080,38 +2126,204 @@
     }
 
     // -------------------------------------------------------------
-    // Section B-1: Resource Estimation Table Management
+    // Section B-1: Cumulative Employee Resource Allocation Management
     // -------------------------------------------------------------
+    let _budgetCalcDebounce = null;
+    function scheduleBudgetRecalc() {
+        clearTimeout(_budgetCalcDebounce);
+        _budgetCalcDebounce = setTimeout(() => recalculateBudget(), 220);
+    }
+
+    function refreshResourceCapacities(showToast = false) {
+        const yrs = APPLICABLE_YEARS.length ? APPLICABLE_YEARS : [new Date().getFullYear()];
+        return fetch('/api/resource-capacity/batch', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': CSRF_TOKEN
+            },
+            body: JSON.stringify({
+                years: yrs,
+                exclude_job_card_id: JOB_CARD_ID
+            })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success && data.capacities) {
+                CAPACITY_CACHE = data.capacities;
+                YEAR_CAPS_META = data.year_capacities || {};
+                updateAllResourceBalancePanels();
+                if (showToast) {
+                    showFloatingAlert('Live 365/366-day employee capacity balances refreshed.', 'success');
+                }
+            }
+        })
+        .catch(err => console.error('Capacity fetch error:', err));
+    }
+
+    function _getRowAllocatedDays(res) {
+        const raw = res && (res.allocated_days !== undefined && res.allocated_days !== '' ? res.allocated_days : res.days);
+        const val = parseFloat(raw);
+        return (!isNaN(val) && val > 0) ? Math.round(val * 100) / 100 : 0;
+    }
+
+    function _syncSingleOrMultiYearMap(res) {
+        const yrs = APPLICABLE_YEARS.length ? APPLICABLE_YEARS : [new Date().getFullYear()];
+        const tot = _getRowAllocatedDays(res);
+        if (!res.year_allocations || typeof res.year_allocations !== 'object') {
+            res.year_allocations = {};
+        }
+        if (yrs.length === 1) {
+            const y0 = String(yrs[0]);
+            const nextMap = {};
+            if (tot > 0) nextMap[y0] = tot;
+            res.year_allocations = nextMap;
+        }
+        return res.year_allocations;
+    }
+
+    function _computeRowTotalsByEmployee() {
+        const empTotals = {};
+        savedResources.forEach(res => {
+            const eid = String(res.employee_id || '').trim();
+            if (!eid) return;
+            _syncSingleOrMultiYearMap(res);
+            if (!empTotals[eid]) empTotals[eid] = {};
+            APPLICABLE_YEARS.forEach(yr => {
+                const yKey = String(yr);
+                const dVal = parseFloat((res.year_allocations || {})[yKey] || 0) || 0;
+                empTotals[eid][yKey] = Math.round(((empTotals[eid][yKey] || 0) + dVal) * 100) / 100;
+            });
+        });
+        return empTotals;
+    }
+
+    function _formatYearSplitBadges(res) {
+        const map = _syncSingleOrMultiYearMap(res);
+        const entries = Object.entries(map).filter(([, v]) => parseFloat(v) > 0);
+        if (!entries.length) return '<span class="text-muted">-</span>';
+        return entries.map(([y, v]) => `<span class="badge bg-light text-dark border font-monospace me-1">${escapeHtml(y)}: ${v}d</span>`).join('');
+    }
+
+    function updateAllResourceBalancePanels() {
+        const rows = document.querySelectorAll('#resourcesTableBody tr');
+        const empTotals = _computeRowTotalsByEmployee();
+        let hasAnyError = false;
+        const summaryProblems = [];
+
+        rows.forEach((tr, idx) => {
+            const res = savedResources[idx];
+            if (!res) return;
+            const balanceCell = tr.querySelector('.res-balance-cell');
+            const yrStatusEl = tr.querySelector('.res-year-sum-badge');
+            const daysVal = _getRowAllocatedDays(res);
+            const yrMap = _syncSingleOrMultiYearMap(res);
+
+            if (APPLICABLE_YEARS.length > 1 && yrStatusEl) {
+                const yrSum = Math.round(APPLICABLE_YEARS.reduce((acc, yr) => acc + (parseFloat(yrMap[String(yr)] || 0) || 0), 0) * 100) / 100;
+                if (daysVal <= 0 && yrSum <= 0) {
+                    yrStatusEl.className = 'badge bg-light text-muted border res-year-sum-badge';
+                    yrStatusEl.textContent = 'Distribute days across years';
+                } else if (Math.abs(yrSum - daysVal) > 0.01) {
+                    hasAnyError = true;
+                    yrStatusEl.className = 'badge bg-danger-subtle text-danger border border-danger-subtle res-year-sum-badge';
+                    yrStatusEl.textContent = `Sum: ${yrSum} / ${daysVal}d mismatch`;
+                } else {
+                    yrStatusEl.className = 'badge bg-success-subtle text-success border border-success-subtle res-year-sum-badge';
+                    yrStatusEl.textContent = `Year Sum: ${yrSum} / ${daysVal}d Matched`;
+                }
+            }
+
+            if (!balanceCell) return;
+            const eid = String(res.employee_id || '').trim();
+            if (!eid) {
+                balanceCell.innerHTML = '<span class="text-muted small">Select an employee to view 365/366d balance</span>';
+                return;
+            }
+            const empCap = CAPACITY_CACHE[eid];
+            if (!empCap || !empCap.years) {
+                balanceCell.innerHTML = '<span class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Loading balance...</span>';
+                return;
+            }
+
+            let html = '';
+            APPLICABLE_YEARS.forEach(yr => {
+                const yKey = String(yr);
+                const yInfo = empCap.years[yKey] || {
+                    annual_capacity: _calendarYearCap(yr),
+                    occupied_days: 0,
+                    available_days: _calendarYearCap(yr)
+                };
+                const annCap = yInfo.annual_capacity;
+                const prevOcc = Math.round((parseFloat(yInfo.occupied_days) || 0) * 100) / 100;
+                const newAlloc = Math.round(((empTotals[eid] && empTotals[eid][yKey]) || 0) * 100) / 100;
+                const totalOcc = Math.round((prevOcc + newAlloc) * 100) / 100;
+                const remAvail = Math.round((annCap - totalOcc) * 100) / 100;
+                const pct = Math.min(100, Math.max(0, Math.round((totalOcc / annCap) * 100)));
+                const isOver = remAvail < -0.001;
+                if (isOver) {
+                    hasAnyError = true;
+                    summaryProblems.push(`${res.employee_name || 'Employee'} (${yr}): Over by ${Math.abs(remAvail)}d`);
+                }
+                const barCls = isOver ? 'bg-danger' : (pct >= 85 ? 'bg-warning' : 'bg-success');
+                const remCls = isOver ? 'text-danger fw-bold' : 'text-success fw-bold';
+                html += `
+                    <div class="mb-1 p-1 px-2 rounded border ${isOver ? 'border-danger bg-danger-subtle' : 'bg-light'}">
+                        <div class="d-flex justify-content-between align-items-center" style="font-size: 0.72rem;">
+                            <span class="fw-bold text-dark">${yr} <span class="text-muted">(${annCap}d cap)</span></span>
+                            <span class="font-monospace ${remCls}">${isOver ? 'Over ' + Math.abs(remAvail) + 'd!' : 'Avail: ' + remAvail + 'd'}</span>
+                        </div>
+                        <div class="text-muted font-monospace" style="font-size: 0.69rem;">
+                            Prev: <strong>${prevOcc}</strong> + New: <strong>${newAlloc}</strong> = <strong>${totalOcc}</strong>
+                        </div>
+                        <div class="progress mt-1" style="height: 4px;">
+                            <div class="progress-bar ${barCls}" style="width: ${pct}%;"></div>
+                        </div>
+                    </div>`;
+            });
+            balanceCell.innerHTML = html;
+        });
+
+        const sumEl = document.getElementById('resourcesValidationSummary');
+        if (sumEl) {
+            const totalProjDays = savedResources.reduce((acc, r) => acc + _getRowAllocatedDays(r), 0);
+            if (summaryProblems.length) {
+                sumEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i>Over-Allocation: ${escapeHtml(summaryProblems[0])}</span>`;
+            } else if (hasAnyError) {
+                sumEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-circle me-1"></i>Check multi-year day distribution totals.</span>`;
+            } else {
+                sumEl.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Total Mapped Effort: <strong>${Math.round(totalProjDays * 100) / 100}</strong> engagement day(s)</span>`;
+            }
+        }
+    }
+
     function renderResources() {
         const tbody = document.getElementById('resourcesTableBody');
         tbody.innerHTML = '';
 
-        // Rule: PM must auto-appear in top row by default!
+        // Rule: Assigned PM auto-appears in top row by default with manual engagement days based on availability
         if (savedResources.length === 0) {
-            const defStart = toIsoStr(document.getElementById('actualStartDate')?.value) || CONTRACT_START;
-            const defEnd = toIsoStr(document.getElementById('actualEndDate')?.value) || CONTRACT_END;
             savedResources.push({
-                employee_id: CURRENT_USER_ID,
-                employee_name: CURRENT_USER_NAME,
+                employee_id: PM_EMP_ID,
+                employee_name: PM_EMP_NAME,
                 tasks: ['Project Planning & Management'],
-                grade: CURRENT_USER_GRADE,
-                start_date: defStart,
-                end_date: defEnd,
-                days: calculateDays(defStart, defEnd)
+                grade: PM_EMP_GRADE,
+                allocated_days: '',
+                days: 0,
+                year_allocations: {}
             });
         }
 
+        const isMultiYear = APPLICABLE_YEARS.length > 1;
         savedResources.forEach((res, idx) => {
-            if (res.start_date) res.start_date = toIsoStr(res.start_date) || res.start_date;
-            if (res.end_date) res.end_date = toIsoStr(res.end_date) || res.end_date;
-            if (res.start_date && res.end_date) {
-                res.days = calculateDays(res.start_date, res.end_date);
-            } else {
-                res.days = 0;
-            }
+            const dVal = _getRowAllocatedDays(res);
+            res.allocated_days = dVal > 0 ? dVal : '';
+            res.days = dVal;
+            _syncSingleOrMultiYearMap(res);
+
             const tr = document.createElement('tr');
-            
-            // Build options for employee dropdown
+            const isPmRow = String(res.employee_id || '') === String(PM_EMP_ID || '');
+
             let empOptions = `<option value="">Choose Employee...</option>`;
             ALL_EMPLOYEES.forEach(e => {
                 const sel = (res.employee_id && res.employee_id == e.id) ? 'selected' : '';
@@ -2119,7 +2331,6 @@
                 empOptions += `<option value="${e.id}" data-grade="${escapeHtml(e.grade)}" data-emp-id="${escapeHtml(e.emp_id || '')}" data-dept="${escapeHtml(e.dept || 'General')}" ${sel}>${escapeHtml(label)}</option>`;
             });
 
-            // Build task tags
             let tagsHtml = '';
             (res.tasks || []).forEach((t, tIdx) => {
                 tagsHtml += `
@@ -2130,12 +2341,39 @@
                 `;
             });
 
+            let yearInputsHtml = '';
+            if (isMultiYear) {
+                const yrCells = APPLICABLE_YEARS.map(yr => {
+                    const yv = (res.year_allocations && res.year_allocations[String(yr)] !== undefined)
+                        ? res.year_allocations[String(yr)]
+                        : '';
+                    return `
+                        <div class="input-group input-group-sm mb-1" style="max-width: 112px;">
+                            <span class="input-group-text px-1 font-monospace bg-light" style="font-size: 0.7rem;">${yr}</span>
+                            <input type="number" step="any" min="0" max="${_calendarYearCap(yr)}"
+                                   class="form-control form-control-sm text-center font-monospace res-year-input"
+                                   data-year="${yr}" value="${yv}" placeholder="0"
+                                   oninput="onResourceYearDaysChange(${idx}, ${yr}, this.value)">
+                        </div>`;
+                }).join('');
+                yearInputsHtml = `
+                    <div class="mt-2 pt-1 border-top">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="text-muted" style="font-size: 0.68rem;">Year-Wise Breakdown:</span>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" style="font-size: 0.68rem;" onclick="distributeYearsEvenly(${idx})">Split Evenly</button>
+                        </div>
+                        <div class="d-flex flex-wrap gap-1">${yrCells}</div>
+                        <span class="badge bg-light text-muted border res-year-sum-badge mt-1" style="font-size: 0.68rem;"></span>
+                    </div>`;
+            }
+
             tr.innerHTML = `
                 <td class="text-center fw-bold text-muted">${idx + 1}</td>
                 <td>
                     <select class="form-select form-select-sm res-emp-select searchable-emp-select" data-search-placeholder="Search Employee or ID..." onchange="onResourceEmpChange(${idx}, this)">
                         ${empOptions}
                     </select>
+                    ${isPmRow ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle mt-1" style="font-size: 0.66rem;"><i class="fas fa-crown me-1"></i>Project Manager (Default Self Row)</span>' : ''}
                 </td>
                 <td>
                     <div class="task-tag-container" id="taskContainer_${idx}">
@@ -2147,17 +2385,17 @@
                     <input type="text" readonly class="form-control form-control-sm text-center bg-light res-grade" value="${escapeHtml(res.grade || '')}">
                 </td>
                 <td>
-                    <input type="date" class="form-control form-control-sm res-start jc-date-ddmmyyyy" 
-                           min="${CONTRACT_START}" max="${CONTRACT_END}"
-                           value="${res.start_date || ''}" onchange="onResourceDateChange(${idx})">
+                    <div class="input-group input-group-sm">
+                        <input type="number" step="any" min="0.5"
+                               class="form-control form-control-sm text-center fw-bold res-days"
+                               value="${dVal > 0 ? dVal : ''}" placeholder="Enter days"
+                               oninput="onResourceDaysInput(${idx}, this.value)">
+                        <span class="input-group-text bg-light text-muted" style="font-size: 0.72rem;">days</span>
+                    </div>
+                    ${yearInputsHtml}
                 </td>
-                <td>
-                    <input type="date" class="form-control form-control-sm res-end jc-date-ddmmyyyy" 
-                           min="${CONTRACT_START}" max="${CONTRACT_END}"
-                           value="${res.end_date || ''}" onchange="onResourceDateChange(${idx})">
-                </td>
-                <td class="text-center">
-                    <input type="text" readonly class="form-control form-control-sm text-center fw-bold bg-light res-days" value="${res.days || 0}">
+                <td class="res-balance-cell">
+                    <span class="text-muted small">Loading capacity...</span>
                 </td>
                 <td class="text-center">
                     <button type="button" class="btn-circle-action btn-circle-minus" onclick="removeResourceRow(${idx})" title="Remove Resource">
@@ -2168,31 +2406,28 @@
             tbody.appendChild(tr);
         });
 
-        if (window.initDdMmYyyyPickers) window.initDdMmYyyyPickers(tbody);
+        if (window.initSearchableSelects) window.initSearchableSelects(tbody);
         if (!CAN_PM_EDIT) {
-            tbody.querySelectorAll('input, select').forEach(inp => {
+            tbody.querySelectorAll('input, select, button').forEach(inp => {
                 inp.setAttribute('disabled', 'disabled');
-                if (window.syncDatePickerEl) window.syncDatePickerEl(inp);
             });
         }
 
-        // Trigger confidential budget recalculation
+        updateAllResourceBalancePanels();
         recalculateBudget();
         renderTeamTab();
     }
 
     function addResourceRow() {
         collectResourcesFromDOM();
-        const s = document.getElementById('actualStartDate').value || CONTRACT_START;
-        const e = document.getElementById('actualEndDate').value || CONTRACT_END;
         savedResources.push({
             employee_id: '',
             employee_name: '',
             tasks: [],
             grade: '',
-            start_date: s,
-            end_date: e,
-            days: calculateDays(s, e)
+            allocated_days: '',
+            days: 0,
+            year_allocations: {}
         });
         renderResources();
     }
@@ -2208,8 +2443,8 @@
     function onResourceEmpChange(idx, selectEl) {
         const empId = selectEl.value;
         const selectedOpt = selectEl.options[selectEl.selectedIndex];
-        const grade = selectedOpt.getAttribute('data-grade') || '';
-        const empName = selectedOpt.textContent.split('(')[0].trim();
+        const grade = (selectedOpt && selectedOpt.getAttribute('data-grade')) || '';
+        const empName = selectedOpt ? selectedOpt.textContent.split('(')[0].trim() : '';
 
         if (savedResources[idx]) {
             savedResources[idx].employee_id = empId;
@@ -2221,8 +2456,85 @@
         if (row) {
             row.querySelector('.res-grade').value = grade;
         }
+        updateAllResourceBalancePanels();
         recalculateBudget();
         renderTeamTab();
+    }
+
+    function onResourceDaysInput(idx, rawVal) {
+        const num = parseFloat(rawVal);
+        const daysVal = (!isNaN(num) && num > 0) ? Math.round(num * 100) / 100 : 0;
+        if (savedResources[idx]) {
+            savedResources[idx].allocated_days = daysVal > 0 ? daysVal : '';
+            savedResources[idx].days = daysVal;
+            _syncSingleOrMultiYearMap(savedResources[idx]);
+        }
+        updateAllResourceBalancePanels();
+        renderTeamTab();
+        scheduleBudgetRecalc();
+    }
+
+    function onResourceYearDaysChange(idx, yr, rawVal) {
+        const res = savedResources[idx];
+        if (!res) return;
+        if (!res.year_allocations || typeof res.year_allocations !== 'object') {
+            res.year_allocations = {};
+        }
+        const v = parseFloat(rawVal);
+        if (!isNaN(v) && v >= 0) {
+            res.year_allocations[String(yr)] = Math.round(v * 100) / 100;
+        } else {
+            delete res.year_allocations[String(yr)];
+        }
+        // If total Allocated Engagement Days is blank/0, convenience-populate from sum of years
+        const tr = document.querySelectorAll('#resourcesTableBody tr')[idx];
+        const daysInput = tr ? tr.querySelector('.res-days') : null;
+        if (daysInput && (!daysInput.value || parseFloat(daysInput.value) === 0)) {
+            const yrSum = Math.round(APPLICABLE_YEARS.reduce((acc, y) => acc + (parseFloat(res.year_allocations[String(y)] || 0) || 0), 0) * 100) / 100;
+            if (yrSum > 0) {
+                daysInput.value = yrSum;
+                res.allocated_days = yrSum;
+                res.days = yrSum;
+            }
+        }
+        updateAllResourceBalancePanels();
+        renderTeamTab();
+        scheduleBudgetRecalc();
+    }
+
+    function distributeYearsEvenly(idx) {
+        collectResourcesFromDOM();
+        const res = savedResources[idx];
+        if (!res || APPLICABLE_YEARS.length === 0) return;
+        const tot = _getRowAllocatedDays(res);
+        if (tot <= 0) {
+            alert('Please enter total Allocated Engagement Days first.');
+            return;
+        }
+        const n = APPLICABLE_YEARS.length;
+        const isInt = Math.abs(tot - Math.round(tot)) < 1e-6;
+        const yrMap = {};
+        if (isInt) {
+            const base = Math.floor(tot / n);
+            let rem = Math.round(tot) - base * n;
+            APPLICABLE_YEARS.forEach(yr => {
+                yrMap[String(yr)] = base + (rem > 0 ? 1 : 0);
+                if (rem > 0) rem -= 1;
+            });
+        } else {
+            let acc = 0;
+            APPLICABLE_YEARS.forEach((yr, i) => {
+                if (i === n - 1) {
+                    yrMap[String(yr)] = Math.round((tot - acc) * 100) / 100;
+                } else {
+                    const part = Math.round((tot / n) * 100) / 100;
+                    yrMap[String(yr)] = part;
+                    acc += part;
+                }
+            });
+        }
+        res.year_allocations = yrMap;
+        renderResources();
     }
 
     function handleTaskInputKey(event, resIdx, inputEl) {
@@ -2249,85 +2561,80 @@
         }
     }
 
-    function onResourceDateChange(idx) {
-        const rows = document.querySelectorAll('#resourcesTableBody tr');
-        if (rows[idx]) {
-            const sInput = rows[idx].querySelector('.res-start');
-            const eInput = rows[idx].querySelector('.res-end');
-            let sVal = readDateInputIso(sInput);
-            let eVal = readDateInputIso(eInput);
-            if (sVal && sInput.value !== sVal) sInput.value = sVal;
-            if (eVal && eInput.value !== eVal) eInput.value = eVal;
-
-            if (CONTRACT_START && sVal && sVal < CONTRACT_START) {
-                alert(`Resource Start Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
-                sInput.value = CONTRACT_START;
-                sVal = CONTRACT_START;
-            }
-            if (CONTRACT_END && sVal && sVal > CONTRACT_END) {
-                alert(`Resource Start Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
-                sInput.value = CONTRACT_END;
-                sVal = CONTRACT_END;
-            }
-            if (CONTRACT_START && eVal && eVal < CONTRACT_START) {
-                alert(`Resource End Date cannot be earlier than ${SCHEDULE_BOUND_LABEL} Start Date (${fmtD(CONTRACT_START)}).`);
-                eInput.value = CONTRACT_START;
-                eVal = CONTRACT_START;
-            }
-            if (CONTRACT_END && eVal && eVal > CONTRACT_END) {
-                alert(`Resource End Date cannot exceed ${SCHEDULE_BOUND_LABEL} End Date (${fmtD(CONTRACT_END)}).`);
-                eInput.value = CONTRACT_END;
-                eVal = CONTRACT_END;
-            }
-            sInput.min = CONTRACT_START || '';
-            sInput.max = CONTRACT_END || '';
-            eInput.max = CONTRACT_END || '';
-            eInput.min = sVal || CONTRACT_START || '';
-            if (eVal && sVal && eVal < sVal) {
-                eInput.value = sVal;
-                eVal = sVal;
-            }
-            if (window.syncDatePickerEl) {
-                window.syncDatePickerEl(sInput);
-                window.syncDatePickerEl(eInput);
-            }
-            const s = toIsoStr(sInput.value);
-            const e = toIsoStr(eInput.value);
-            const d = calculateDays(s, e);
-            const daysEl = rows[idx].querySelector('.res-days');
-            if (daysEl) {
-                daysEl.value = d;
-                daysEl.setAttribute('value', d);
-            }
-            if (savedResources[idx]) {
-                savedResources[idx].start_date = s;
-                savedResources[idx].end_date = e;
-                savedResources[idx].days = d;
-            }
-        }
-        recalculateBudget();
-        renderTeamTab();
-    }
-
     function collectResourcesFromDOM() {
         const rows = document.querySelectorAll('#resourcesTableBody tr');
         rows.forEach((r, idx) => {
             if (savedResources[idx]) {
-                const s = toIsoStr(r.querySelector('.res-start').value);
-                const e = toIsoStr(r.querySelector('.res-end').value);
-                const d = (s && e) ? calculateDays(s, e) : (parseInt(r.querySelector('.res-days').value) || 0);
-                const daysEl = r.querySelector('.res-days');
-                if (daysEl && s && e) {
-                    daysEl.value = d;
-                    daysEl.setAttribute('value', d);
+                const empSel = r.querySelector('.res-emp-select');
+                const daysInp = r.querySelector('.res-days');
+                const d = parseFloat(daysInp ? daysInp.value : '0');
+                const cleanD = (!isNaN(d) && d > 0) ? Math.round(d * 100) / 100 : 0;
+                savedResources[idx].employee_id = empSel ? empSel.value : '';
+                if (empSel && empSel.selectedIndex > 0) {
+                    savedResources[idx].employee_name = empSel.options[empSel.selectedIndex].textContent.split('(')[0].trim();
                 }
-                savedResources[idx].employee_id = r.querySelector('.res-emp-select').value;
-                savedResources[idx].start_date = s;
-                savedResources[idx].end_date = e;
-                savedResources[idx].days = d;
+                savedResources[idx].allocated_days = cleanD > 0 ? cleanD : '';
+                savedResources[idx].days = cleanD;
+                const yrInputs = r.querySelectorAll('.res-year-input');
+                if (yrInputs.length > 0) {
+                    const yMap = {};
+                    yrInputs.forEach(inp => {
+                        const yr = inp.getAttribute('data-year');
+                        const yv = parseFloat(inp.value);
+                        if (yr && !isNaN(yv) && yv >= 0) {
+                            yMap[yr] = Math.round(yv * 100) / 100;
+                        }
+                    });
+                    savedResources[idx].year_allocations = yMap;
+                } else {
+                    _syncSingleOrMultiYearMap(savedResources[idx]);
+                }
             }
         });
         return savedResources;
+    }
+
+    function validateResourcesBeforeSave(strictAllRows = true) {
+        collectResourcesFromDOM();
+        const empTotals = _computeRowTotalsByEmployee();
+        for (let idx = 0; idx < savedResources.length; idx++) {
+            const res = savedResources[idx];
+            const dVal = _getRowAllocatedDays(res);
+            if (!strictAllRows && !res.employee_id && dVal <= 0) continue;
+            if (!strictAllRows && res.employee_id && dVal <= 0) continue;
+            if (!res.employee_id) {
+                alert(`Resource #${idx + 1}: Please select an Employee.`);
+                return false;
+            }
+            if (dVal <= 0) {
+                alert(`Resource #${idx + 1} (${res.employee_name || 'Employee'}): Allocated Engagement Days must be greater than zero.`);
+                return false;
+            }
+            const yrMap = _syncSingleOrMultiYearMap(res);
+            if (APPLICABLE_YEARS.length > 1) {
+                const yrSum = Math.round(APPLICABLE_YEARS.reduce((acc, yr) => acc + (parseFloat(yrMap[String(yr)] || 0) || 0), 0) * 100) / 100;
+                if (Math.abs(yrSum - dVal) > 0.01) {
+                    alert(`Resource #${idx + 1} (${res.employee_name || 'Employee'}): Year-wise allocation sum (${yrSum} days) must equal total Allocated Engagement Days (${dVal} days).`);
+                    return false;
+                }
+            }
+        }
+        // Check cumulative balance across projects per employee & year
+        for (const [eid, yrsObj] of Object.entries(empTotals)) {
+            const empCap = CAPACITY_CACHE[eid];
+            const empRow = savedResources.find(r => String(r.employee_id) === String(eid));
+            const empName = (empRow && empRow.employee_name) || `Employee #${eid}`;
+            for (const [yKey, reqD] of Object.entries(yrsObj)) {
+                if (reqD <= 0) continue;
+                const annCap = _calendarYearCap(yKey);
+                const prevOcc = (empCap && empCap.years && empCap.years[yKey]) ? (parseFloat(empCap.years[yKey].occupied_days) || 0) : 0;
+                if (prevOcc + reqD > annCap + 0.001) {
+                    alert(`Over-Allocation Blocked for ${empName} in Calendar Year ${yKey}:\nAnnual Capacity: ${annCap} days\nPreviously Occupied: ${prevOcc} days\nRequested: ${reqD} days\nRemaining Available: ${Math.max(0, Math.round((annCap - prevOcc) * 100) / 100)} days.`);
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     // -------------------------------------------------------------
@@ -2578,6 +2885,7 @@
         collectResourcesFromDOM();
         collectExpendituresFromDOM();
         if (!validateExpendituresBeforeSave()) return;
+        if (!validateResourcesBeforeSave(section !== 'deliverables')) return;
 
         const overview = document.getElementById('projectOverviewEditor').innerHTML;
         const actualStart = toIsoStr(document.getElementById('actualStartDate').value);
@@ -2647,6 +2955,7 @@
         collectResourcesFromDOM();
         collectExpendituresFromDOM();
         if (!validateExpendituresBeforeSave()) return;
+        if (!validateResourcesBeforeSave(true)) return;
 
         const actualStart = toIsoStr(document.getElementById('actualStartDate').value);
         const actualEnd = toIsoStr(document.getElementById('actualEndDate').value);
@@ -2683,8 +2992,8 @@
                     <td><strong>${escapeHtml(r.employee_name)}</strong></td>
                     <td>${(r.tasks || []).map(t => `<span class="badge bg-light text-dark border me-1">${escapeHtml(t)}</span>`).join('')}</td>
                     <td><span class="badge bg-secondary-subtle text-secondary">${escapeHtml(r.grade || 'S-1')}</span></td>
-                    <td>${r.start_date ? fmtD(r.start_date) : ''} to ${r.end_date ? fmtD(r.end_date) : ''}</td>
-                    <td>${r.days || 0}</td>
+                    <td>${_formatYearSplitBadges(r)}</td>
+                    <td class="fw-bold">${_getRowAllocatedDays(r)} days</td>
                 </tr>`;
             }
         });
@@ -2715,6 +3024,7 @@
     }
 
     function submitFinalJobCard() {
+        if (!validateResourcesBeforeSave(true)) return;
         fetch(`/api/job-card/${INDENT_ID}/submit`, {
             method: 'POST',
             headers: {
@@ -2739,6 +3049,7 @@
                 window.location.reload();
             } else {
                 alert(res.error || "Failed to submit Job Card.");
+                refreshResourceCapacities(false);
             }
         })
         .catch(err => {
@@ -2755,8 +3066,9 @@
         tbody.innerHTML = '';
         savedResources.forEach(res => {
             if (!res.employee_name) return;
-            const isPM = res.employee_id == CURRENT_USER_ID;
+            const isPM = String(res.employee_id || '') === String(PM_EMP_ID || '');
             const tasksHtml = (res.tasks || []).map(t => `<span class="badge bg-light text-dark border me-1">${escapeHtml(t)}</span>`).join('');
+            const dVal = _getRowAllocatedDays(res);
             tbody.innerHTML += `
                 <tr>
                     <td>
@@ -2770,8 +3082,8 @@
                         </span>
                     </td>
                     <td>${tasksHtml || '<i class="text-muted">Tasks pending definition</i>'}</td>
-                    <td>${res.start_date ? fmtD(res.start_date) : 'N/A'} to ${res.end_date ? fmtD(res.end_date) : 'N/A'}</td>
-                    <td class="fw-bold">${res.days || 0} days</td>
+                    <td>${_formatYearSplitBadges(res)}</td>
+                    <td class="fw-bold">${dVal} days</td>
                 </tr>
             `;
         });
@@ -3056,8 +3368,10 @@
         _prevActualEnd = readDateInputIso(document.getElementById('actualEndDate')) || CONTRACT_END;
         updateActualDurationBadge();
 
+        _syncApplicableYearsFromProjectDates(false);
         renderMilestones();
         renderResources();
+        refreshResourceCapacities(false);
         renderExpenditures();
         renderTeamTab();
         renderMilestoneStatusTab();
@@ -3067,7 +3381,7 @@
             window.initDdMmYyyyPickers(document);
         }
 
-        // Delegate change/input events for dynamic & flatpickr-wrapped date controls
+        // Delegate change events for dynamic & flatpickr-wrapped milestone date controls
         const msTbody = document.getElementById('milestonesTableBody');
         if (msTbody) {
             msTbody.addEventListener('change', function(e) {
@@ -3075,16 +3389,6 @@
                     const tr = e.target.closest('tr');
                     const idx = tr ? Array.from(msTbody.children).indexOf(tr) : -1;
                     if (idx >= 0) onMilestoneDateChange(idx);
-                }
-            });
-        }
-        const resTbody = document.getElementById('resourcesTableBody');
-        if (resTbody) {
-            resTbody.addEventListener('change', function(e) {
-                if (e.target.classList.contains('res-start') || e.target.classList.contains('res-end')) {
-                    const tr = e.target.closest('tr');
-                    const idx = tr ? Array.from(resTbody.children).indexOf(tr) : -1;
-                    if (idx >= 0) onResourceDateChange(idx);
                 }
             });
         }

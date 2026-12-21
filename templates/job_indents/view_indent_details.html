@@ -405,18 +405,19 @@
             <span class="badge bg-warning text-dark">Pending CEO Action</span>
         </div>
         <div class="card-body">
-            <form method="POST" action="{{ url_for('process_indent', indent_id=indent.id) }}">
+            <form method="POST" action="{{ url_for('process_indent', indent_id=indent.id) }}" id="ceoPmAssignForm" onsubmit="return confirmCeoPmAssignmentSubmit()">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                 <input type="hidden" name="action" value="approve">
                 <div class="row g-3">
                     <div class="col-12 col-md-6">
                         <label for="project_manager" class="form-label fw-bold small text-muted">Assign Project Manager (Department-wise &bull; Search Name or Emp ID)</label>
-                        <select class="form-select searchable-emp-select" id="project_manager" name="project_manager_id" required data-search-placeholder="Type Name, Emp ID, Designation or Dept...">
+                        <select class="form-select searchable-emp-select" id="project_manager" name="project_manager_id" required data-search-placeholder="Type Name, Emp ID, Designation or Dept..." onchange="checkSelectedPmCapacity(this.value)">
                             <option value="">Choose PM from staff list...</option>
                             {% for pm in project_managers %}
-                            <option value="{{ pm.id }}" data-emp-id="{{ pm.emp_id or '' }}" data-dept="{{ pm.department.name if pm.department else 'General' }}">{{ pm.clean_name or pm.name }} ({{ pm.emp_id or 'N/A' }}) - {{ pm.designation or 'Team Member' }}</option>
+                            <option value="{{ pm.id }}" data-emp-id="{{ pm.emp_id or '' }}" data-dept="{{ pm.department.name if pm.department else 'General' }}" {{ 'selected' if indent.project_manager_id == pm.id else '' }}>{{ pm.clean_name or pm.name }} ({{ pm.emp_id or 'N/A' }}) - {{ pm.designation or 'Team Member' }}</option>
                             {% endfor %}
                         </select>
+                        <div id="ceoPmCapacityPanel" class="mt-2 d-none"></div>
                     </div>
                     <div class="col-12 col-md-6">
                         <label for="comments" class="form-label fw-bold small text-muted">Approval Remarks (Optional)</label>
@@ -526,7 +527,7 @@
                             <div class="d-flex flex-wrap gap-1 mt-1" id="indentFySplitBadges">
                                 {% for sp in project_fy_splits %}
                                 <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.68rem;">
-                                    FY {{ sp.fy }}: {{ sp.days }}d / {{ sp.hours|int }}h
+                                    {{ sp.year or sp.fy }}: {{ sp.days }}d cal.
                                 </span>
                                 {% endfor %}
                             </div>
@@ -1374,10 +1375,104 @@
         if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 
+    let _latestPmOccupancyState = null;
+
+    function _escHtmlIndent(str) {
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function checkSelectedPmCapacity(pmId) {
+        const panel = document.getElementById('ceoPmCapacityPanel');
+        if (!panel) return;
+        if (!pmId) {
+            _latestPmOccupancyState = null;
+            panel.innerHTML = '';
+            panel.classList.add('d-none');
+            return;
+        }
+        const csrfToken = document.querySelector('#ceoPmAssignForm input[name="csrf_token"]')?.value || '';
+        const startIso = '{{ (indent.contract_start_date.strftime("%Y-%m-%d") if indent.contract_start_date else "") }}';
+        const endIso = '{{ (indent.contract_end_date.strftime("%Y-%m-%d") if indent.contract_end_date else "") }}';
+        panel.classList.remove('d-none');
+        panel.innerHTML = '<div class="small text-muted py-2"><i class="fas fa-spinner fa-spin me-1"></i>Checking central 365/366-day PM capacity...</div>';
+
+        fetch('/api/check-pm-occupancy', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify({
+                pm_id: pmId,
+                start_date: startIso || null,
+                end_date: endIso || null,
+                exclude_indent_id: {{ indent.id }}
+            })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success || !data.occupancy) {
+                panel.classList.add('d-none');
+                return;
+            }
+            const occ = data.occupancy;
+            _latestPmOccupancyState = occ;
+            const yrs = occ.year_capacities || [];
+            const isDanger = Boolean(occ.is_fully_exhausted || occ.has_zero_capacity_year);
+            const isWarn = !isDanger && Boolean(occ.is_high_utilization || occ.is_occupied);
+            const boxCls = isDanger ? 'border-danger bg-danger-subtle text-danger-emphasis' : (isWarn ? 'border-warning bg-warning-subtle text-dark' : 'border-success bg-success-subtle text-success-emphasis');
+            const yrRows = yrs.map(y => {
+                const barCls = y.available_days <= 0 ? 'bg-danger' : (y.utilization_pct >= 80 ? 'bg-warning' : 'bg-success');
+                const wPct = Math.min(100, Math.max(0, y.utilization_pct || 0));
+                return `
+                    <div class="d-flex justify-content-between align-items-center small mt-1">
+                        <span class="fw-bold font-monospace">${y.year} (${y.annual_capacity}d cap)</span>
+                        <span class="font-monospace">Occupied: <strong>${y.occupied_days}d</strong> &bull; Available: <strong>${y.available_days}d</strong> (${y.utilization_pct}%)</span>
+                    </div>
+                    <div class="progress" style="height: 5px;">
+                        <div class="progress-bar ${barCls}" style="width: ${wPct}%;"></div>
+                    </div>`;
+            }).join('');
+            const activeProjs = (occ.project_history || []).filter(p => p.is_active_mapping);
+            const projHtml = activeProjs.length
+                ? `<div class="mt-2 small"><strong>Existing Allocations (${activeProjs.length}):</strong> ${activeProjs.map(p => `${_escHtmlIndent(p.project_name)} [${_escHtmlIndent(p.role_in_project)}: ${p.total_allocated_days}d]`).join(', ')}</div>`
+                : '<div class="mt-2 small text-muted">No active allocated engagement days yet across projects.</div>';
+            const pendHtml = (occ.pending_pm_projects || []).length
+                ? `<div class="mt-1 small text-muted"><strong>Assigned PM (Job Card Pending):</strong> ${occ.pending_pm_projects.map(p => _escHtmlIndent(p.project_name)).join(', ')}</div>`
+                : '';
+
+            panel.innerHTML = `
+                <div class="p-2 px-3 rounded border ${boxCls}">
+                    <div class="small fw-bold mb-1">
+                        <i class="fas ${isDanger ? 'fa-exclamation-triangle text-danger' : (isWarn ? 'fa-info-circle text-warning' : 'fa-check-circle text-success')} me-1"></i>
+                        ${_escHtmlIndent(occ.message)}
+                    </div>
+                    ${yrRows}
+                    ${projHtml}
+                    ${pendHtml}
+                </div>`;
+        })
+        .catch(() => {
+            panel.innerHTML = '';
+            panel.classList.add('d-none');
+        });
+    }
+
+    function confirmCeoPmAssignmentSubmit() {
+        if (_latestPmOccupancyState && _latestPmOccupancyState.is_fully_exhausted) {
+            return confirm('Warning: This Project Manager has 0 available days remaining across all project calendar years. Assign them anyway (they will not be able to allocate self-days in those full years)?');
+        }
+        return true;
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
         initMilestoneChart();
         if (window.initSearchableSelects) {
             window.initSearchableSelects(document);
+        }
+        const pmSel = document.getElementById('project_manager');
+        if (pmSel && pmSel.value) {
+            checkSelectedPmCapacity(pmSel.value);
         }
     });
 </script>

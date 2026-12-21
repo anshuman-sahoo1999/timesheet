@@ -1,0 +1,540 @@
+<!-- Reusable Cumulative Calendar-Year Resource Availability & Utilization Panel -->
+<div class="enterprise-panel" id="resUtilPanelRoot"
+     data-is-ceo="{{ 'true' if current_user.role == 'MD' else 'false' }}"
+     data-init-year="{{ selected_year|default(2026) }}">
+    <div class="panel-header-bar flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+            <h2 class="panel-heading-title mb-0">
+                <i class="fas fa-users-viewfinder text-primary"></i>
+                <span>Employee Resource Availability &amp; Cumulative Capacity ({{ selected_year|default(2026) }})</span>
+            </h2>
+            {% if show_exec_buttons %}
+            <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2 shadow-sm" id="btnOpenExecutiveTimesheetsModal" style="border-radius: 8px; font-weight: 600; padding: 6px 14px; background: linear-gradient(135deg, #0284c7, #0369a1); border: none;">
+                <i class="fas fa-calendar-check"></i>
+                <span>Date-Wise Directory</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-success d-inline-flex align-items-center gap-2 shadow-sm atw-trigger-btn" id="btnWorkforceOpenAtwModal" style="border-radius: 8px; font-weight: 600; padding: 6px 14px;">
+                <i class="fas fa-user-check"></i>
+                <span>Available to Work (ATW)</span>
+                <span class="badge bg-white text-success rounded-pill" id="atwWorkforceBadgeCount">{{ atw_active_count or 0 }}</span>
+            </button>
+            {% endif %}
+        </div>
+        <div class="d-flex flex-wrap gap-2 w-mobile-100 align-items-center">
+            <select class="form-select form-select-sm" id="resUtilYearFilter" style="width: 120px; border-radius: 8px;" title="Calendar Year">
+                {% for yr in calendar_year_options or [selected_year|default(2026)] %}
+                <option value="{{ yr }}" {{ 'selected' if yr == selected_year else '' }}>Year {{ yr }}</option>
+                {% endfor %}
+            </select>
+            <input type="text" class="form-control form-control-sm" id="employeeSearchInput" placeholder="Search name or Emp ID..." style="width: 185px; border-radius: 8px;">
+            <select class="form-select form-select-sm" id="resUtilEmployeeFilter" style="width: 180px; border-radius: 8px;">
+                <option value="">All Employees</option>
+                {% for e_opt in employees_list or employee_progress %}
+                <option value="{{ e_opt.id }}">{{ e_opt.clean_name or e_opt.name }} ({{ e_opt.emp_id or e_opt.id }})</option>
+                {% endfor %}
+            </select>
+            <select class="form-select form-select-sm" id="employeeDeptSelectFilter" style="width: 155px; border-radius: 8px;">
+                <option value="">All Departments</option>
+                {% for dept in departments %}
+                <option value="{{ dept.id }}">{{ dept.name }}</option>
+                {% endfor %}
+            </select>
+            <select class="form-select form-select-sm" id="resUtilProjectFilter" style="width: 190px; border-radius: 8px;">
+                <option value="">All Projects</option>
+                {% for prj in projects_list or projects or [] %}
+                <option value="{{ prj.id }}">{{ prj.project_name }} ({{ prj.file_number }})</option>
+                {% endfor %}
+            </select>
+            <select class="form-select form-select-sm" id="workforceUtilFilter" style="width: 180px; border-radius: 8px;">
+                <option value="">All Capacity States</option>
+                <option value="Available">Available (&lt;100% Cap)</option>
+                <option value="Idle">Idle (0 Days Used)</option>
+                <option value="Partially Utilized">Partially Utilized (1–84%)</option>
+                <option value="Near Capacity">Near Capacity (&ge;85%)</option>
+                <option value="Fully Allocated">Fully Allocated (100%)</option>
+                <option value="Over-allocated">Over-Allocated (&gt;100%)</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Cumulative Capacity KPI Cards Strip -->
+    <div class="px-3 px-md-4 pt-3 pb-2 bg-white border-bottom">
+        <div class="row g-2" id="resUtilKpiCards">
+            <div class="col-6 col-md-4 col-xl-2">
+                <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.67rem;">Annual Capacity</div>
+                    <div class="fs-5 fw-bold font-monospace text-dark" id="kpiTotalAnnualCap">{{ workforce_summary.total_annual_capacity if workforce_summary else 0 }} d</div>
+                    <div class="text-muted" style="font-size: 0.7rem;" id="kpiCapPerEmpNote">{{ workforce_summary.annual_capacity_per_employee if workforce_summary else 365 }}d / employee</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+                <div class="p-2 px-3 rounded-3 border bg-primary-subtle bg-opacity-25 h-100">
+                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.67rem;">Total Occupied</div>
+                    <div class="fs-5 fw-bold font-monospace text-primary" id="kpiTotalOccupiedDays">{{ workforce_summary.total_occupied_days if workforce_summary else 0 }} d</div>
+                    <div class="text-primary small fw-semibold" style="font-size: 0.7rem;" id="kpiTotalOccEmpCount">{{ workforce_summary.total if workforce_summary else employee_progress|length }} employees</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+                <div class="p-2 px-3 rounded-3 border bg-success-subtle bg-opacity-25 h-100">
+                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.67rem;">Available Balance</div>
+                    <div class="fs-5 fw-bold font-monospace text-success" id="kpiTotalAvailableDays">{{ workforce_summary.total_available_days if workforce_summary else 0 }} d</div>
+                    <div class="text-muted" style="font-size: 0.7rem;">Remaining pool</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+                <div class="p-2 px-3 rounded-3 border bg-info-subtle bg-opacity-25 h-100">
+                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.67rem;">Utilization %</div>
+                    <div class="fs-5 fw-bold font-monospace text-info-emphasis" id="kpiOverallUtilPct">{{ workforce_summary.overall_utilization_pct if workforce_summary else 0 }}%</div>
+                    <div class="progress mt-1" style="height: 4px;">
+                        <div class="progress-bar bg-info" id="kpiOverallUtilBar" style="width: {{ [100, workforce_summary.overall_utilization_pct if workforce_summary else 0]|min }}%;"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+                <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.67rem;">Active Mappings</div>
+                    <div class="fs-5 fw-bold font-monospace text-dark" id="kpiActiveMappings">{{ workforce_summary.active_mappings_total if workforce_summary else 0 }}</div>
+                    <div class="text-muted" style="font-size: 0.7rem;">Committed assignments</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+                <div class="p-2 px-3 rounded-3 border {{ 'border-danger bg-danger-subtle' if (workforce_summary and workforce_summary.over_occupied > 0) else 'bg-light' }} h-100" id="kpiOverAllocCard">
+                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.67rem;">Over-Allocation Alerts</div>
+                    <div class="fs-5 fw-bold font-monospace {{ 'text-danger' if (workforce_summary and workforce_summary.over_occupied > 0) else 'text-dark' }}" id="kpiOverAllocatedCount">{{ workforce_summary.over_occupied if workforce_summary else 0 }}</div>
+                    <div class="text-muted" style="font-size: 0.7rem;" id="kpiNearCapNote">{{ workforce_summary.near_capacity if workforce_summary else 0 }} near capacity</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Filter Status Pills -->
+    <div class="px-3 px-md-4 pt-2 pb-2 border-bottom bg-light bg-opacity-50 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div class="d-flex flex-wrap gap-2 quick-workforce-pills">
+            <button type="button" class="status-filter-pill active" data-util="" onclick="quickFilterWorkforce(this, '')">
+                All <span class="badge bg-secondary-subtle text-dark ms-1" id="pillCountAll">{{ workforce_summary.total if workforce_summary else employee_progress|length }}</span>
+            </button>
+            <button type="button" class="status-filter-pill" data-util="Available" onclick="quickFilterWorkforce(this, 'Available')">
+                <i class="fas fa-check-circle text-success me-1"></i>Available <span class="badge bg-success text-white ms-1" id="pillCountAvail">{{ workforce_summary.available if workforce_summary else 0 }}</span>
+            </button>
+            <button type="button" class="status-filter-pill" data-util="Idle" onclick="quickFilterWorkforce(this, 'Idle')">
+                <i class="fas fa-pause-circle text-secondary me-1"></i>Idle <span class="badge bg-secondary text-white ms-1" id="pillCountIdle">{{ workforce_summary.idle if workforce_summary else 0 }}</span>
+            </button>
+            <button type="button" class="status-filter-pill" data-util="Near Capacity" onclick="quickFilterWorkforce(this, 'Near Capacity')">
+                <i class="fas fa-bolt text-warning me-1"></i>Near Cap (&ge;85%) <span class="badge bg-warning text-dark ms-1" id="pillCountNear">{{ workforce_summary.near_capacity if workforce_summary else 0 }}</span>
+            </button>
+            <button type="button" class="status-filter-pill" data-util="Over-allocated" onclick="quickFilterWorkforce(this, 'Over-allocated')">
+                <i class="fas fa-exclamation-triangle text-danger me-1"></i>Over-allocated <span class="badge bg-danger text-white ms-1" id="pillCountOver">{{ workforce_summary.over_occupied if workforce_summary else 0 }}</span>
+            </button>
+        </div>
+        <small class="text-muted" style="font-size: 0.75rem;">
+            Pure Calendar-Day Pool: 365 days/year (366 leap) &bull; Cumulative across all projects (overlaps allowed within cap)
+        </small>
+    </div>
+
+    <div class="panel-body-content p-0">
+        <div class="table-responsive">
+            <table class="enterprise-table" id="employeeProgressTable">
+                <thead>
+                    <tr>
+                        <th>Employee Name</th>
+                        <th>Department</th>
+                        <th class="text-center">Annual Cap</th>
+                        <th class="text-center">Occupied</th>
+                        <th class="text-center">Available</th>
+                        <th style="min-width: 170px;">Utilization %</th>
+                        <th>Active Mappings &amp; Year Split</th>
+                        <th class="text-center">History</th>
+                    </tr>
+                </thead>
+                <tbody id="resUtilTableBody">
+                    {% for emp in employee_progress %}
+                    <tr class="emp-progress-row"
+                        data-emp-id="{{ emp.id }}"
+                        data-emp-name="{{ (emp.name ~ ' ' ~ (emp.emp_id or ''))|lower }}"
+                        data-dept="{{ (emp.department_name or '')|lower }}">
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="avatar-circle" style="background: linear-gradient(135deg, #0284c7, #38bdf8);">
+                                    {% if emp.has_profile_photo %}
+                                    <img src="{{ emp.profile_photo_url }}" alt="{{ emp.initials }}" class="portal-avatar-img">
+                                    {% else %}
+                                    {{ emp.initials }}
+                                    {% endif %}
+                                </div>
+                                <div>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        {% if current_user.role == 'MD' %}
+                                        <a href="javascript:void(0)" data-emp-id="{{ emp.id }}" onclick="openCeoEmployeeProfileModal(Number(this.dataset.empId))" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name" title="Click to open Employee Profile">{{ emp.clean_name or emp.name }}</a>
+                                        {% else %}
+                                        <span class="fw-bold text-dark">{{ emp.clean_name or emp.name }}</span>
+                                        {% endif %}
+                                        {% if emp.emp_id %}
+                                        <span class="badge bg-light text-primary border border-primary-subtle px-2 py-0" style="font-size: 0.7rem;">{{ emp.emp_id }}</span>
+                                        {% endif %}
+                                    </div>
+                                    <small class="text-muted" style="font-size: 0.75rem;">{{ emp.designation }}</small>
+                                </div>
+                            </div>
+                        </td>
+                        <td>{{ emp.department_name }}</td>
+                        <td class="text-center font-monospace fw-bold">{{ emp.annual_capacity }} d</td>
+                        <td class="text-center font-monospace fw-bold text-primary">{{ emp.occupied_days|round(1) }} d</td>
+                        <td class="text-center font-monospace fw-bold {{ 'text-danger' if emp.available_days < 0 else 'text-success' }}">{{ emp.available_days|round(1) }} d</td>
+                        <td>
+                            <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.75rem;">
+                                <span class="font-monospace fw-bold {{ 'text-danger' if emp.is_over_allocated else ('text-warning-emphasis' if emp.utilization_pct >= 85 else 'text-dark') }}">{{ emp.utilization_pct }}%</span>
+                                {% if emp.is_over_allocated %}
+                                <span class="badge bg-danger text-white" style="font-size: 0.65rem;">Over +{{ emp.over_allocated_by }}d</span>
+                                {% elif emp.utilization_pct >= 85 %}
+                                <span class="badge bg-warning text-dark" style="font-size: 0.65rem;">{{ emp.capacity_status }}</span>
+                                {% elif emp.occupied_days > 0 %}
+                                <span class="badge bg-primary-subtle text-primary" style="font-size: 0.65rem;">{{ emp.capacity_status }}</span>
+                                {% else %}
+                                <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">Available</span>
+                                {% endif %}
+                            </div>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar {{ 'bg-danger' if emp.is_over_allocated else ('bg-warning' if emp.utilization_pct >= 85 else 'bg-success') }}"
+                                     style="width: {{ [100, emp.utilization_pct]|min }}%;"></div>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="d-flex flex-wrap gap-1 align-items-center">
+                                <span class="badge bg-light text-dark border">{{ emp.active_projects }} Active</span>
+                                {% for ys in emp.year_summary or [] %}
+                                {% if ys.occupied_days > 0 %}
+                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.67rem;">{{ ys.year }}: {{ ys.occupied_days|round(1) }}/{{ ys.annual_capacity }}d</span>
+                                {% endif %}
+                                {% endfor %}
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2"
+                                    onclick="openResourceAllocationHistoryModal({{ emp.id }})">
+                                <i class="fas fa-folder-open me-1"></i>Projects ({{ emp.project_history|length }})
+                            </button>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="8" class="text-center text-muted py-4">No employee capacity records found.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="p-3 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span class="text-muted" style="font-size: 0.82rem;">
+                Showing <strong id="showingStartCount">1</strong> to <strong id="showingEndCount">10</strong> of <strong id="totalEmployeesCount">{{ employee_progress|length }}</strong> employees
+            </span>
+            <nav aria-label="Workforce pagination">
+                <ul class="pagination pagination-sm mb-0" id="empPaginationList"></ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<!-- Project-Wise Resource Allocation History Modal -->
+<div class="modal fade" id="resUtilHistoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title fw-bold">
+                    <i class="fas fa-diagram-project me-2 text-info"></i>
+                    <span id="resUtilHistEmpTitle">Employee Allocation History</span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4" id="resUtilHistModalBody">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    let _resUtilRows = [
+        {% for emp in employee_progress %}
+        {{ {
+            'id': emp.id,
+            'emp_id': emp.emp_id,
+            'name': emp.name,
+            'clean_name': emp.clean_name,
+            'initials': emp.initials,
+            'has_profile_photo': emp.has_profile_photo,
+            'profile_photo_url': emp.profile_photo_url or '',
+            'designation': emp.designation,
+            'department_name': emp.department_name,
+            'annual_capacity': emp.annual_capacity,
+            'occupied_days': emp.occupied_days,
+            'available_days': emp.available_days,
+            'utilization_pct': emp.utilization_pct,
+            'is_over_allocated': emp.is_over_allocated,
+            'over_allocated_by': emp.over_allocated_by,
+            'capacity_status': emp.capacity_status,
+            'active_projects': emp.active_projects,
+            'year_summary': emp.year_summary or [],
+            'project_history': emp.project_history or [],
+            'pending_pm_projects': emp.pending_pm_projects or []
+        }|tojson }}{{ ',' if not loop.last else '' }}
+        {% endfor %}
+    ];
+    let _resUtilPage = 1;
+    const _resUtilPerPage = 10;
+
+    function _escUtil(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function renderUtilTablePage() {
+        const tbody = document.getElementById('resUtilTableBody');
+        if (!tbody) return;
+        const isCeo = document.getElementById('resUtilPanelRoot')?.dataset.isCeo === 'true';
+        const total = _resUtilRows.length;
+        const totalPages = Math.ceil(total / _resUtilPerPage) || 1;
+        if (_resUtilPage > totalPages) _resUtilPage = totalPages;
+        if (_resUtilPage < 1) _resUtilPage = 1;
+        const start = (_resUtilPage - 1) * _resUtilPerPage;
+        const end = start + _resUtilPerPage;
+        const slice = _resUtilRows.slice(start, end);
+
+        if (slice.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No employees match the selected filters.</td></tr>';
+        } else {
+            tbody.innerHTML = slice.map(emp => {
+                const avatarHtml = emp.has_profile_photo && emp.profile_photo_url
+                    ? `<img src="${_escUtil(emp.profile_photo_url)}" alt="${_escUtil(emp.initials)}" class="portal-avatar-img">`
+                    : _escUtil(emp.initials || 'EM');
+                const nameHtml = isCeo
+                    ? `<a href="javascript:void(0)" onclick="openCeoEmployeeProfileModal(${emp.id})" class="fw-bold text-dark text-decoration-none ceo-clickable-emp-name">${_escUtil(emp.clean_name || emp.name)}</a>`
+                    : `<span class="fw-bold text-dark">${_escUtil(emp.clean_name || emp.name)}</span>`;
+                const barW = Math.min(100, Math.max(0, Number(emp.utilization_pct || 0)));
+                const barCls = emp.is_over_allocated ? 'bg-danger' : (emp.utilization_pct >= 85 ? 'bg-warning' : 'bg-success');
+                const pctCls = emp.is_over_allocated ? 'text-danger' : (emp.utilization_pct >= 85 ? 'text-warning-emphasis' : 'text-dark');
+                let statusBadge = `<span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">Available</span>`;
+                if (emp.is_over_allocated) {
+                    statusBadge = `<span class="badge bg-danger text-white" style="font-size: 0.65rem;">Over +${emp.over_allocated_by}d</span>`;
+                } else if (emp.utilization_pct >= 85) {
+                    statusBadge = `<span class="badge bg-warning text-dark" style="font-size: 0.65rem;">${_escUtil(emp.capacity_status)}</span>`;
+                } else if (emp.occupied_days > 0) {
+                    statusBadge = `<span class="badge bg-primary-subtle text-primary" style="font-size: 0.65rem;">${_escUtil(emp.capacity_status)}</span>`;
+                }
+                const yrPills = (emp.year_summary || []).filter(y => y.occupied_days > 0).map(y =>
+                    `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.67rem;">${y.year}: ${Number(y.occupied_days).toFixed(1).replace(/\.0$/, '')}/${y.annual_capacity}d</span>`
+                ).join('');
+                const histLen = (emp.project_history || []).length;
+                return `
+                    <tr class="emp-progress-row">
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="avatar-circle" style="background: linear-gradient(135deg, #0284c7, #38bdf8);">${avatarHtml}</div>
+                                <div>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        ${nameHtml}
+                                        ${emp.emp_id ? `<span class="badge bg-light text-primary border border-primary-subtle px-2 py-0" style="font-size: 0.7rem;">${_escUtil(emp.emp_id)}</span>` : ''}
+                                    </div>
+                                    <small class="text-muted" style="font-size: 0.75rem;">${_escUtil(emp.designation || 'Team Member')}</small>
+                                </div>
+                            </div>
+                        </td>
+                        <td>${_escUtil(emp.department_name || 'General')}</td>
+                        <td class="text-center font-monospace fw-bold">${emp.annual_capacity} d</td>
+                        <td class="text-center font-monospace fw-bold text-primary">${Number(emp.occupied_days || 0).toFixed(1).replace(/\.0$/, '')} d</td>
+                        <td class="text-center font-monospace fw-bold ${emp.available_days < 0 ? 'text-danger' : 'text-success'}">${Number(emp.available_days || 0).toFixed(1).replace(/\.0$/, '')} d</td>
+                        <td>
+                            <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.75rem;">
+                                <span class="font-monospace fw-bold ${pctCls}">${emp.utilization_pct}%</span>
+                                ${statusBadge}
+                            </div>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar ${barCls}" style="width: ${barW}%;"></div>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="d-flex flex-wrap gap-1 align-items-center">
+                                <span class="badge bg-light text-dark border">${emp.active_projects || 0} Active</span>
+                                ${yrPills}
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="openResourceAllocationHistoryModal(${emp.id})">
+                                <i class="fas fa-folder-open me-1"></i>Projects (${histLen})
+                            </button>
+                        </td>
+                    </tr>`;
+            }).join('');
+        }
+
+        const startEl = document.getElementById('showingStartCount');
+        const endEl = document.getElementById('showingEndCount');
+        const totEl = document.getElementById('totalEmployeesCount');
+        if (startEl) startEl.textContent = total > 0 ? start + 1 : 0;
+        if (endEl) endEl.textContent = Math.min(end, total);
+        if (totEl) totEl.textContent = total;
+
+        const pagList = document.getElementById('empPaginationList');
+        if (!pagList) return;
+        let pagHtml = `<li class="page-item ${_resUtilPage === 1 ? 'disabled' : ''}"><button class="page-link" onclick="window._goResUtilPage(${_resUtilPage - 1})"><i class="fas fa-chevron-left"></i></button></li>`;
+        const startPage = Math.max(1, _resUtilPage - 2);
+        const endPage = Math.min(totalPages, startPage + 4);
+        for (let p = startPage; p <= endPage; p++) {
+            pagHtml += `<li class="page-item ${p === _resUtilPage ? 'active' : ''}"><button class="page-link" onclick="window._goResUtilPage(${p})">${p}</button></li>`;
+        }
+        pagHtml += `<li class="page-item ${_resUtilPage >= totalPages ? 'disabled' : ''}"><button class="page-link" onclick="window._goResUtilPage(${_resUtilPage + 1})"><i class="fas fa-chevron-right"></i></button></li>`;
+        pagList.innerHTML = pagHtml;
+    }
+
+    window._goResUtilPage = function(p) {
+        const totalPages = Math.ceil(_resUtilRows.length / _resUtilPerPage) || 1;
+        if (p >= 1 && p <= totalPages) {
+            _resUtilPage = p;
+            renderUtilTablePage();
+        }
+    };
+
+    function updateKpis(summary) {
+        if (!summary) return;
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        setTxt('kpiTotalAnnualCap', `${summary.total_annual_capacity || 0} d`);
+        setTxt('kpiCapPerEmpNote', `${summary.annual_capacity_per_employee || 365}d / employee`);
+        setTxt('kpiTotalOccupiedDays', `${summary.total_occupied_days || 0} d`);
+        setTxt('kpiTotalOccEmpCount', `${summary.total || 0} employees`);
+        setTxt('kpiTotalAvailableDays', `${summary.total_available_days || 0} d`);
+        setTxt('kpiOverallUtilPct', `${summary.overall_utilization_pct || 0}%`);
+        setTxt('kpiActiveMappings', `${summary.active_mappings_total || 0}`);
+        setTxt('kpiOverAllocatedCount', `${summary.over_occupied || 0}`);
+        setTxt('kpiNearCapNote', `${summary.near_capacity || 0} near capacity`);
+        const bar = document.getElementById('kpiOverallUtilBar');
+        if (bar) bar.style.width = `${Math.min(100, Math.max(0, summary.overall_utilization_pct || 0))}%`;
+        const overCard = document.getElementById('kpiOverAllocCard');
+        const overCnt = document.getElementById('kpiOverAllocatedCount');
+        if (overCard && overCnt) {
+            const hasOver = (summary.over_occupied || 0) > 0;
+            overCard.className = `p-2 px-3 rounded-3 border ${hasOver ? 'border-danger bg-danger-subtle' : 'bg-light'} h-100`;
+            overCnt.className = `fs-5 fw-bold font-monospace ${hasOver ? 'text-danger' : 'text-dark'}`;
+        }
+        setTxt('pillCountAll', summary.total || 0);
+        setTxt('pillCountAvail', summary.available || 0);
+        setTxt('pillCountIdle', summary.idle || 0);
+        setTxt('pillCountNear', summary.near_capacity || 0);
+        setTxt('pillCountOver', summary.over_occupied || 0);
+    }
+
+    let _fetchDebounce = null;
+    function fetchFilteredUtilization() {
+        clearTimeout(_fetchDebounce);
+        _fetchDebounce = setTimeout(() => {
+            const yr = document.getElementById('resUtilYearFilter')?.value || '';
+            const empId = document.getElementById('resUtilEmployeeFilter')?.value || '';
+            const deptId = document.getElementById('employeeDeptSelectFilter')?.value || '';
+            const projId = document.getElementById('resUtilProjectFilter')?.value || '';
+            const st = document.getElementById('workforceUtilFilter')?.value || '';
+            const q = document.getElementById('employeeSearchInput')?.value || '';
+            const qs = new URLSearchParams();
+            if (yr) qs.set('year', yr);
+            if (empId) qs.set('employee_id', empId);
+            if (deptId) qs.set('department_id', deptId);
+            if (projId) qs.set('project_id', projId);
+            if (st) qs.set('status', st);
+            if (q.trim()) qs.set('search', q.trim());
+
+            const titleSpan = document.querySelector('#resUtilPanelRoot .panel-heading-title span');
+            if (titleSpan && yr) {
+                titleSpan.textContent = `Employee Resource Availability & Cumulative Capacity (${yr})`;
+            }
+
+            fetch(`/api/resource-utilization?${qs.toString()}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        _resUtilRows = data.rows || [];
+                        _resUtilPage = 1;
+                        updateKpis(data.summary);
+                        renderUtilTablePage();
+                    }
+                })
+                .catch(err => console.error('Utilization filter error:', err));
+        }, 180);
+    }
+
+    window.syncWorkforcePills = function(utilVal) {
+        document.querySelectorAll('.quick-workforce-pills .status-filter-pill').forEach(p => {
+            p.classList.toggle('active', (p.getAttribute('data-util') || '') === (utilVal || ''));
+        });
+    };
+
+    window.quickFilterWorkforce = function(btn, utilVal) {
+        const utilSelect = document.getElementById('workforceUtilFilter');
+        if (utilSelect) utilSelect.value = utilVal || '';
+        window.syncWorkforcePills(utilVal || '');
+        fetchFilteredUtilization();
+    };
+
+    window.openResourceAllocationHistoryModal = function(empId) {
+        const emp = _resUtilRows.find(r => Number(r.id) === Number(empId));
+        if (!emp) return;
+        document.getElementById('resUtilHistEmpTitle').textContent = `${emp.clean_name || emp.name} (${emp.emp_id}) — Resource Capacity & Project History`;
+        const yrsHtml = (emp.year_summary || []).map(y => `
+            <div class="col-6 col-md-4">
+                <div class="p-2 rounded border ${y.is_over_allocated ? 'border-danger bg-danger-subtle' : 'bg-light'}">
+                    <div class="fw-bold small">${y.year} (${y.annual_capacity}d Cap)</div>
+                    <div class="font-monospace small">Occupied: <strong>${y.occupied_days}d</strong> &bull; Avail: <strong class="${y.available_days < 0 ? 'text-danger' : 'text-success'}">${y.available_days}d</strong> (${y.utilization_pct}%)</div>
+                </div>
+            </div>`).join('') || '<div class="col-12 text-muted small">No multi-year allocations recorded yet.</div>';
+
+        const projRows = (emp.project_history || []).map((p, idx) => {
+            const yrBadges = Object.entries(p.year_breakdown || {}).map(([yr, d]) =>
+                `<span class="badge bg-light text-dark border font-monospace me-1">${yr}: ${d}d</span>`
+            ).join('');
+            return `
+                <tr>
+                    <td>${idx + 1}</td>
+                    <td><strong>${_escUtil(p.project_name)}</strong><br><small class="text-muted font-monospace">${_escUtil(p.file_number)}</small></td>
+                    <td><span class="badge ${p.role_in_project === 'Project Manager' ? 'bg-primary' : 'bg-secondary'}">${_escUtil(p.role_in_project)}</span></td>
+                    <td><span class="badge bg-light text-dark border">${_escUtil(p.project_status)}</span> <small class="text-muted">(${_escUtil(p.job_card_status)})</small></td>
+                    <td>${yrBadges || '-'}</td>
+                    <td class="text-end fw-bold font-monospace">${p.total_allocated_days} days</td>
+                </tr>`;
+        }).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">No project resource allocations found.</td></tr>';
+
+        const pendHtml = (emp.pending_pm_projects || []).length
+            ? `<div class="alert alert-info py-2 px-3 small mt-3 mb-0"><strong>Assigned as PM (Job Card Draft / Pending Allocation):</strong> ${emp.pending_pm_projects.map(p => `${_escUtil(p.project_name)} (${_escUtil(p.file_number)})`).join(', ')}</div>`
+            : '';
+
+        document.getElementById('resUtilHistModalBody').innerHTML = `
+            <h6 class="fw-bold text-dark mb-2">Year-Wise Resource Capacity Breakdown</h6>
+            <div class="row g-2 mb-4">${yrsHtml}</div>
+            <h6 class="fw-bold text-dark mb-2">Project-Wise Allocation History</h6>
+            <div class="table-responsive border rounded">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr><th>#</th><th>Project</th><th>Role</th><th>Status</th><th>Year-Wise Split</th><th class="text-end">Total Allocated</th></tr>
+                    </thead>
+                    <tbody>${projRows}</tbody>
+                </table>
+            </div>
+            ${pendHtml}
+        `;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('resUtilHistoryModal')).show();
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+        renderUtilTablePage();
+        ['resUtilYearFilter', 'resUtilEmployeeFilter', 'employeeDeptSelectFilter', 'resUtilProjectFilter'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('change', fetchFilteredUtilization);
+        });
+        const utilSel = document.getElementById('workforceUtilFilter');
+        if (utilSel) {
+            utilSel.addEventListener('change', function() {
+                window.syncWorkforcePills(this.value);
+                fetchFilteredUtilization();
+            });
+        }
+        const srch = document.getElementById('employeeSearchInput');
+        if (srch) srch.addEventListener('input', fetchFilteredUtilization);
+    });
+})();
+</script>

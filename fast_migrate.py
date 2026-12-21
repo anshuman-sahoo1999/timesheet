@@ -21,6 +21,8 @@ MIGRATION_ORDER = [
     'timesheet_draft',
     'job_indent',
     'job_card',
+    'employee_resource_allocation',
+    'employee_resource_allocation_year',
     'budget_item',
     'project_actual_expense',
     'project_change_request',

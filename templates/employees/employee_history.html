@@ -301,13 +301,12 @@
                     {% if fy_allocations %}
                     <div class="p-3 bg-light rounded-3 border mb-3">
                         <div class="small fw-bold text-dark mb-2">
-                            <i class="fas fa-layer-group text-success me-1"></i>Financial Year Engagement Split (Unique Non-Overlapping Days &amp; Hours &bull; Max 365/366 Days per FY)
+                            <i class="fas fa-layer-group text-success me-1"></i>Cumulative Calendar Year Resource Allocation (365/366 Calendar Days Capacity)
                         </div>
                         <div class="d-flex flex-wrap gap-2">
                             {% for f in fy_allocations %}
-                            <span class="badge bg-white text-dark border px-3 py-2 font-monospace">
-                                FY {{ f.fy }}: <strong>{{ f.unique_days }}</strong>/{{ f.fy_capacity_days }} Days ({{ f.unique_hours }} hrs)
-                                {% if f.overlap_days > 0 %}<span class="text-muted ms-1">[{{ f.overlap_days }}d overlap merged]</span>{% endif %}
+                            <span class="badge bg-white {{ 'border-danger text-danger' if f.is_over_allocated else 'text-dark' }} border px-3 py-2 font-monospace">
+                                {{ f.fy }}: Occupied <strong>{{ f.unique_days }}</strong>/{{ f.fy_capacity_days }}d ({{ f.utilization_pct|default(0) }}%) &bull; Avail: {{ f.available_days|default(f.remaining_days) }}d
                             </span>
                             {% endfor %}
                         </div>
@@ -380,7 +379,7 @@
                                         <div class="mt-1 d-flex flex-wrap justify-content-center gap-1">
                                             {% for fs in p.fy_splits %}
                                             <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size: 0.7rem;">
-                                                FY {{ fs.fy }}: {{ fs.days }}d / {{ fs.hours }}h
+                                                {{ fs.year or fs.fy }}: {{ fs.days }}d
                                             </span>
                                             {% endfor %}
                                         </div>

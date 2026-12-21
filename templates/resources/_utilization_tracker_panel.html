@@ -27,70 +27,50 @@
     }
 </style>
 
+{% set _tot = workforce_summary.total if workforce_summary else employee_progress|length %}
+{% set _alloc = workforce_summary.allocated_count if workforce_summary else 0 %}
+{% set _unassigned = workforce_summary.unassigned_count if workforce_summary else 0 %}
+{% set _occ_days = workforce_summary.total_occupied_days if workforce_summary else 0 %}
+{% set _alloc_pct = workforce_summary.allocated_headcount_pct if workforce_summary else 0 %}
+{% set _avg_load = workforce_summary.avg_load_allocated_pct if workforce_summary else 0 %}
+{% set _avg_days = workforce_summary.avg_days_allocated_staff if workforce_summary else 0 %}
+{% set _active_map = workforce_summary.active_mappings_total if workforce_summary else 0 %}
+{% set _high_load = workforce_summary.high_load_count if workforce_summary else 0 %}
+{% set _over = workforce_summary.over_occupied if workforce_summary else 0 %}
+{% set _part = workforce_summary.partially_booked_count if workforce_summary else 0 %}
+{% set _yr = selected_year|default(2026) %}
+
 <div class="enterprise-panel" id="resUtilPanelRoot"
      data-is-ceo="{{ 'true' if current_user.role == 'MD' else 'false' }}"
-     data-init-year="{{ selected_year|default(2026) }}">
+     data-init-year="{{ _yr }}">
     <div class="panel-header-bar flex-wrap gap-2">
         <div class="d-flex align-items-center gap-3 flex-wrap">
             <div>
                 <h2 class="panel-heading-title mb-0">
                     <i class="fas fa-users-viewfinder text-primary"></i>
-                    <span>Workforce Utilization &amp; Capacity ({{ selected_year|default(2026) }})</span>
+                    <span>Workforce Utilization &amp; Capacity (<span id="headingSelectedYear">{{ _yr }}</span>)</span>
                 </h2>
                 <small class="text-muted" style="font-size: 0.75rem;">
-                    Headcount &amp; calendar-day allocation for the selected year
+                    Central 365/366 calendar-day capacity tracking filtered by selected year
                 </small>
             </div>
-            {% if show_exec_buttons %}
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2 shadow-sm" id="btnOpenExecutiveTimesheetsModal" style="border-radius: 8px; font-weight: 600; padding: 6px 13px; background: linear-gradient(135deg, #0284c7, #0369a1); border: none;">
-                    <i class="fas fa-calendar-check"></i>
-                    <span>Date-Wise Directory</span>
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2 shadow-sm atw-trigger-btn" id="btnWorkforceOpenAtwModal" style="border-radius: 8px; font-weight: 600; padding: 6px 13px;" title="View employees logging timesheets under Available to Work (ATW)">
-                    <i class="fas fa-user-check"></i>
-                    <span>ATW Registry</span>
-                    <span class="badge bg-success text-white rounded-pill" id="atwWorkforceBadgeCount">{{ atw_active_count or 0 }}</span>
-                </button>
-            </div>
-            {% endif %}
         </div>
-        <div class="d-flex flex-wrap gap-2 w-mobile-100 align-items-center">
-            <select class="form-select form-select-sm" id="resUtilYearFilter" style="width: 118px; border-radius: 8px;" title="Calendar Year">
-                {% for yr in calendar_year_options or [selected_year|default(2026)] %}
-                <option value="{{ yr }}" {{ 'selected' if yr == selected_year else '' }}>Year {{ yr }}</option>
-                {% endfor %}
-            </select>
-            <input type="text" class="form-control form-control-sm" id="employeeSearchInput" placeholder="Search name or Emp ID..." style="width: 210px; border-radius: 8px;">
-            <select class="form-select form-select-sm" id="employeeDeptSelectFilter" style="width: 165px; border-radius: 8px;">
-                <option value="">All Departments</option>
-                {% for dept in departments %}
-                <option value="{{ dept.id }}">{{ dept.name }}</option>
-                {% endfor %}
-            </select>
-            <select class="form-select form-select-sm" id="resUtilProjectFilter" style="width: 195px; border-radius: 8px;">
-                <option value="">All Projects</option>
-                {% for prj in projects_list or projects or [] %}
-                <option value="{{ prj.id }}">{{ prj.project_name }} ({{ prj.file_number }})</option>
-                {% endfor %}
-            </select>
+        {% if show_exec_buttons %}
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2 shadow-sm" id="btnOpenExecutiveTimesheetsModal" style="border-radius: 8px; font-weight: 600; padding: 6px 13px; background: linear-gradient(135deg, #0284c7, #0369a1); border: none;">
+                <i class="fas fa-calendar-check"></i>
+                <span>Date-Wise Directory</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2 shadow-sm atw-trigger-btn" id="btnWorkforceOpenAtwModal" style="border-radius: 8px; font-weight: 600; padding: 6px 13px;" title="View employees logging timesheets under Available to Work (ATW)">
+                <i class="fas fa-user-check"></i>
+                <span>ATW Registry</span>
+                <span class="badge bg-success text-white rounded-pill" id="atwWorkforceBadgeCount">{{ atw_active_count or 0 }}</span>
+            </button>
         </div>
+        {% endif %}
     </div>
 
     <!-- Simplified 4-Card Executive KPI Strip -->
-    {% set _tot = workforce_summary.total if workforce_summary else employee_progress|length %}
-    {% set _alloc = workforce_summary.allocated_count if workforce_summary else 0 %}
-    {% set _unassigned = workforce_summary.unassigned_count if workforce_summary else 0 %}
-    {% set _occ_days = workforce_summary.total_occupied_days if workforce_summary else 0 %}
-    {% set _alloc_pct = workforce_summary.allocated_headcount_pct if workforce_summary else 0 %}
-    {% set _avg_load = workforce_summary.avg_load_allocated_pct if workforce_summary else 0 %}
-    {% set _avg_days = workforce_summary.avg_days_allocated_staff if workforce_summary else 0 %}
-    {% set _active_map = workforce_summary.active_mappings_total if workforce_summary else 0 %}
-    {% set _high_load = workforce_summary.high_load_count if workforce_summary else 0 %}
-    {% set _over = workforce_summary.over_occupied if workforce_summary else 0 %}
-    {% set _part = workforce_summary.partially_booked_count if workforce_summary else 0 %}
-    {% set _yr = selected_year|default(2026) %}
-
     <div class="px-3 px-md-4 pt-3 pb-3 bg-white border-bottom">
         <div class="row g-3" id="resUtilKpiCards">
             <div class="col-12 col-sm-6 col-xl-3">
@@ -155,9 +135,40 @@
         </div>
     </div>
 
-    <!-- Mutually Exclusive Quick Filter Pills (Sums to Total Workforce) -->
-    <div class="px-3 px-md-4 pt-2 pb-2 border-bottom bg-light bg-opacity-50 d-flex flex-wrap align-items-center justify-content-between gap-2">
-        <div class="d-flex flex-wrap gap-2 quick-workforce-pills">
+    <!-- Prominent Filter Bar (Calendar Year, Search, Department, Project) + Status Pills -->
+    <div class="px-3 px-md-4 pt-3 pb-2 border-bottom bg-light bg-opacity-75">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <div class="d-flex flex-wrap gap-2 align-items-center w-mobile-100">
+                <div class="input-group input-group-sm" style="width: auto;">
+                    <span class="input-group-text bg-white fw-semibold text-primary border-primary-subtle" style="border-radius: 8px 0 0 8px;">
+                        <i class="far fa-calendar-alt me-1"></i>Year
+                    </span>
+                    <select class="form-select form-select-sm fw-semibold border-primary-subtle" id="resUtilYearFilter" style="width: 96px; border-radius: 0 8px 8px 0;" title="Filter capacity & utilization by Calendar Year">
+                        {% for yr in calendar_year_options or [_yr] %}
+                        <option value="{{ yr }}" {{ 'selected' if yr == _yr else '' }}>{{ yr }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <input type="text" class="form-control form-control-sm" id="employeeSearchInput" placeholder="Search name or Emp ID..." style="width: 215px; border-radius: 8px;">
+                <select class="form-select form-select-sm" id="employeeDeptSelectFilter" style="width: 170px; border-radius: 8px;">
+                    <option value="">All Departments</option>
+                    {% for dept in departments %}
+                    <option value="{{ dept.id }}">{{ dept.name }}</option>
+                    {% endfor %}
+                </select>
+                <select class="form-select form-select-sm" id="resUtilProjectFilter" style="width: 205px; border-radius: 8px;">
+                    <option value="">All Projects</option>
+                    {% for prj in projects_list or projects or [] %}
+                    <option value="{{ prj.id }}">{{ prj.project_name }} ({{ prj.file_number }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <small class="text-muted" style="font-size: 0.74rem;">
+                Calendar Pool: 365d/yr (366 leap) &bull; Updates dynamically by Year filter
+            </small>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 quick-workforce-pills pb-1">
             <button type="button" class="status-filter-pill active" data-util="" onclick="quickFilterWorkforce(this, '')">
                 All <span class="badge bg-secondary-subtle text-dark ms-1" id="pillCountAll">{{ _tot }}</span>
             </button>
@@ -174,9 +185,6 @@
                 <i class="fas fa-exclamation-triangle text-danger me-1"></i>Over Cap (&gt;100%) <span class="badge bg-danger text-white ms-1" id="pillCountOver">{{ _over }}</span>
             </button>
         </div>
-        <small class="text-muted" style="font-size: 0.74rem;">
-            Pool: 365d/yr (366 leap) &bull; Click <strong>Projects</strong> per row for year-wise &amp; multi-year breakup
-        </small>
     </div>
 
     <div class="panel-body-content p-0">
@@ -186,10 +194,11 @@
                     <tr>
                         <th>Employee</th>
                         <th>Department</th>
-                        <th class="text-center" id="colHeaderYearPool">Booked / Pool ({{ _yr }})</th>
+                        <th class="text-center">Annual Cap</th>
+                        <th class="text-center">Occupied Days</th>
+                        <th class="text-center">Available Days</th>
                         <th style="min-width: 185px;">Utilization %</th>
-                        <th id="colHeaderYearProjects">{{ _yr }} Projects</th>
-                        <th class="text-center">Breakdown</th>
+                        <th class="text-center">Project History</th>
                     </tr>
                 </thead>
                 <tbody id="resUtilTableBody">
@@ -223,13 +232,10 @@
                             </div>
                         </td>
                         <td>{{ emp.department_name }}</td>
-                        <td class="text-center">
-                            <div class="font-monospace fw-bold text-dark">
-                                <span class="text-primary">{{ emp.occupied_days|round(1) }}</span> / {{ emp.annual_capacity }} d
-                            </div>
-                            <small class="font-monospace {{ 'text-danger fw-semibold' if emp.available_days < 0 else 'text-muted' }}" style="font-size: 0.72rem;">
-                                {{ (emp.over_allocated_by ~ ' d over') if emp.available_days < 0 else (emp.available_days|round(1) ~ ' d free') }}
-                            </small>
+                        <td class="text-center font-monospace fw-bold text-dark">{{ emp.annual_capacity }} d</td>
+                        <td class="text-center font-monospace fw-bold text-primary">{{ emp.occupied_days|round(1) }} d</td>
+                        <td class="text-center font-monospace fw-bold {{ 'text-danger' if emp.available_days < 0 else 'text-success' }}">
+                            {{ (emp.over_allocated_by ~ ' d over') if emp.available_days < 0 else (emp.available_days|round(1) ~ ' d') }}
                         </td>
                         <td>
                             <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.75rem;">
@@ -249,18 +255,6 @@
                                      style="width: {{ [100, emp.utilization_pct]|min }}%;"></div>
                             </div>
                         </td>
-                        <td>
-                            <div class="d-flex flex-wrap gap-1 align-items-center">
-                                <span class="badge {{ 'bg-primary-subtle text-primary border border-primary-subtle' if emp.active_projects > 0 else 'bg-light text-muted border' }}">
-                                    {{ emp.active_projects }} Active
-                                </span>
-                                {% for fyr in emp.future_full_years or [] %}
-                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.66rem;" title="Fully booked in {{ fyr }}">
-                                    {{ fyr }} Full
-                                </span>
-                                {% endfor %}
-                            </div>
-                        </td>
                         <td class="text-center">
                             <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2"
                                     onclick="openResourceAllocationHistoryModal({{ emp.id }})">
@@ -270,7 +264,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="6" class="text-center text-muted py-4">No employee capacity records found.</td>
+                        <td colspan="7" class="text-center text-muted py-4">No employee capacity records found.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -328,7 +322,6 @@
             'over_allocated_by': emp.over_allocated_by,
             'capacity_status': emp.capacity_status,
             'active_projects': emp.active_projects,
-            'future_full_years': emp.future_full_years or [],
             'year_summary': emp.year_summary or [],
             'project_history': emp.project_history or [],
             'pending_pm_projects': emp.pending_pm_projects or []
@@ -360,7 +353,7 @@
         const slice = _resUtilRows.slice(start, end);
 
         if (slice.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">No employees match the selected filters.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">No employees match the selected filters.</td></tr>';
         } else {
             tbody.innerHTML = slice.map(emp => {
                 const avatarHtml = emp.has_profile_photo && emp.profile_photo_url
@@ -385,15 +378,8 @@
                     statusBadge = `<span class="badge bg-primary-subtle text-primary" style="font-size: 0.65rem;">Partially Booked</span>`;
                 }
 
-                const poolNote = availDays < 0
-                    ? `<small class="font-monospace text-danger fw-semibold" style="font-size: 0.72rem;">${_fmtDays(emp.over_allocated_by)} d over</small>`
-                    : `<small class="font-monospace text-muted" style="font-size: 0.72rem;">${_fmtDays(availDays)} d free</small>`;
-
-                const activeCnt = Number(emp.active_projects || 0);
-                const activeBadgeCls = activeCnt > 0 ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-muted border';
-                const futureWarnPills = (emp.future_full_years || []).map(fyr =>
-                    `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.66rem;" title="Fully booked in ${fyr}">${fyr} Full</span>`
-                ).join('');
+                const availCls = availDays < 0 ? 'text-danger' : 'text-success';
+                const availText = availDays < 0 ? `${_fmtDays(emp.over_allocated_by)} d over` : `${_fmtDays(availDays)} d`;
                 const histLen = (emp.project_history || []).length;
 
                 return `
@@ -411,10 +397,9 @@
                             </div>
                         </td>
                         <td>${_escUtil(emp.department_name || 'General')}</td>
-                        <td class="text-center">
-                            <div class="font-monospace fw-bold text-dark"><span class="text-primary">${_fmtDays(occDays)}</span> / ${emp.annual_capacity} d</div>
-                            ${poolNote}
-                        </td>
+                        <td class="text-center font-monospace fw-bold text-dark">${emp.annual_capacity} d</td>
+                        <td class="text-center font-monospace fw-bold text-primary">${_fmtDays(occDays)} d</td>
+                        <td class="text-center font-monospace fw-bold ${availCls}">${availText}</td>
                         <td>
                             <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.75rem;">
                                 <span class="font-monospace fw-bold ${pctCls}">${utilPct}%</span>
@@ -422,12 +407,6 @@
                             </div>
                             <div class="progress" style="height: 6px;">
                                 <div class="progress-bar ${barCls}" style="width: ${barW}%;"></div>
-                            </div>
-                        </td>
-                        <td>
-                            <div class="d-flex flex-wrap gap-1 align-items-center">
-                                <span class="badge ${activeBadgeCls}">${activeCnt} Active</span>
-                                ${futureWarnPills}
                             </div>
                         </td>
                         <td class="text-center">
@@ -476,6 +455,7 @@
         const highLoad = summary.high_load_count || 0;
         const over = summary.over_occupied || 0;
 
+        setTxt('headingSelectedYear', yr);
         setTxt('kpiAllocatedCount', alloc);
         setTxt('kpiAllocatedDenom', `/ ${tot}`);
         setTxt('kpiAllocatedSubtext', `${summary.allocated_headcount_pct || 0}% of staff \u2022 ${_fmtDays(summary.total_occupied_days)}d booked`);
@@ -522,14 +502,10 @@
             if (_activeUtilBucket) qs.set('status', _activeUtilBucket);
             if (q.trim()) qs.set('search', q.trim());
 
-            const titleSpan = document.querySelector('#resUtilPanelRoot .panel-heading-title span');
-            if (titleSpan && yr) {
-                titleSpan.textContent = `Workforce Utilization & Capacity (${yr})`;
+            if (yr) {
+                const yrSpan = document.getElementById('headingSelectedYear');
+                if (yrSpan) yrSpan.textContent = yr;
             }
-            const poolHdr = document.getElementById('colHeaderYearPool');
-            if (poolHdr && yr) poolHdr.textContent = `Booked / Pool (${yr})`;
-            const projHdr = document.getElementById('colHeaderYearProjects');
-            if (projHdr && yr) projHdr.textContent = `${yr} Projects`;
 
             fetch(`/api/resource-utilization?${qs.toString()}`)
                 .then(r => r.json())

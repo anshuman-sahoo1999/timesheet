@@ -57,25 +57,22 @@
 
     /* ================= DYNAMIC ATMOSPHERIC HERO GREETING ================= */
     .executive-hero {
+        background: linear-gradient(135deg, #064e3b 0%, #0e7490 52%, #0284c7 100%);
+        color: #ffffff;
         border-radius: 18px;
         padding: 24px 28px;
         margin-bottom: 24px;
         position: relative;
         overflow: hidden;
-        transition: background 1.5s cubic-bezier(0.4, 0, 0.2, 1), 
-                    border-color 1s ease, 
-                    box-shadow 1s ease, 
-                    color 0.5s ease;
+        transition: border-color 0.4s ease, box-shadow 0.4s ease;
         border: 1px solid rgba(255, 255, 255, 0.25);
+        box-shadow: 0 10px 30px -5px rgba(6, 78, 59, 0.30);
     }
 
     /* Atmospheric Background Layers */
     .hero-atmospheric-sky {
         position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
+        inset: 0;
         pointer-events: none;
         z-index: 1;
         overflow: hidden;
@@ -84,19 +81,16 @@
 
     .hero-stars-field {
         position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
+        inset: 0;
         pointer-events: none;
         opacity: 0;
         transition: opacity 1.5s ease;
     }
 
     .hero-rain-canvas {
+        display: none;
         position: absolute;
-        top: 0;
-        left: 0;
+        inset: 0;
         width: 100%;
         height: 100%;
         pointer-events: none;
@@ -107,12 +101,8 @@
 
     .hero-lightning-flash {
         position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background: radial-gradient(circle at 60% 20%, rgba(255, 255, 255, 0.95) 0%, rgba(186, 230, 253, 0.85) 40%, rgba(14, 165, 233, 0.3) 100%);
-        mix-blend-mode: screen;
+        inset: 0;
+        background: radial-gradient(circle at 60% 20%, rgba(255, 255, 255, 0.72) 0%, rgba(186, 230, 253, 0.55) 40%, rgba(14, 165, 233, 0.15) 100%);
         opacity: 0;
         pointer-events: none;
         z-index: 3;
@@ -129,11 +119,11 @@
         gap: 18px;
     }
 
-    /* 1. MORNING THEME (5 AM - 11 AM): Bluish, yellowish gradient */
+    /* 1. MORNING THEME (5 AM - 11 AM): Deep emerald-to-sapphire sky gradient with crisp contrast */
     .executive-hero.theme-morning {
-        background: linear-gradient(135deg, #0284c7 0%, #38bdf8 30%, #fde047 70%, #f59e0b 100%);
-        border-color: rgba(56, 189, 248, 0.5);
-        box-shadow: 0 10px 30px -5px rgba(2, 132, 199, 0.28);
+        background: linear-gradient(135deg, #064e3b 0%, #0f766e 38%, #0284c7 78%, #1d4ed8 100%);
+        border-color: rgba(56, 189, 248, 0.45);
+        box-shadow: 0 10px 30px -5px rgba(2, 132, 199, 0.30);
     }
     .executive-hero.theme-morning .hero-title {
         color: #ffffff;
@@ -141,14 +131,14 @@
     }
     .executive-hero.theme-morning .hero-subtitle {
         color: rgba(255, 255, 255, 0.95);
-        text-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+        text-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
     }
 
-    /* 2. NOON & AFTERNOON THEME (11 AM - 5 PM): Yellowish, red, orange, and blue gradient mix */
+    /* 2. NOON & AFTERNOON THEME (11 AM - 5 PM): Rich cobalt-slate to warm amber gradient */
     .executive-hero.theme-afternoon {
-        background: linear-gradient(135deg, #0284c7 0%, #06b6d4 22%, #eab308 50%, #f97316 75%, #ef4444 100%);
-        border-color: rgba(249, 115, 22, 0.45);
-        box-shadow: 0 10px 32px -5px rgba(239, 68, 68, 0.25);
+        background: linear-gradient(135deg, #0f172a 0%, #0369a1 45%, #b45309 85%, #d97706 100%);
+        border-color: rgba(245, 158, 11, 0.45);
+        box-shadow: 0 10px 32px -5px rgba(3, 105, 161, 0.30);
     }
     .executive-hero.theme-afternoon .hero-title {
         color: #ffffff;
@@ -226,28 +216,24 @@
         50% { opacity: 1; transform: scale(1.4) rotate(45deg); }
     }
 
-    /* Location & Weather Pill in Header */
+    /* Location & Weather Pill in Header (no backdrop-filter to avoid Chromium GPU white-tile artifacts) */
     .hero-weather-pill {
         display: inline-flex;
         align-items: center;
-        background: rgba(255, 255, 255, 0.18);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.35);
+        background: rgba(15, 23, 42, 0.34);
+        border: 1px solid rgba(255, 255, 255, 0.32);
         color: #ffffff;
         font-size: 0.75rem;
         font-weight: 700;
         padding: 4px 12px;
         border-radius: 99px;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
     }
     .btn-weather-preview {
         display: inline-flex;
         align-items: center;
-        background: rgba(15, 23, 42, 0.35);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: rgba(15, 23, 42, 0.42);
+        border: 1px solid rgba(255, 255, 255, 0.28);
         color: #ffffff;
         font-size: 0.72rem;
         font-weight: 700;
@@ -272,10 +258,8 @@
     .hero-clock-pill {
         display: inline-flex;
         align-items: center;
-        background: rgba(255, 255, 255, 0.2);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.35);
+        background: rgba(15, 23, 42, 0.34);
+        border: 1px solid rgba(255, 255, 255, 0.32);
         color: #ffffff;
         font-size: 0.85rem;
         font-weight: 700;
@@ -283,14 +267,13 @@
         border-radius: 8px;
         letter-spacing: 0.05em;
         font-variant-numeric: tabular-nums;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
     }
 
     /* Glass Badge in Subtitle */
     .hero-badge-glass {
-        background: rgba(255, 255, 255, 0.22);
-        backdrop-filter: blur(6px);
-        border: 1px solid rgba(255, 255, 255, 0.3);
+        background: rgba(15, 23, 42, 0.30);
+        border: 1px solid rgba(255, 255, 255, 0.30);
         color: #ffffff;
         font-weight: 700;
     }
@@ -298,6 +281,8 @@
     .hero-title {
         font-size: 1.55rem;
         font-weight: 800;
+        color: #ffffff;
+        text-shadow: 0 2px 10px rgba(15, 23, 42, 0.45);
         letter-spacing: -0.02em;
         margin: 0;
         line-height: 1.25;
@@ -305,6 +290,7 @@
 
     .hero-subtitle {
         font-size: 0.88rem;
+        color: rgba(255, 255, 255, 0.94);
         display: flex;
         align-items: center;
         gap: 8px;
@@ -335,8 +321,8 @@
     .btn-hero-primary {
         background: var(--dash-emerald);
         color: #ffffff;
-        border: 1px solid transparent;
-        box-shadow: 0 4px 14px var(--dash-emerald-glow);
+        border: 1px solid rgba(255, 255, 255, 0.45);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
     }
 
     .btn-hero-primary:hover {
@@ -987,7 +973,7 @@
 
 <div class="container-fluid px-0">
     <!-- ================= 1. EXECUTIVE HERO GREETING BAR ================= -->
-    <section class="executive-hero animate-fadeInUp" id="executiveHeroBanner">
+    <section class="executive-hero theme-morning" id="executiveHeroBanner">
         <!-- Atmospheric Celestial Sky (Morning/Afternoon/Evening/Night stars + Rain & Lightning) -->
         <div class="hero-atmospheric-sky" aria-hidden="true">
             <div class="hero-stars-field" id="heroStarsField"></div>
@@ -2566,12 +2552,14 @@
 
         if (enable) {
             heroElem.classList.add('theme-storm');
+            canvas.style.display = 'block';
             canvas.style.opacity = '1';
             startRainAnimation(canvas);
             startLightningFlashes(flashElem);
         } else {
             heroElem.classList.remove('theme-storm');
             canvas.style.opacity = '0';
+            canvas.style.display = 'none';
             stopRainAnimation();
             stopLightningFlashes(flashElem);
             // Re-apply time based theme

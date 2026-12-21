@@ -11117,6 +11117,49 @@ def send_monthly_missing_timesheet_reminder():
 
         # Calculate all working days in month up to today
         all_working_days = []
+        for d in range(1, today.day + 1):
+            cur_date = date(today.year, today.month, d)
+            if is_sunday(cur_date):
+                continue
+            if is_second_saturday(cur_date):
+                continue
+            if cur_date in holiday_dates:
+                continue
+            all_working_days.append(cur_date)
+
+        month_name = today.strftime('%B %Y')
+
+        for emp in employees:
+            if not emp.email or '@' not in emp.email:
+                continue
+
+            submitted = db.session.query(Timesheet.date).filter(
+                Timesheet.employee_id == emp.id,
+                db.extract('year', Timesheet.date) == today.year,
+                db.extract('month', Timesheet.date) == today.month
+            ).distinct().all()
+            submitted_set = {s[0] for s in submitted if s[0]}
+
+            missed_dates = [d for d in all_working_days if d not in submitted_set]
+
+            if not missed_dates:
+                continue
+
+            formatted_missed = [d.strftime('%d-%b-%Y (%A)') for d in missed_dates]
+            missed_list_html = "".join([f"<li style='margin-bottom: 4px;'><b>{d_str}</b></li>" for d_str in formatted_missed])
+
+            subject = f"Action Required: Missed Timesheet Entries for {month_name}"
+            body = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #fca5a5; border-radius: 8px; background-color: #fffaf0;">
+                <h2 style="color: #dc2626; margin-top: 0;">Missing Timesheet Notification</h2>
+                <p>Dear <b>{emp.name}</b>,</p>
+                <p>Today is the final day of <b>{month_name}</b>. Our records show that you have <b>{len(missed_dates)}</b> unsubmitted working day(s) for this month:</p>
+                <div style="background: #ffffff; border: 1px solid #fed7aa; border-radius: 6px; padding: 12px 18px; margin: 15px 0;">
+                    <ul style="margin: 0; padding-left: 20px; color: #9a3412;">
+                        {missed_list_html}
+                    </ul>
+                </div>
+                <p>Please log in to DayLog and submit your timesheets for the dates listed above to ensure accurate payroll and monthly project progress reporting.</p>
                 <div style="text-align: center; margin: 25px 0;">
                     <a href="https://pmstimesheet.vercel.app/login" style="background-color: #dc2626; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Submit Missed Timesheets</a>
                 </div>

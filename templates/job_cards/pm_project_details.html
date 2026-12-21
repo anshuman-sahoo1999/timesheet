@@ -665,6 +665,24 @@
                                 </div>
                             </div>
                         </div>
+                        {% elif jc and jc.status == 'Approved' and can_edit_legacy_resources %}
+                        <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 border-warning" role="alert">
+                            <div class="d-flex align-items-center">
+                                <i class="fas fa-users-cog fa-2x text-warning-emphasis me-3"></i>
+                                <div>
+                                    <h6 class="alert-heading mb-1 fw-bold text-dark">Legacy Job Card &mdash; Resource Estimation (B-1) Edit Enabled</h6>
+                                    <span>Deliverables (Section A) and Non-Resource Expenditures (B-2) remain locked by CEO approval, while <strong>Section B-1 Resource Estimation</strong> is unlocked so you can convert date ranges to manual <strong>Allocated Engagement Days</strong> &amp; calendar-year splits under the 365/366 capacity system.</span>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                                <a href="#resourcesSection" class="btn btn-sm btn-primary fw-semibold">
+                                    <i class="fas fa-arrow-down me-1"></i> Jump to Resource Estimation
+                                </a>
+                                <button type="button" class="btn btn-sm btn-outline-danger fw-semibold" onclick="openChangeRequestTabAndModal()">
+                                    <i class="fas fa-code-branch me-1"></i> Raise Change Request
+                                </button>
+                            </div>
+                        </div>
                         {% elif jc and jc.status == 'Approved' %}
                         <div class="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4" role="alert">
                             <div class="d-flex align-items-center">
@@ -914,7 +932,7 @@
                             </h3>
 
                             <!-- B-1. Resource Estimation -->
-                            <div class="mb-5">
+                            <div class="mb-5" id="resourcesSection">
                                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                                     <div>
                                         <label class="sub-section-title mb-0">
@@ -931,9 +949,15 @@
                                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="refreshResourceCapacities(true)" title="Refresh Live Capacity Balances">
                                             <i class="fas fa-sync-alt me-1"></i> Refresh Balance
                                         </button>
+                                        {% if can_pm_edit or current_user.role in ['MD', 'Admin'] %}
                                         <button type="button" class="btn btn-sm btn-outline-success" onclick="saveSectionDraft('resources')">
                                             <i class="fas fa-save me-1"></i> Save & Draft (Resources)
                                         </button>
+                                        {% elif can_edit_legacy_resources %}
+                                        <button type="button" class="btn btn-sm btn-success fw-semibold shadow-sm" onclick="saveLegacyResourceChanges()">
+                                            <i class="fas fa-check-circle me-1"></i> Save Resource Estimation
+                                        </button>
+                                        {% endif %}
                                     </div>
                                 </div>
 
@@ -1073,7 +1097,7 @@
                                 </div>
                             </div>
 
-                            <!-- Bottom Action Buttons: Save & Draft, Preview & Submit (respects Change Request lock) -->
+                            <!-- Bottom Action Buttons: Save & Draft, Preview & Submit (respects Change Request lock + Legacy B-1 Edit) -->
                             <div class="d-flex flex-wrap justify-content-end gap-3 mt-4 pt-3 border-top">
                                 {% if can_pm_edit or current_user.role in ['MD', 'Admin'] %}
                                 <button type="button" class="btn btn-outline-secondary px-4 py-2" onclick="saveSectionDraft('all')">
@@ -1081,6 +1105,13 @@
                                 </button>
                                 <button type="button" class="btn btn-success px-4 py-2 fw-bold shadow-sm" onclick="openPreviewModal()">
                                     <i class="fas fa-eye me-1"></i> {{ 'Preview & Re-Submit' if jc and jc.status in ['Approved', 'Submitted', 'Rejected', 'Hold', 'On Hold'] else 'Preview & Submit' }}
+                                </button>
+                                {% elif can_edit_legacy_resources %}
+                                <button type="button" class="btn btn-success px-4 py-2 fw-bold shadow-sm" onclick="saveLegacyResourceChanges()">
+                                    <i class="fas fa-check-circle me-1"></i> Save Updated Resource Estimation
+                                </button>
+                                <button type="button" class="btn btn-outline-danger px-4 py-2 fw-semibold" onclick="openChangeRequestTabAndModal()">
+                                    <i class="fas fa-code-branch me-1"></i> Raise Change Request
                                 </button>
                                 {% else %}
                                 <button type="button" class="btn btn-danger px-4 py-2 fw-bold shadow-sm" onclick="openChangeRequestTabAndModal()">
@@ -1622,7 +1653,9 @@
          'contractEnd': effective_end_date.isoformat() if effective_end_date else '',
          'applicableYears': project_applicable_years or [],
          'hasExtendedDeadline': (true if indent.has_extended_deadline else false),
-         'canPmEdit': (true if (can_pm_edit or current_user.role in ['MD', 'Admin']) else false)
+         'canPmEdit': (true if (can_pm_edit or current_user.role in ['MD', 'Admin']) else false),
+         'canEditLegacyResources': (true if can_edit_legacy_resources else false),
+         'editLegacyResourcesMode': (true if edit_legacy_resources_mode else false)
      }|tojson|forceescape }}"
      data-milestones="{{ (jc.milestones_json if jc and jc.milestones_json else '[]')|forceescape }}"
      data-resources="{{ (initial_resources_json if initial_resources_json else (jc.resources_json if jc and jc.resources_json else '[]'))|forceescape }}"
@@ -2407,7 +2440,7 @@
         });
 
         if (window.initSearchableSelects) window.initSearchableSelects(tbody);
-        if (!CAN_PM_EDIT) {
+        if (!CAN_PM_EDIT && !CAN_EDIT_LEGACY_RESOURCES) {
             tbody.querySelectorAll('input, select, button').forEach(inp => {
                 inp.setAttribute('disabled', 'disabled');
             });
@@ -2947,6 +2980,39 @@
         });
     }
 
+    function saveLegacyResourceChanges() {
+        collectResourcesFromDOM();
+        if (!validateResourcesBeforeSave(true)) return;
+
+        fetch(`/api/job-card/${INDENT_ID}/save-legacy-resources`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': CSRF_TOKEN
+            },
+            body: JSON.stringify({ resources: savedResources })
+        })
+        .then(r => r.json())
+        .then(res => {
+            if (res.success) {
+                document.getElementById('summaryResourceTotal').textContent = formatINR(res.resource_total);
+                document.getElementById('summaryExpenditureTotal').textContent = formatINR(res.expenditure_total);
+                document.getElementById('summarySubTotal').textContent = formatINR(res.sub_total);
+                document.getElementById('summaryOverhead').textContent = formatINR(res.overhead_cost);
+                document.getElementById('summaryGrandTotal').textContent = formatINR(res.grand_total);
+                showFloatingAlert(res.message || "Legacy resource estimation updated successfully!", 'success');
+                refreshResourceCapacities(false);
+                renderTeamTab();
+            } else {
+                showFloatingAlert(res.error || "Failed to update resource estimation.", 'danger');
+                refreshResourceCapacities(false);
+            }
+        })
+        .catch(() => {
+            showFloatingAlert("Network error while saving resource estimation.", 'danger');
+        });
+    }
+
     // -------------------------------------------------------------
     // Print Preview Modal (Yes, Submit / No, Edit)
     // -------------------------------------------------------------
@@ -3269,6 +3335,8 @@
     }
 
     const CAN_PM_EDIT = Boolean(_pmCfg.canPmEdit);
+    const CAN_EDIT_LEGACY_RESOURCES = Boolean(_pmCfg.canEditLegacyResources);
+    const EDIT_LEGACY_RESOURCES_MODE = Boolean(_pmCfg.editLegacyResourcesMode);
 
     function toggleCrSections() {
         const sel = document.getElementById('crChangeTypeSelect');
@@ -3418,21 +3486,33 @@
             } catch (e) {}
         });
 
-        // Lock Job Card editor inputs when CEO approved & CR not unlocked
+        // Lock Job Card editor inputs when CEO approved & CR not unlocked (leaving #resourcesSection unlocked for Legacy Cards)
         if (!CAN_PM_EDIT) {
             const estPane = document.getElementById('estimate-content');
             if (estPane) {
                 estPane.querySelectorAll('input, select, textarea').forEach(inp => {
+                    if (CAN_EDIT_LEGACY_RESOURCES && inp.closest('#resourcesSection')) return;
                     inp.setAttribute('disabled', 'disabled');
                     if (window.syncDatePickerEl) window.syncDatePickerEl(inp);
                 });
                 estPane.querySelectorAll('.btn-square-plus, .btn-circle-minus, .editor-toolbar button, .task-tag-input').forEach(btn => {
+                    if (CAN_EDIT_LEGACY_RESOURCES && btn.closest('#resourcesSection')) return;
                     btn.style.pointerEvents = 'none';
                     btn.style.opacity = '0.5';
                 });
                 const editor = document.getElementById('projectOverviewEditor');
                 if (editor) editor.setAttribute('contenteditable', 'false');
             }
+        }
+
+        // Scroll straight to Resource Estimation (B-1) when opened via Edit Resources on Legacy Card
+        if (EDIT_LEGACY_RESOURCES_MODE || window.location.hash === '#resourcesSection') {
+            const estTabBtn = document.getElementById('estimate-tab');
+            if (estTabBtn) bootstrap.Tab.getOrCreateInstance(estTabBtn).show();
+            setTimeout(() => {
+                const resSec = document.getElementById('resourcesSection');
+                if (resSec) resSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 180);
         }
 
         // Handle ?tab=change-request query parameter

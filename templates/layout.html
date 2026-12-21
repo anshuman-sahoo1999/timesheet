@@ -3106,6 +3106,25 @@
                 window._applyDynamicStyles(document);
                 window.initDdMmYyyyPickers(document);
             });
+
+            // Portal any non-form-wrapped Bootstrap modal directly onto <body> so parent transforms/overflow never trap it beneath .modal-backdrop
+            document.addEventListener('show.bs.modal', function (event) {
+                const modalEl = event.target;
+                if (!modalEl || !modalEl.classList || !modalEl.classList.contains('modal')) return;
+                if (modalEl.parentElement !== document.body && !modalEl.closest('form')) {
+                    document.body.appendChild(modalEl);
+                }
+            });
+
+            document.addEventListener('hidden.bs.modal', function () {
+                const openModals = document.querySelectorAll('.modal.show');
+                if (openModals.length === 0) {
+                    document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });
+                    document.body.classList.remove('modal-open');
+                    document.body.style.removeProperty('padding-right');
+                    document.body.style.removeProperty('overflow');
+                }
+            });
         })();
     </script>
     {% if current_user.is_authenticated and current_user.role == 'MD' %}

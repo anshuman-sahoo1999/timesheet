@@ -1021,6 +1021,34 @@ class JobCard(db.Model):
     def is_pm_editable(self):
         return (self.status != 'Approved') or bool(self.change_request_unlocked)
 
+    @property
+    def is_legacy_resource_card(self):
+        """True for historical Job Cards mapped with old resource dates or missing manual year-wise splits."""
+        if self.resources_json:
+            try:
+                parsed = json.loads(self.resources_json)
+                if isinstance(parsed, list) and len(parsed) > 0:
+                    for row in parsed:
+                        if not isinstance(row, dict):
+                            continue
+                        if row.get('legacy_origin'):
+                            return True
+                        if 'start_date' in row or 'end_date' in row:
+                            return True
+                        yr_allocs = row.get('year_allocations')
+                        if not isinstance(yr_allocs, dict) or len(yr_allocs) == 0:
+                            return True
+                        if row.get('allocated_days') in (None, ''):
+                            return True
+                    return False
+            except Exception:
+                return True
+        return bool(self.tasks) or bool(getattr(self, 'resource_allocations', None))
+
+    @property
+    def can_pm_edit_resources(self):
+        return self.is_pm_editable or self.is_legacy_resource_card
+
 class IndentDocument(db.Model):
     __tablename__ = 'indent_documents'
     id = db.Column(db.Integer, primary_key=True)
@@ -4318,6 +4346,9 @@ def pm_project_details(indent_id):
     # Project Change Requests
     change_requests = ProjectChangeRequest.query.filter_by(job_indent_id=indent.id).order_by(ProjectChangeRequest.created_at.desc()).all()
     can_pm_edit = (not jc) or (jc.status != 'Approved') or bool(jc.change_request_unlocked)
+    can_edit_legacy_resources = bool(
+        jc and jc.status == 'Approved' and not jc.change_request_unlocked and jc.is_legacy_resource_card
+    )
     pending_cr_count = sum(1 for cr in change_requests if cr.status == 'Pending')
     approved_cr_count = sum(1 for cr in change_requests if cr.status == 'Approved')
 
@@ -4329,17 +4360,17 @@ def pm_project_details(indent_id):
     # Enrich resources_json cleanly from normalized year-wise records if available
     _ensure_resource_allocation_tables(run_backfill=True)
     initial_resources = []
+    alloc_by_emp = {
+        a.employee_id: {
+            str(ys.calendar_year): round(float(ys.allocated_days), 2)
+            for ys in a.year_splits
+        }
+        for a in (jc.resource_allocations or [])
+    } if jc else {}
     if jc and jc.resources_json:
         try:
             raw_parsed = json.loads(jc.resources_json)
             if isinstance(raw_parsed, list):
-                alloc_by_emp = {
-                    a.employee_id: {
-                        str(ys.calendar_year): round(float(ys.allocated_days), 2)
-                        for ys in a.year_splits
-                    }
-                    for a in (jc.resource_allocations or [])
-                }
                 for r in raw_parsed:
                     rid = r.get('employee_id')
                     eid = int(rid) if rid and str(rid).isdigit() else None
@@ -4365,6 +4396,24 @@ def pm_project_details(indent_id):
                     })
         except Exception:
             initial_resources = []
+    if not initial_resources and jc and jc.resource_allocations:
+        for a in jc.resource_allocations:
+            if not a.employee:
+                continue
+            try:
+                tasks_parsed = json.loads(a.tasks_json) if a.tasks_json else []
+            except Exception:
+                tasks_parsed = []
+            yr_allocs = alloc_by_emp.get(a.employee_id) or {}
+            initial_resources.append({
+                'employee_id': a.employee_id,
+                'employee_name': a.employee.clean_name or a.employee.name,
+                'grade': a.employee.grade or 'S-1',
+                'tasks': tasks_parsed if isinstance(tasks_parsed, list) else [],
+                'allocated_days': round(float(a.allocated_days or 0), 2),
+                'days': round(float(a.allocated_days or 0), 2),
+                'year_allocations': yr_allocs,
+            })
     initial_resources_json = json.dumps(initial_resources)
 
     return render_template(
@@ -4378,8 +4427,8 @@ def pm_project_details(indent_id):
         timesheets=timesheets,
         change_requests=change_requests,
         can_pm_edit=can_pm_edit,
-        pending_cr_count=pending_cr_count,
-        approved_cr_count=approved_cr_count,
+        can_edit_legacy_resources=can_edit_legacy_resources,
+        edit_legacy_resources_mode=(request.args.get('edit_legacy_resources') == '1'),
         effective_start_date=indent.effective_start_date,
         effective_end_date=indent.effective_end_date,
         display_start_date=display_start_date,
@@ -4585,6 +4634,220 @@ def api_save_job_card_draft(indent_id):
     db.session.commit()
     return jsonify({'success': True, 'message': 'Section draft saved successfully! You can resume editing anytime.'})
 
+
+def _sync_job_card_tasks_safe(indent, jc, normalized_rows):
+    """
+    Synchronize Task rows for normalized resource allocations without breaking existing
+    Timesheet / WeeklyTimesheet foreign-key references on active legacy Job Cards.
+    """
+    proj_t_start = jc.actual_start_date or indent.contract_start_date
+    proj_t_end = jc.actual_end_date or indent.contract_end_date
+    existing_tasks = Task.query.filter_by(job_card_id=jc.id).order_by(Task.id.asc()).all()
+    existing_by_key = {}
+    for t in existing_tasks:
+        t_desc_key = (t.description or '').strip().lower()
+        for emp in getattr(t, 'assignees', []):
+            existing_by_key.setdefault((emp.id, t_desc_key), []).append(t)
+
+    kept_task_ids = set()
+    for res in normalized_rows:
+        emp_id = res.get('employee_id')
+        res_days = float(res.get('allocated_days', 0) or 0)
+        emp = Employee.query.get(int(emp_id)) if emp_id else None
+        if not emp:
+            continue
+        tasks = list(res.get('tasks') or [])
+        if not tasks:
+            tasks = [f"{'Project Management' if indent.project_manager_id == emp.id else 'Project Execution'} - {emp.clean_name or emp.name}"]
+        for t_desc in tasks:
+            t_clean = str(t_desc).strip()
+            key = (emp.id, t_clean.lower())
+            matched = None
+            bucket = existing_by_key.get(key) or []
+            while bucket:
+                candidate = bucket.pop(0)
+                if candidate.id not in kept_task_ids:
+                    matched = candidate
+                    break
+            if matched:
+                matched.timeline_start = proj_t_start
+                matched.timeline_end = proj_t_end
+                matched.man_days = int(round(res_days))
+                matched.man_hours = int(round(res_days * 8))
+                kept_task_ids.add(matched.id)
+            else:
+                new_t = Task(
+                    job_card_id=jc.id,
+                    description=t_clean,
+                    timeline_start=proj_t_start,
+                    timeline_end=proj_t_end,
+                    man_days=int(round(res_days)),
+                    man_hours=int(round(res_days * 8)),
+                    status='To Do'
+                )
+                new_t.assignees.append(emp)
+                db.session.add(new_t)
+
+    for old_t in existing_tasks:
+        if old_t.id in kept_task_ids:
+            continue
+        Timesheet.query.filter_by(task_id=old_t.id).update({'task_id': None}, synchronize_session=False)
+        WeeklyTimesheet.query.filter_by(task_id=old_t.id).update({'task_id': None}, synchronize_session=False)
+        old_t.assignees.clear()
+        db.session.delete(old_t)
+
+
+@app.route('/api/job-card/<int:indent_id>/save-legacy-resources', methods=['POST'])
+@login_required
+def api_save_legacy_job_card_resources(indent_id):
+    """Allow PMs (or MD/Admin) to edit B-1 Resource Estimation on legacy Job Cards under cumulative 365/366 validation."""
+    indent = JobIndent.query.get_or_404(indent_id)
+    if current_user.role not in ['MD', 'Admin', 'PM'] and indent.project_manager_id != current_user.id:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+
+    jc = indent.job_card
+    if not jc:
+        return jsonify({'success': False, 'error': 'Job Card not found for this project.'}), 404
+
+    if jc.status == 'Approved' and not jc.change_request_unlocked and not jc.is_legacy_resource_card and current_user.role not in ['MD', 'Admin']:
+        return jsonify({
+            'success': False,
+            'error': 'This Job Card was submitted under cumulative allocation and is locked by CEO approval. Please raise a Change Request.'
+        }), 403
+
+    data = request.get_json() or {}
+    resources = data.get('resources', [])
+    if not resources:
+        return jsonify({'success': False, 'error': 'At least one Resource Allocation row is required.'}), 400
+
+    applicable_years = _project_applicable_calendar_years(
+        indent, jc,
+        jc.actual_start_date or jc.project_start_date or indent.contract_start_date,
+        jc.actual_end_date or jc.project_end_date or indent.contract_end_date,
+    )
+    normalized_rows, merged_by_emp, res_err = _normalize_resource_payload_entries(
+        resources, applicable_years, indent=indent
+    )
+    if res_err:
+        return jsonify({'success': False, 'error': res_err}), 400
+
+    old_resource_total = float(jc.resource_total or 0.0)
+    old_grand_total = float(jc.grand_total or jc.estimated_value or 0.0)
+
+    target_alloc_status = 'Committed' if jc.status in ('Submitted', 'Approved') else 'Draft'
+    resource_total, alloc_err = _validate_and_sync_job_card_allocations(
+        indent, jc, normalized_rows, merged_by_emp,
+        target_status=target_alloc_status,
+        actor_id=current_user.id,
+    )
+    if alloc_err:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': alloc_err}), 400
+
+    # Keep legacy_origin marker while stripping legacy start_date/end_date so PM can keep adjusting B-1 if needed
+    tagged_rows = []
+    for row in normalized_rows:
+        row_copy = dict(row)
+        if jc.status == 'Approved' and not jc.change_request_unlocked:
+            row_copy['legacy_origin'] = True
+        tagged_rows.append(row_copy)
+    jc.resources_json = json.dumps(tagged_rows)
+
+    expenditure_total = float(jc.expenditure_total or 0.0)
+    if jc.expenditures_json:
+        try:
+            exp_list = json.loads(jc.expenditures_json)
+            if isinstance(exp_list, list):
+                expenditure_total = 0.0
+                for exp in exp_list:
+                    amt = float(exp.get('amount', 0) or 0)
+                    qty = float(exp.get('unit_days', 1) or 1)
+                    expenditure_total += round(amt * qty)
+        except Exception:
+            pass
+
+    sub_total = round(resource_total + expenditure_total, 2)
+    overhead_cost = round(sub_total * 0.30)
+    grand_total = round(sub_total + overhead_cost, 2)
+
+    jc.resource_total = resource_total
+    jc.expenditure_total = expenditure_total
+    jc.sub_total = sub_total
+    jc.overhead_cost = overhead_cost
+    jc.grand_total = grand_total
+    jc.estimated_value = grand_total
+
+    # Update Resource Manpower BudgetItem while preserving non-manpower expenditure lines
+    manpower_items = BudgetItem.query.filter(
+        BudgetItem.job_card_id == jc.id,
+        BudgetItem.category.in_(['Resource Manpower', 'Manpower'])
+    ).all()
+    if resource_total > 0:
+        if manpower_items:
+            manpower_items[0].category = 'Resource Manpower'
+            manpower_items[0].description = 'Project Resources & Engineering'
+            manpower_items[0].amount = resource_total
+            for extra in manpower_items[1:]:
+                db.session.delete(extra)
+        else:
+            db.session.add(BudgetItem(
+                job_card_id=jc.id,
+                category='Resource Manpower',
+                description='Project Resources & Engineering',
+                amount=resource_total,
+            ))
+    else:
+        for item in manpower_items:
+            db.session.delete(item)
+
+    _sync_job_card_tasks_safe(indent, jc, normalized_rows)
+
+    db.session.add(AuditLog(
+        user_id=current_user.id,
+        action='LEGACY_JOB_CARD_RESOURCE_UPDATED',
+        table_name='job_card',
+        record_id=jc.id,
+        old_values=json.dumps({
+            'job_indent_id': indent.id,
+            'file_number': indent.file_number,
+            'project_name': indent.project_name,
+            'resource_total': old_resource_total,
+            'grand_total': old_grand_total,
+        }),
+        new_values=json.dumps({
+            'job_indent_id': indent.id,
+            'file_number': indent.file_number,
+            'project_name': indent.project_name,
+            'resource_total': resource_total,
+            'grand_total': grand_total,
+            'total_days': round(sum(float(r.get('allocated_days') or 0) for r in normalized_rows), 2),
+        }),
+        ip_address=request.remote_addr,
+        user_agent=request.headers.get('User-Agent'),
+    ))
+
+    ceo_user = Employee.query.filter_by(role='MD').first()
+    if ceo_user and ceo_user.id != current_user.id:
+        tot_days = round(sum(float(r.get('allocated_days') or 0) for r in normalized_rows), 2)
+        create_notification(
+            ceo_user.id,
+            f"Legacy Job Card Resources Updated: {indent.file_number}",
+            f"PM {current_user.name} updated Resource Estimation (B-1) on legacy project '{indent.project_name}' "
+            f"({tot_days:g} total days; updated Grand Total: ₹ {grand_total:,.2f}).",
+            'info',
+        )
+
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'message': 'Legacy Job Card resource estimation and cumulative capacities updated successfully!',
+        'resource_total': resource_total,
+        'expenditure_total': expenditure_total,
+        'sub_total': sub_total,
+        'overhead_cost': overhead_cost,
+        'grand_total': grand_total,
+    })
+
 @app.route('/api/job-card/<int:indent_id>/submit', methods=['POST'])
 @login_required
 def api_submit_job_card(indent_id):
@@ -4718,33 +4981,8 @@ def api_submit_job_card(indent_id):
     removed_exp_cats = [c for c in prev_exp_cats if c.lower() not in new_exp_cats]
     _cleanup_unused_legacy_expenditure_categories(removed_exp_cats)
 
-    # Clear and recreate tasks for assignees using project dates & allocated engagement days
-    for old_t in Task.query.filter_by(job_card_id=jc.id).all():
-        old_t.assignees.clear()
-        db.session.delete(old_t)
-
-    proj_t_start = jc.actual_start_date or indent.contract_start_date
-    proj_t_end = jc.actual_end_date or indent.contract_end_date
-    for res in normalized_rows:
-        emp_id = res.get('employee_id')
-        tasks = res.get('tasks', [])
-        res_days = float(res.get('allocated_days', 0) or 0)
-        emp = Employee.query.get(int(emp_id)) if emp_id else None
-        if emp:
-            if not tasks:
-                tasks = [f"{'Project Management' if indent.project_manager_id == emp.id else 'Project Execution'} - {emp.clean_name or emp.name}"]
-            for t_desc in tasks:
-                t = Task(
-                    job_card_id=jc.id,
-                    description=t_desc,
-                    timeline_start=proj_t_start,
-                    timeline_end=proj_t_end,
-                    man_days=int(round(res_days)),
-                    man_hours=int(round(res_days * 8)),
-                    status='To Do'
-                )
-                t.assignees.append(emp)
-                db.session.add(t)
+    # Sync tasks safely for assignees using project dates & allocated engagement days
+    _sync_job_card_tasks_safe(indent, jc, normalized_rows)
 
     db.session.commit()
 
@@ -5958,6 +6196,8 @@ def edit_job_card(card_id):
     if indent.project_manager_id != current_user.id and current_user.role not in ['MD', 'Admin']:
         abort(403)
     if job_card.status == 'Approved' and not job_card.change_request_unlocked and current_user.role not in ['MD', 'Admin']:
+        if job_card.is_legacy_resource_card:
+            return redirect(url_for('pm_project_details', indent_id=indent.id, edit_legacy_resources=1))
         flash('Job Card is approved by CEO. Please raise a Change Request to modify it.', 'warning')
         return redirect(url_for('pm_project_details', indent_id=indent.id))
     if request.method == 'POST':
@@ -6073,29 +6313,7 @@ def edit_job_card(card_id):
         job_card.change_request_unlocked = False
         job_card.submitted_at = datetime.utcnow()
 
-        for old_t in list(job_card.tasks):
-            old_t.assignees.clear()
-            db.session.delete(old_t)
-
-        proj_t_start = job_card.actual_start_date or indent.contract_start_date
-        proj_t_end = job_card.actual_end_date or indent.contract_end_date
-        assigned_emails = set()
-        for r in normalized_rows:
-            emp = Employee.query.get(int(r['employee_id']))
-            if not emp:
-                continue
-            r_days = float(r['allocated_days'])
-            for t_desc in (r.get('tasks') or [f"Project Task - {emp.name}"]):
-                task = Task(
-                    description=t_desc,
-                    man_days=int(round(r_days)),
-                    man_hours=int(round(r_days * 8)),
-                    timeline_start=proj_t_start,
-                    timeline_end=proj_t_end,
-                )
-                task.assignees.append(emp)
-                job_card.tasks.append(task)
-            assigned_emails.add(emp.email)
+        _sync_job_card_tasks_safe(indent, job_card, normalized_rows)
 
         job_card.budget_items.clear()
         if resource_total > 0:

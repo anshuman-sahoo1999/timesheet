@@ -23,7 +23,7 @@
         --dash-card-bg: #ffffff;
     }
 
-    /* Animation Keyframes */
+    /* Animation Keyframes - end with transform: none so children with position: fixed never get trapped in stacking contexts */
     @keyframes fadeInUp {
         from {
             opacity: 0;
@@ -31,7 +31,7 @@
         }
         to {
             opacity: 1;
-            transform: translateY(0);
+            transform: none;
         }
     }
 
@@ -48,6 +48,11 @@
 
     .animate-fadeInUp {
         animation: fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Keep Bootstrap modals cleanly above sticky navs, hero glass pills, and floating widgets */
+    #resUtilHistoryModal {
+        z-index: 1080 !important;
     }
 
     /* ================= DYNAMIC ATMOSPHERIC HERO GREETING ================= */
@@ -2380,11 +2385,17 @@
             pane.classList.add('d-none');
         });
 
-        // Show targeted pane
+        // Show targeted pane (clear animation class afterwards so transform never traps fixed dialogs)
         const targetPane = document.getElementById(tabId + 'Pane');
         if (targetPane) {
             targetPane.classList.remove('d-none');
+            targetPane.classList.remove('animate-fadeInUp');
+            void targetPane.offsetWidth;
             targetPane.classList.add('animate-fadeInUp');
+            targetPane.addEventListener('animationend', function onFadeEnd() {
+                targetPane.classList.remove('animate-fadeInUp');
+                targetPane.style.transform = 'none';
+            }, { once: true });
         }
     }
 

@@ -236,15 +236,15 @@
 </div>
 
 <!-- Project-Wise Resource Allocation History Modal -->
-<div class="modal fade" id="resUtilHistoryModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+<div class="modal fade" id="resUtilHistoryModal" tabindex="-1" aria-hidden="true" style="z-index: 1080;">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
             <div class="modal-header bg-dark text-white">
                 <h5 class="modal-title fw-bold">
                     <i class="fas fa-diagram-project me-2 text-info"></i>
                     <span id="resUtilHistEmpTitle">Employee Allocation History</span>
                 </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4" id="resUtilHistModalBody">
                 <!-- Populated dynamically -->
@@ -517,10 +517,45 @@
             </div>
             ${pendHtml}
         `;
-        bootstrap.Modal.getOrCreateInstance(document.getElementById('resUtilHistoryModal')).show();
+        const histModalEl = _ensureResUtilHistoryModalPortal();
+        if (histModalEl && typeof bootstrap !== 'undefined') {
+            histModalEl.style.zIndex = '1080';
+            bootstrap.Modal.getOrCreateInstance(histModalEl).show();
+            setTimeout(() => {
+                const openCount = document.querySelectorAll('.modal.show').length;
+                const backdrops = document.querySelectorAll('.modal-backdrop');
+                if (backdrops.length) {
+                    const topBackdrop = backdrops[backdrops.length - 1];
+                    topBackdrop.style.zIndex = openCount > 1 ? '1075' : '1050';
+                }
+            }, 30);
+        }
     };
 
+    function _ensureResUtilHistoryModalPortal() {
+        const modalEl = document.getElementById('resUtilHistoryModal');
+        if (!modalEl) return null;
+        if (modalEl.parentElement !== document.body) {
+            document.body.appendChild(modalEl);
+        }
+        if (!modalEl.dataset.portalBound) {
+            modalEl.dataset.portalBound = '1';
+            modalEl.addEventListener('hidden.bs.modal', function() {
+                if (document.querySelectorAll('.modal.show').length === 0) {
+                    document.querySelectorAll('.modal-backdrop').forEach(b => b.remove());
+                    document.body.classList.remove('modal-open');
+                    document.body.style.removeProperty('padding-right');
+                    document.body.style.removeProperty('overflow');
+                } else {
+                    document.body.classList.add('modal-open');
+                }
+            });
+        }
+        return modalEl;
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
+        _ensureResUtilHistoryModalPortal();
         renderUtilTablePage();
         ['resUtilYearFilter', 'resUtilEmployeeFilter', 'employeeDeptSelectFilter', 'resUtilProjectFilter'].forEach(id => {
             const el = document.getElementById(id);

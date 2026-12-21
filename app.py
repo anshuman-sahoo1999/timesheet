@@ -1806,7 +1806,7 @@ def _complete_login_session(user, remember=False):
 def _run_one_time_schema_sync():
     if not _TEXT_COLUMNS_MIGRATED:
         _ensure_text_column_migrations()
-    if current_user and current_user.is_authenticated and not session.get('auth_epoch'):
+    if getattr(current_user, 'is_authenticated', False) and not session.get('auth_epoch'):
         session['auth_epoch'] = uuid.uuid4().hex[:16]
 
 # --- Database Initialization ---
@@ -2169,7 +2169,7 @@ def generate_totp_qr_data_uri(emp_id, secret, issuer="DayLog"):
     qr.make(fit=True)
     img = qr.make_image(fill_color="#0f172a", back_color="#ffffff")
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf)
     b64_str = base64.b64encode(buf.getvalue()).decode('utf-8')
     return f"data:image/png;base64,{b64_str}", otp_uri
 
@@ -8194,7 +8194,7 @@ def generate_report():
 @app.route('/logout')
 def logout():
     try:
-        if current_user and current_user.is_authenticated:
+        if getattr(current_user, 'is_authenticated', False):
             log_audit_trail(
                 action='LOGOUT',
                 table_name='employee',
@@ -12802,7 +12802,7 @@ def log_audit_trail(action, table_name, record_id, old_values=None, new_values=N
         resolved_user_id = user_id
         if resolved_user_id is None:
             try:
-                if current_user and current_user.is_authenticated:
+                if getattr(current_user, 'is_authenticated', False):
                     resolved_user_id = current_user.id
             except Exception:
                 resolved_user_id = None
@@ -14357,7 +14357,7 @@ def _record_allocation_audit_in_tx(action, record_id, old_values=None, new_value
         resolved_user_id = user_id
         if resolved_user_id is None:
             try:
-                if current_user and current_user.is_authenticated:
+                if getattr(current_user, 'is_authenticated', False):
                     resolved_user_id = current_user.id
             except Exception:
                 resolved_user_id = None

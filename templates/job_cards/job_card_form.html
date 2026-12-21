@@ -291,68 +291,13 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     function rebuildRowYearInputs(row) {
-        const wrap = row.querySelector('.jc-year-split-wrap');
         const hiddenJson = row.querySelector('.year-alloc-json');
-        if (!wrap || !hiddenJson) return;
-        let existingMap = {};
-        try { existingMap = JSON.parse(hiddenJson.value || '{}'); } catch (e) { existingMap = {}; }
-
-        if (JC_APPLICABLE_YEARS.length <= 1) {
-            const md = parseFloat(row.querySelector('.man-days-input')?.value || '0') || 0;
-            const y0 = String(JC_APPLICABLE_YEARS[0]);
-            hiddenJson.value = md > 0 ? JSON.stringify({ [y0]: md }) : '{}';
-            wrap.innerHTML = `<span class="badge bg-light text-dark border font-monospace">Calendar Year ${y0} (Cap: ${jcCapForYear(y0)}d)</span>`;
-            return;
-        }
-        wrap.innerHTML = `
-            <div class="small fw-semibold text-muted mb-1">Year-Wise Distribution (${JC_APPLICABLE_YEARS[0]}–${JC_APPLICABLE_YEARS[JC_APPLICABLE_YEARS.length - 1]}):</div>
-            <div class="d-flex flex-wrap gap-1">
-                ${JC_APPLICABLE_YEARS.map(yr => `
-                    <div class="input-group input-group-sm" style="max-width: 112px;">
-                        <span class="input-group-text px-1 font-monospace">${yr}</span>
-                        <input type="number" step="any" min="0" max="${jcCapForYear(yr)}" class="form-control text-center jc-yr-inp" data-year="${yr}" value="${existingMap[String(yr)] ?? ''}" placeholder="0">
-                    </div>
-                `).join('')}
-            </div>
-            <div class="small mt-1 jc-yr-match-status text-muted"></div>
-        `;
-        wrap.querySelectorAll('.jc-yr-inp').forEach(inp => {
-            inp.addEventListener('input', () => syncRowYearJsonAndBalances(row));
-        });
-        syncRowYearJsonAndBalances(row);
+        if (hiddenJson) hiddenJson.value = '{}';
     }
 
     function syncRowYearJsonAndBalances(row) {
         const hiddenJson = row.querySelector('.year-alloc-json');
-        const mdInp = row.querySelector('.man-days-input');
-        const md = parseFloat(mdInp?.value || '0') || 0;
-        if (JC_APPLICABLE_YEARS.length <= 1) {
-            const y0 = String(JC_APPLICABLE_YEARS[0]);
-            hiddenJson.value = md > 0 ? JSON.stringify({ [y0]: md }) : '{}';
-        } else {
-            const yMap = {};
-            let sum = 0;
-            row.querySelectorAll('.jc-yr-inp').forEach(inp => {
-                const yr = inp.getAttribute('data-year');
-                const v = parseFloat(inp.value);
-                if (yr && !isNaN(v) && v >= 0) {
-                    yMap[yr] = Math.round(v * 100) / 100;
-                    sum += yMap[yr];
-                }
-            });
-            sum = Math.round(sum * 100) / 100;
-            hiddenJson.value = JSON.stringify(yMap);
-            const matchEl = row.querySelector('.jc-yr-match-status');
-            if (matchEl) {
-                if (md > 0 && Math.abs(sum - md) > 0.01) {
-                    matchEl.innerHTML = `<span class="text-danger fw-bold">Sum: ${sum} / ${md} days mismatch</span>`;
-                } else if (md > 0) {
-                    matchEl.innerHTML = `<span class="text-success fw-bold">Year Sum Matched: ${sum} / ${md}d</span>`;
-                } else {
-                    matchEl.innerHTML = '';
-                }
-            }
-        }
+        if (hiddenJson) hiddenJson.value = '{}';
         updateAllTeamBalanceCards();
     }
 
@@ -361,13 +306,8 @@ document.addEventListener('DOMContentLoaded', function() {
         document.querySelectorAll('.team-row').forEach(row => {
             const eid = row.querySelector('.team-member')?.value;
             if (!eid) return;
-            let yMap = {};
-            try { yMap = JSON.parse(row.querySelector('.year-alloc-json')?.value || '{}'); } catch (e) { yMap = {}; }
-            if (!totalsByEmp[eid]) totalsByEmp[eid] = {};
-            JC_APPLICABLE_YEARS.forEach(yr => {
-                const yk = String(yr);
-                totalsByEmp[eid][yk] = (totalsByEmp[eid][yk] || 0) + (parseFloat(yMap[yk] || 0) || 0);
-            });
+            const md = parseFloat(row.querySelector('.man-days-input')?.value || '0') || 0;
+            totalsByEmp[eid] = Math.round(((totalsByEmp[eid] || 0) + md) * 100) / 100;
         });
 
         document.querySelectorAll('.team-row').forEach(row => {
@@ -375,25 +315,31 @@ document.addEventListener('DOMContentLoaded', function() {
             const eid = row.querySelector('.team-member')?.value;
             if (!box) return;
             if (!eid) {
-                box.innerHTML = '<span class="text-muted small">Select employee to view 365/366d balance</span>';
+                box.innerHTML = '<span class="text-muted small">Select employee to view available days</span>';
                 return;
             }
             const c = JC_CAP_CACHE[String(eid)];
             if (!c || !c.years) {
-                box.innerHTML = '<span class="text-muted small">Loading balance...</span>';
+                box.innerHTML = '<span class="text-muted small">Loading available days...</span>';
                 return;
             }
-            box.innerHTML = JC_APPLICABLE_YEARS.map(yr => {
-                const yk = String(yr);
-                const yi = c.years[yk] || { annual_capacity: jcCapForYear(yr), occupied_days: 0 };
-                const cap = yi.annual_capacity;
+            let capSum = 0;
+            let prevSum = 0;
+            let availBefore = 0;
+            JC_APPLICABLE_YEARS.forEach(yr => {
+                const yi = c.years[String(yr)] || { annual_capacity: jcCapForYear(yr), occupied_days: 0 };
+                const cap = Number(yi.annual_capacity || jcCapForYear(yr));
                 const prev = Math.round((parseFloat(yi.occupied_days) || 0) * 100) / 100;
-                const newD = Math.round(((totalsByEmp[eid] && totalsByEmp[eid][yk]) || 0) * 100) / 100;
-                const tot = Math.round((prev + newD) * 100) / 100;
-                const rem = Math.round((cap - tot) * 100) / 100;
-                const isOver = rem < -0.001;
-                return `<span class="badge ${isOver ? 'bg-danger' : 'bg-light text-dark border'} font-monospace me-1 mb-1">${yr}: Cap ${cap} | Prev ${prev} + New ${newD} = ${tot} (Avail: ${rem})</span>`;
-            }).join('');
+                capSum += cap;
+                prevSum = Math.round((prevSum + prev) * 100) / 100;
+                availBefore = Math.round((availBefore + (JC_APPLICABLE_YEARS.length === 1 ? (cap - prev) : Math.max(0, cap - prev))) * 100) / 100;
+            });
+            const newD = Math.round((totalsByEmp[eid] || 0) * 100) / 100;
+            const rem = Math.round((availBefore - newD) * 100) / 100;
+            const isOver = rem < -0.001;
+            box.innerHTML = `<span class="badge ${isOver ? 'bg-danger' : 'bg-success-subtle text-success border border-success-subtle'} font-monospace px-2 py-1">` +
+                `Available Days: ${isOver ? 'Over by ' + Math.abs(rem) + 'd!' : rem + ' days'} ` +
+                `<span class="${isOver ? 'text-white-50' : 'text-muted'} ms-1">(Prev: ${prevSum}d + Alloc: ${newD}d / Cap: ${capSum}d)</span></span>`;
         });
     }
 
@@ -404,7 +350,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const defDays = seed ? (parseFloat(seed.allocated_days || seed.days || 0) || '') : '';
         const defHrs = defDays ? Math.round(defDays * 8) : 0;
         const defTask = seed && seed.tasks && seed.tasks.length ? seed.tasks.join(', ') : (idx === 0 ? 'Project Planning & Management' : '');
-        const seedYearJson = seed && seed.year_allocations ? JSON.stringify(seed.year_allocations) : '{}';
         row.innerHTML = `
             <div class="col-12 col-md-3">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Task Description</label>
@@ -420,16 +365,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Allocated Days</label>
                 <input type="number" step="any" name="man_days_${idx}" class="form-control man-days-input" min="0.5" value="${defDays}" placeholder="Enter days" required>
             </div>
+            <div class="col-6 col-md-2 jc-emp-capacity-box pt-md-4"></div>
             <div class="col-6 col-md-1">
                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Hours</label>
                 <input type="number" name="man_hours_${idx}" class="form-control man-hours-output" value="${defHrs}" readonly>
             </div>
-            <div class="col-10 col-md-2 jc-year-split-wrap pt-md-4"></div>
-            <input type="hidden" name="year_alloc_${idx}" class="year-alloc-json" value='${seedYearJson.replace(/'/g, '&#039;')}'>
-            <div class="col-2 col-md-1 d-flex align-items-end pt-md-4">
+            <input type="hidden" name="year_alloc_${idx}" class="year-alloc-json" value="{}">
+            <div class="col-6 col-md-1 d-flex align-items-end pt-md-4">
                 <button type="button" class="btn btn-danger btn-sm w-100 remove-team-btn py-2">Del</button>
             </div>
-            <div class="col-12 mt-2 jc-emp-capacity-box"></div>
         `;
         teamContainer.appendChild(row);
         const empSel = row.querySelector('.team-member');
@@ -776,34 +720,23 @@ document.addEventListener('DOMContentLoaded', function() {
                 alert(`Resource #${i + 1}: Allocated Days must be greater than zero.`);
                 return false;
             }
-            let yMap = {};
-            try { yMap = JSON.parse(r.querySelector('.year-alloc-json')?.value || '{}'); } catch (e) { yMap = {}; }
-            if (JC_APPLICABLE_YEARS.length > 1) {
-                const ySum = Math.round(JC_APPLICABLE_YEARS.reduce((a, y) => a + (parseFloat(yMap[String(y)] || 0) || 0), 0) * 100) / 100;
-                if (Math.abs(ySum - md) > 0.01) {
-                    alert(`Resource #${i + 1}: Year-wise sum (${ySum}) must equal Allocated Days (${md}).`);
-                    return false;
-                }
-            } else {
-                yMap[String(JC_APPLICABLE_YEARS[0])] = md;
-                r.querySelector('.year-alloc-json').value = JSON.stringify(yMap);
-            }
-            if (!totalsByEmp[eid]) totalsByEmp[eid] = {};
-            for (const yr of JC_APPLICABLE_YEARS) {
-                const yk = String(yr);
-                totalsByEmp[eid][yk] = (totalsByEmp[eid][yk] || 0) + (parseFloat(yMap[yk] || 0) || 0);
-            }
+            const hiddenJson = r.querySelector('.year-alloc-json');
+            if (hiddenJson) hiddenJson.value = '{}';
+            totalsByEmp[eid] = Math.round(((totalsByEmp[eid] || 0) + md) * 100) / 100;
         }
-        for (const [eid, yrs] of Object.entries(totalsByEmp)) {
+        for (const [eid, reqTotal] of Object.entries(totalsByEmp)) {
             const c = JC_CAP_CACHE[String(eid)];
-            for (const [yk, reqD] of Object.entries(yrs)) {
-                if (reqD <= 0) continue;
-                const cap = jcCapForYear(yk);
-                const prev = (c && c.years && c.years[yk]) ? (parseFloat(c.years[yk].occupied_days) || 0) : 0;
-                if (prev + reqD > cap + 0.001) {
-                    alert(`Over-Allocation Blocked in Calendar Year ${yk}: Capacity ${cap}d, Previously Occupied ${prev}d, Requested ${reqD}d.`);
-                    return false;
-                }
+            if (!c || !c.years) continue;
+            let availBefore = 0;
+            JC_APPLICABLE_YEARS.forEach(yr => {
+                const yi = c.years[String(yr)] || { annual_capacity: jcCapForYear(yr), occupied_days: 0 };
+                const cap = Number(yi.annual_capacity || jcCapForYear(yr));
+                const prev = Math.round((parseFloat(yi.occupied_days) || 0) * 100) / 100;
+                availBefore = Math.round((availBefore + (JC_APPLICABLE_YEARS.length === 1 ? (cap - prev) : Math.max(0, cap - prev))) * 100) / 100;
+            });
+            if (reqTotal > availBefore + 0.001) {
+                alert(`Over-Allocation Blocked: Available Days = ${availBefore}d, Requested = ${reqTotal}d.`);
+                return false;
             }
         }
         document.getElementById('estimated_value').value = document.getElementById('total-budget').textContent;

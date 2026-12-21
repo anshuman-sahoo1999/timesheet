@@ -177,7 +177,6 @@
         vertical-align: middle;
         font-size: 0.88rem;
     }
-    .custom-table input.res-days,
     .custom-table input.ms-days {
         min-width: 68px !important;
         width: 100%;
@@ -188,6 +187,26 @@
         background-color: #f1f5f9 !important;
         text-align: center !important;
         border: 1px solid #cbd5e1;
+    }
+    .custom-table input.res-days {
+        min-width: 72px !important;
+        width: auto !important;
+        flex: 1 1 auto !important;
+        padding: 5px 8px !important;
+        font-weight: 700 !important;
+        font-size: 0.9rem !important;
+        color: #0f172a !important;
+        background-color: #ffffff !important;
+        text-align: center !important;
+        border: 1px solid #cbd5e1;
+    }
+    .custom-table input.res-grade {
+        min-width: 58px !important;
+        padding: 5px 4px !important;
+        font-weight: 600 !important;
+        font-size: 0.84rem !important;
+        text-align: center !important;
+    }
     }
     .custom-table .flatpickr-input.form-control-sm,
     .custom-table input.jc-date-ddmmyyyy {
@@ -939,7 +958,7 @@
                                             B-1. Resource Estimation (Cumulative Annual Capacity: 365/366 Calendar Days)
                                         </label>
                                         <div class="text-muted small">
-                                            Specify <strong>Allocated Engagement Days</strong> manually (distributed across calendar years for multi-year projects). Overlapping project timelines are permitted up to each employee's remaining annual capacity.
+                                            Enter <strong>Allocated Days</strong> for each team member. Remaining <strong>Available Days</strong> update automatically in the right column.
                                         </div>
                                     </div>
                                     <div class="d-flex flex-wrap gap-2">
@@ -961,23 +980,17 @@
                                     </div>
                                 </div>
 
-                                <div id="multiYearResourceBanner" class="alert alert-info py-2 px-3 small mb-2 {{ '' if (project_applicable_years and project_applicable_years|length > 1) else 'd-none' }}">
-                                    <i class="fas fa-layer-group me-1"></i>
-                                    <strong>Multi-Year Project (<span id="multiYearRangeLabel">{{ (project_applicable_years[0]|string ~ '–' ~ project_applicable_years[-1]|string) if (project_applicable_years and project_applicable_years|length > 1) else '' }}</span>):</strong>
-                                    Enter total engagement days and distribute them across the applicable calendar years. Each year's allocation is validated independently against that year's 365/366 capacity.
-                                </div>
-
                                 <div class="table-responsive">
                                     <table class="table custom-table align-middle" id="resourcesTable">
                                         <thead>
                                             <tr>
-                                                <th style="width: 4%; min-width: 44px;">Sl. No</th>
-                                                <th style="width: 21%; min-width: 200px;">Employee Name</th>
-                                                <th style="width: 21%; min-width: 175px;">Define Task</th>
-                                                <th style="width: 7%; min-width: 68px;">Grade</th>
-                                                <th style="width: 23%; min-width: 220px;">Allocated Engagement Days &amp; Year Split</th>
-                                                <th style="width: 19%; min-width: 215px;">Cumulative Balance (365/366d)</th>
-                                                <th style="width: 5%; min-width: 50px;">Action</th>
+                                                <th style="width: 48px;">Sl. No</th>
+                                                <th style="width: 27%; min-width: 190px;">Employee Name</th>
+                                                <th style="width: 25%; min-width: 165px;">Define Task</th>
+                                                <th style="width: 72px; min-width: 68px;">Grade</th>
+                                                <th style="width: 148px; min-width: 142px;">Allocated Days</th>
+                                                <th style="width: 22%; min-width: 190px;">Available Days</th>
+                                                <th style="width: 56px;">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody id="resourcesTableBody">
@@ -1151,8 +1164,7 @@
                                         <th>Designation</th>
                                         <th>Project Role</th>
                                         <th>Assigned Tasks</th>
-                                        <th>Year-Wise Distribution</th>
-                                        <th>Allocated Engagement Days</th>
+                                        <th>Allocated Days</th>
                                     </tr>
                                 </thead>
                                 <tbody id="teamTabBody">
@@ -1385,7 +1397,7 @@
                 <div class="table-responsive mb-4">
                     <table class="table table-sm table-bordered">
                         <thead class="table-light">
-                            <tr><th>Sl.</th><th>Resource Name</th><th>Tasks Assigned</th><th>Grade</th><th>Year-Wise Split</th><th>Allocated Days</th></tr>
+                            <tr><th>Sl.</th><th>Resource Name</th><th>Tasks Assigned</th><th>Grade</th><th>Allocated Days</th></tr>
                         </thead>
                         <tbody id="previewResourcesTableBody"></tbody>
                     </table>
@@ -1911,14 +1923,6 @@
         }
         const changed = JSON.stringify(nextYears) !== JSON.stringify(APPLICABLE_YEARS);
         APPLICABLE_YEARS = nextYears;
-        const banner = document.getElementById('multiYearResourceBanner');
-        const lbl = document.getElementById('multiYearRangeLabel');
-        if (banner) {
-            banner.classList.toggle('d-none', APPLICABLE_YEARS.length <= 1);
-        }
-        if (lbl && APPLICABLE_YEARS.length > 1) {
-            lbl.textContent = `${APPLICABLE_YEARS[0]}–${APPLICABLE_YEARS[APPLICABLE_YEARS.length - 1]}`;
-        }
         if (changed && triggerRefresh) {
             refreshResourceCapacities(false).then(() => renderResources());
         }
@@ -2200,42 +2204,38 @@
         return (!isNaN(val) && val > 0) ? Math.round(val * 100) / 100 : 0;
     }
 
-    function _syncSingleOrMultiYearMap(res) {
-        const yrs = APPLICABLE_YEARS.length ? APPLICABLE_YEARS : [new Date().getFullYear()];
-        const tot = _getRowAllocatedDays(res);
-        if (!res.year_allocations || typeof res.year_allocations !== 'object') {
-            res.year_allocations = {};
-        }
-        if (yrs.length === 1) {
-            const y0 = String(yrs[0]);
-            const nextMap = {};
-            if (tot > 0) nextMap[y0] = tot;
-            res.year_allocations = nextMap;
-        }
-        return res.year_allocations;
-    }
-
     function _computeRowTotalsByEmployee() {
         const empTotals = {};
         savedResources.forEach(res => {
             const eid = String(res.employee_id || '').trim();
             if (!eid) return;
-            _syncSingleOrMultiYearMap(res);
-            if (!empTotals[eid]) empTotals[eid] = {};
-            APPLICABLE_YEARS.forEach(yr => {
-                const yKey = String(yr);
-                const dVal = parseFloat((res.year_allocations || {})[yKey] || 0) || 0;
-                empTotals[eid][yKey] = Math.round(((empTotals[eid][yKey] || 0) + dVal) * 100) / 100;
-            });
+            const dVal = _getRowAllocatedDays(res);
+            empTotals[eid] = Math.round(((empTotals[eid] || 0) + dVal) * 100) / 100;
         });
         return empTotals;
     }
 
-    function _formatYearSplitBadges(res) {
-        const map = _syncSingleOrMultiYearMap(res);
-        const entries = Object.entries(map).filter(([, v]) => parseFloat(v) > 0);
-        if (!entries.length) return '<span class="text-muted">-</span>';
-        return entries.map(([y, v]) => `<span class="badge bg-light text-dark border font-monospace me-1">${escapeHtml(y)}: ${v}d</span>`).join('');
+    function _getEmployeePoolStats(eid, empTotalsMap) {
+        const empCap = CAPACITY_CACHE[eid];
+        if (!empCap || !empCap.years) return null;
+        const yrs = APPLICABLE_YEARS.length ? APPLICABLE_YEARS : [new Date().getFullYear()];
+        let capTotal = 0;
+        let prevOccupied = 0;
+        let availBefore = 0;
+        yrs.forEach(yr => {
+            const yInfo = empCap.years[String(yr)] || {
+                annual_capacity: _calendarYearCap(yr),
+                occupied_days: 0
+            };
+            const c = Number(yInfo.annual_capacity || _calendarYearCap(yr));
+            const occ = Math.round((parseFloat(yInfo.occupied_days) || 0) * 100) / 100;
+            capTotal += c;
+            prevOccupied = Math.round((prevOccupied + occ) * 100) / 100;
+            availBefore = Math.round((availBefore + (yrs.length === 1 ? (c - occ) : Math.max(0, c - occ))) * 100) / 100;
+        });
+        const newAlloc = Math.round((empTotalsMap[eid] || 0) * 100) / 100;
+        const remAvail = Math.round((availBefore - newAlloc) * 100) / 100;
+        return { capTotal, prevOccupied, availBefore, newAlloc, remAvail };
     }
 
     function updateAllResourceBalancePanels() {
@@ -2248,73 +2248,49 @@
             const res = savedResources[idx];
             if (!res) return;
             const balanceCell = tr.querySelector('.res-balance-cell');
-            const yrStatusEl = tr.querySelector('.res-year-sum-badge');
-            const daysVal = _getRowAllocatedDays(res);
-            const yrMap = _syncSingleOrMultiYearMap(res);
-
-            if (APPLICABLE_YEARS.length > 1 && yrStatusEl) {
-                const yrSum = Math.round(APPLICABLE_YEARS.reduce((acc, yr) => acc + (parseFloat(yrMap[String(yr)] || 0) || 0), 0) * 100) / 100;
-                if (daysVal <= 0 && yrSum <= 0) {
-                    yrStatusEl.className = 'badge bg-light text-muted border res-year-sum-badge';
-                    yrStatusEl.textContent = 'Distribute days across years';
-                } else if (Math.abs(yrSum - daysVal) > 0.01) {
-                    hasAnyError = true;
-                    yrStatusEl.className = 'badge bg-danger-subtle text-danger border border-danger-subtle res-year-sum-badge';
-                    yrStatusEl.textContent = `Sum: ${yrSum} / ${daysVal}d mismatch`;
-                } else {
-                    yrStatusEl.className = 'badge bg-success-subtle text-success border border-success-subtle res-year-sum-badge';
-                    yrStatusEl.textContent = `Year Sum: ${yrSum} / ${daysVal}d Matched`;
-                }
-            }
-
             if (!balanceCell) return;
+
             const eid = String(res.employee_id || '').trim();
             if (!eid) {
-                balanceCell.innerHTML = '<span class="text-muted small">Select an employee to view 365/366d balance</span>';
+                balanceCell.innerHTML = '<span class="text-muted small">Select an employee to view available days</span>';
                 return;
             }
-            const empCap = CAPACITY_CACHE[eid];
-            if (!empCap || !empCap.years) {
-                balanceCell.innerHTML = '<span class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Loading balance...</span>';
+            const stats = _getEmployeePoolStats(eid, empTotals);
+            if (!stats) {
+                balanceCell.innerHTML = '<span class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Loading...</span>';
                 return;
             }
 
-            let html = '';
-            APPLICABLE_YEARS.forEach(yr => {
-                const yKey = String(yr);
-                const yInfo = empCap.years[yKey] || {
-                    annual_capacity: _calendarYearCap(yr),
-                    occupied_days: 0,
-                    available_days: _calendarYearCap(yr)
-                };
-                const annCap = yInfo.annual_capacity;
-                const prevOcc = Math.round((parseFloat(yInfo.occupied_days) || 0) * 100) / 100;
-                const newAlloc = Math.round(((empTotals[eid] && empTotals[eid][yKey]) || 0) * 100) / 100;
-                const totalOcc = Math.round((prevOcc + newAlloc) * 100) / 100;
-                const remAvail = Math.round((annCap - totalOcc) * 100) / 100;
-                const pct = Math.min(100, Math.max(0, Math.round((totalOcc / annCap) * 100)));
-                const isOver = remAvail < -0.001;
-                if (isOver) {
-                    hasAnyError = true;
-                    summaryProblems.push(`${res.employee_name || 'Employee'} (${yr}): Over by ${Math.abs(remAvail)}d`);
-                }
-                const barCls = isOver ? 'bg-danger' : (pct >= 85 ? 'bg-warning' : 'bg-success');
-                const remCls = isOver ? 'text-danger fw-bold' : 'text-success fw-bold';
-                html += `
-                    <div class="mb-1 p-1 px-2 rounded border ${isOver ? 'border-danger bg-danger-subtle' : 'bg-light'}">
-                        <div class="d-flex justify-content-between align-items-center" style="font-size: 0.72rem;">
-                            <span class="fw-bold text-dark">${yr} <span class="text-muted">(${annCap}d cap)</span></span>
-                            <span class="font-monospace ${remCls}">${isOver ? 'Over ' + Math.abs(remAvail) + 'd!' : 'Avail: ' + remAvail + 'd'}</span>
-                        </div>
-                        <div class="text-muted font-monospace" style="font-size: 0.69rem;">
-                            Prev: <strong>${prevOcc}</strong> + New: <strong>${newAlloc}</strong> = <strong>${totalOcc}</strong>
-                        </div>
-                        <div class="progress mt-1" style="height: 4px;">
-                            <div class="progress-bar ${barCls}" style="width: ${pct}%;"></div>
-                        </div>
-                    </div>`;
-            });
-            balanceCell.innerHTML = html;
+            const { capTotal, prevOccupied, availBefore, newAlloc, remAvail } = stats;
+            const usedTotal = Math.round((prevOccupied + newAlloc) * 100) / 100;
+            const pct = capTotal > 0 ? Math.min(100, Math.max(0, Math.round((usedTotal / capTotal) * 100))) : 0;
+            const isOver = remAvail < -0.001;
+            if (isOver) {
+                hasAnyError = true;
+                summaryProblems.push(`${res.employee_name || 'Employee'}: Over by ${Math.abs(remAvail)}d (Avail before: ${availBefore}d)`);
+            }
+            const barCls = isOver ? 'bg-danger' : (pct >= 85 ? 'bg-warning' : 'bg-success');
+            const badgeHtml = isOver
+                ? `<span class="badge bg-danger">Over by ${Math.abs(remAvail)}d</span>`
+                : (remAvail === 0
+                    ? `<span class="badge bg-warning text-dark">Full</span>`
+                    : `<span class="badge bg-success-subtle text-success border border-success-subtle">Available</span>`);
+            const availText = isOver ? `-${Math.abs(remAvail)} days` : `${remAvail} days`;
+            const availCls = isOver ? 'text-danger fw-bold' : 'text-success fw-bold';
+
+            balanceCell.innerHTML = `
+                <div class="p-2 rounded border ${isOver ? 'border-danger bg-danger-subtle' : 'bg-light'}">
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                        <span class="font-monospace fs-6 ${availCls}">${availText}</span>
+                        ${badgeHtml}
+                    </div>
+                    <div class="text-muted font-monospace mt-1" style="font-size: 0.72rem;">
+                        Prev: <strong>${prevOccupied}d</strong> + Alloc: <strong>${newAlloc}d</strong> / ${capTotal}d
+                    </div>
+                    <div class="progress mt-1" style="height: 5px;">
+                        <div class="progress-bar ${barCls}" style="width: ${pct}%;"></div>
+                    </div>
+                </div>`;
         });
 
         const sumEl = document.getElementById('resourcesValidationSummary');
@@ -2322,10 +2298,8 @@
             const totalProjDays = savedResources.reduce((acc, r) => acc + _getRowAllocatedDays(r), 0);
             if (summaryProblems.length) {
                 sumEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i>Over-Allocation: ${escapeHtml(summaryProblems[0])}</span>`;
-            } else if (hasAnyError) {
-                sumEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-circle me-1"></i>Check multi-year day distribution totals.</span>`;
             } else {
-                sumEl.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Total Mapped Effort: <strong>${Math.round(totalProjDays * 100) / 100}</strong> engagement day(s)</span>`;
+                sumEl.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Total Mapped Effort: <strong>${Math.round(totalProjDays * 100) / 100}</strong> day(s)</span>`;
             }
         }
     }
@@ -2342,17 +2316,15 @@
                 tasks: ['Project Planning & Management'],
                 grade: PM_EMP_GRADE,
                 allocated_days: '',
-                days: 0,
-                year_allocations: {}
+                days: 0
             });
         }
 
-        const isMultiYear = APPLICABLE_YEARS.length > 1;
         savedResources.forEach((res, idx) => {
             const dVal = _getRowAllocatedDays(res);
             res.allocated_days = dVal > 0 ? dVal : '';
             res.days = dVal;
-            _syncSingleOrMultiYearMap(res);
+            delete res.year_allocations;
 
             const tr = document.createElement('tr');
             const isPmRow = String(res.employee_id || '') === String(PM_EMP_ID || '');
@@ -2374,39 +2346,13 @@
                 `;
             });
 
-            let yearInputsHtml = '';
-            if (isMultiYear) {
-                const yrCells = APPLICABLE_YEARS.map(yr => {
-                    const yv = (res.year_allocations && res.year_allocations[String(yr)] !== undefined)
-                        ? res.year_allocations[String(yr)]
-                        : '';
-                    return `
-                        <div class="input-group input-group-sm mb-1" style="max-width: 112px;">
-                            <span class="input-group-text px-1 font-monospace bg-light" style="font-size: 0.7rem;">${yr}</span>
-                            <input type="number" step="any" min="0" max="${_calendarYearCap(yr)}"
-                                   class="form-control form-control-sm text-center font-monospace res-year-input"
-                                   data-year="${yr}" value="${yv}" placeholder="0"
-                                   oninput="onResourceYearDaysChange(${idx}, ${yr}, this.value)">
-                        </div>`;
-                }).join('');
-                yearInputsHtml = `
-                    <div class="mt-2 pt-1 border-top">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <span class="text-muted" style="font-size: 0.68rem;">Year-Wise Breakdown:</span>
-                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" style="font-size: 0.68rem;" onclick="distributeYearsEvenly(${idx})">Split Evenly</button>
-                        </div>
-                        <div class="d-flex flex-wrap gap-1">${yrCells}</div>
-                        <span class="badge bg-light text-muted border res-year-sum-badge mt-1" style="font-size: 0.68rem;"></span>
-                    </div>`;
-            }
-
             tr.innerHTML = `
                 <td class="text-center fw-bold text-muted">${idx + 1}</td>
                 <td>
                     <select class="form-select form-select-sm res-emp-select searchable-emp-select" data-search-placeholder="Search Employee or ID..." onchange="onResourceEmpChange(${idx}, this)">
                         ${empOptions}
                     </select>
-                    ${isPmRow ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle mt-1" style="font-size: 0.66rem;"><i class="fas fa-crown me-1"></i>Project Manager (Default Self Row)</span>' : ''}
+                    ${isPmRow ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle mt-1" style="font-size: 0.66rem;"><i class="fas fa-crown me-1"></i>Project Manager (Default)</span>' : ''}
                 </td>
                 <td>
                     <div class="task-tag-container" id="taskContainer_${idx}">
@@ -2418,17 +2364,16 @@
                     <input type="text" readonly class="form-control form-control-sm text-center bg-light res-grade" value="${escapeHtml(res.grade || '')}">
                 </td>
                 <td>
-                    <div class="input-group input-group-sm">
+                    <div class="input-group input-group-sm flex-nowrap">
                         <input type="number" step="any" min="0.5"
                                class="form-control form-control-sm text-center fw-bold res-days"
                                value="${dVal > 0 ? dVal : ''}" placeholder="Enter days"
                                oninput="onResourceDaysInput(${idx}, this.value)">
-                        <span class="input-group-text bg-light text-muted" style="font-size: 0.72rem;">days</span>
+                        <span class="input-group-text bg-light text-muted" style="font-size: 0.74rem;">days</span>
                     </div>
-                    ${yearInputsHtml}
                 </td>
                 <td class="res-balance-cell">
-                    <span class="text-muted small">Loading capacity...</span>
+                    <span class="text-muted small">Loading...</span>
                 </td>
                 <td class="text-center">
                     <button type="button" class="btn-circle-action btn-circle-minus" onclick="removeResourceRow(${idx})" title="Remove Resource">
@@ -2459,8 +2404,7 @@
             tasks: [],
             grade: '',
             allocated_days: '',
-            days: 0,
-            year_allocations: {}
+            days: 0
         });
         renderResources();
     }
@@ -2500,74 +2444,11 @@
         if (savedResources[idx]) {
             savedResources[idx].allocated_days = daysVal > 0 ? daysVal : '';
             savedResources[idx].days = daysVal;
-            _syncSingleOrMultiYearMap(savedResources[idx]);
+            delete savedResources[idx].year_allocations;
         }
         updateAllResourceBalancePanels();
         renderTeamTab();
         scheduleBudgetRecalc();
-    }
-
-    function onResourceYearDaysChange(idx, yr, rawVal) {
-        const res = savedResources[idx];
-        if (!res) return;
-        if (!res.year_allocations || typeof res.year_allocations !== 'object') {
-            res.year_allocations = {};
-        }
-        const v = parseFloat(rawVal);
-        if (!isNaN(v) && v >= 0) {
-            res.year_allocations[String(yr)] = Math.round(v * 100) / 100;
-        } else {
-            delete res.year_allocations[String(yr)];
-        }
-        // If total Allocated Engagement Days is blank/0, convenience-populate from sum of years
-        const tr = document.querySelectorAll('#resourcesTableBody tr')[idx];
-        const daysInput = tr ? tr.querySelector('.res-days') : null;
-        if (daysInput && (!daysInput.value || parseFloat(daysInput.value) === 0)) {
-            const yrSum = Math.round(APPLICABLE_YEARS.reduce((acc, y) => acc + (parseFloat(res.year_allocations[String(y)] || 0) || 0), 0) * 100) / 100;
-            if (yrSum > 0) {
-                daysInput.value = yrSum;
-                res.allocated_days = yrSum;
-                res.days = yrSum;
-            }
-        }
-        updateAllResourceBalancePanels();
-        renderTeamTab();
-        scheduleBudgetRecalc();
-    }
-
-    function distributeYearsEvenly(idx) {
-        collectResourcesFromDOM();
-        const res = savedResources[idx];
-        if (!res || APPLICABLE_YEARS.length === 0) return;
-        const tot = _getRowAllocatedDays(res);
-        if (tot <= 0) {
-            alert('Please enter total Allocated Engagement Days first.');
-            return;
-        }
-        const n = APPLICABLE_YEARS.length;
-        const isInt = Math.abs(tot - Math.round(tot)) < 1e-6;
-        const yrMap = {};
-        if (isInt) {
-            const base = Math.floor(tot / n);
-            let rem = Math.round(tot) - base * n;
-            APPLICABLE_YEARS.forEach(yr => {
-                yrMap[String(yr)] = base + (rem > 0 ? 1 : 0);
-                if (rem > 0) rem -= 1;
-            });
-        } else {
-            let acc = 0;
-            APPLICABLE_YEARS.forEach((yr, i) => {
-                if (i === n - 1) {
-                    yrMap[String(yr)] = Math.round((tot - acc) * 100) / 100;
-                } else {
-                    const part = Math.round((tot / n) * 100) / 100;
-                    yrMap[String(yr)] = part;
-                    acc += part;
-                }
-            });
-        }
-        res.year_allocations = yrMap;
-        renderResources();
     }
 
     function handleTaskInputKey(event, resIdx, inputEl) {
@@ -2608,20 +2489,7 @@
                 }
                 savedResources[idx].allocated_days = cleanD > 0 ? cleanD : '';
                 savedResources[idx].days = cleanD;
-                const yrInputs = r.querySelectorAll('.res-year-input');
-                if (yrInputs.length > 0) {
-                    const yMap = {};
-                    yrInputs.forEach(inp => {
-                        const yr = inp.getAttribute('data-year');
-                        const yv = parseFloat(inp.value);
-                        if (yr && !isNaN(yv) && yv >= 0) {
-                            yMap[yr] = Math.round(yv * 100) / 100;
-                        }
-                    });
-                    savedResources[idx].year_allocations = yMap;
-                } else {
-                    _syncSingleOrMultiYearMap(savedResources[idx]);
-                }
+                delete savedResources[idx].year_allocations;
             }
         });
         return savedResources;
@@ -2640,31 +2508,19 @@
                 return false;
             }
             if (dVal <= 0) {
-                alert(`Resource #${idx + 1} (${res.employee_name || 'Employee'}): Allocated Engagement Days must be greater than zero.`);
+                alert(`Resource #${idx + 1} (${res.employee_name || 'Employee'}): Allocated Days must be greater than zero.`);
                 return false;
             }
-            const yrMap = _syncSingleOrMultiYearMap(res);
-            if (APPLICABLE_YEARS.length > 1) {
-                const yrSum = Math.round(APPLICABLE_YEARS.reduce((acc, yr) => acc + (parseFloat(yrMap[String(yr)] || 0) || 0), 0) * 100) / 100;
-                if (Math.abs(yrSum - dVal) > 0.01) {
-                    alert(`Resource #${idx + 1} (${res.employee_name || 'Employee'}): Year-wise allocation sum (${yrSum} days) must equal total Allocated Engagement Days (${dVal} days).`);
-                    return false;
-                }
-            }
         }
-        // Check cumulative balance across projects per employee & year
-        for (const [eid, yrsObj] of Object.entries(empTotals)) {
-            const empCap = CAPACITY_CACHE[eid];
-            const empRow = savedResources.find(r => String(r.employee_id) === String(eid));
-            const empName = (empRow && empRow.employee_name) || `Employee #${eid}`;
-            for (const [yKey, reqD] of Object.entries(yrsObj)) {
-                if (reqD <= 0) continue;
-                const annCap = _calendarYearCap(yKey);
-                const prevOcc = (empCap && empCap.years && empCap.years[yKey]) ? (parseFloat(empCap.years[yKey].occupied_days) || 0) : 0;
-                if (prevOcc + reqD > annCap + 0.001) {
-                    alert(`Over-Allocation Blocked for ${empName} in Calendar Year ${yKey}:\nAnnual Capacity: ${annCap} days\nPreviously Occupied: ${prevOcc} days\nRequested: ${reqD} days\nRemaining Available: ${Math.max(0, Math.round((annCap - prevOcc) * 100) / 100)} days.`);
-                    return false;
-                }
+        // Check cumulative available days per employee
+        for (const eid of Object.keys(empTotals)) {
+            const stats = _getEmployeePoolStats(eid, empTotals);
+            if (!stats) continue;
+            if (stats.remAvail < -0.001) {
+                const empRow = savedResources.find(r => String(r.employee_id) === String(eid));
+                const empName = (empRow && empRow.employee_name) || `Employee #${eid}`;
+                alert(`Over-Allocation Blocked for ${empName}:\nAvailable Days: ${stats.availBefore} days\nRequested: ${stats.newAlloc} days\nExceeds available days by ${Math.abs(stats.remAvail)} days.`);
+                return false;
             }
         }
         return true;
@@ -3058,7 +2914,6 @@
                     <td><strong>${escapeHtml(r.employee_name)}</strong></td>
                     <td>${(r.tasks || []).map(t => `<span class="badge bg-light text-dark border me-1">${escapeHtml(t)}</span>`).join('')}</td>
                     <td><span class="badge bg-secondary-subtle text-secondary">${escapeHtml(r.grade || 'S-1')}</span></td>
-                    <td>${_formatYearSplitBadges(r)}</td>
                     <td class="fw-bold">${_getRowAllocatedDays(r)} days</td>
                 </tr>`;
             }
@@ -3148,7 +3003,6 @@
                         </span>
                     </td>
                     <td>${tasksHtml || '<i class="text-muted">Tasks pending definition</i>'}</td>
-                    <td>${_formatYearSplitBadges(res)}</td>
                     <td class="fw-bold">${dVal} days</td>
                 </tr>
             `;

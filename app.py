@@ -14438,13 +14438,18 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
 
         if not year_map:
             if is_multi_year:
-                return (
-                    None,
-                    None,
-                    f"Resource #{idx} ({emp.clean_name or emp.name}): Multi-year project ({applicable_years[0]}–{applicable_years[-1]}) "
-                    f"requires distributing the {alloc_days:g} allocated days across the applicable calendar years."
-                )
-            year_map = {applicable_years[0]: alloc_days}
+                pool_cap = sum(calendar_year_capacity(yr) for yr in applicable_years)
+                if alloc_days > pool_cap:
+                    return (
+                        None,
+                        None,
+                        f"Resource #{idx} ({emp.clean_name or emp.name}): {alloc_days:g} allocated days exceeds "
+                        f"combined calendar capacity ({pool_cap} days)."
+                    )
+                clean_year_map = {}
+            else:
+                year_map = {applicable_years[0]: alloc_days}
+                clean_year_map = {applicable_years[0]: alloc_days}
         else:
             invalid_years = [yr for yr, yv in year_map.items() if yv > 0 and yr not in app_years_set]
             if invalid_years:
@@ -14462,10 +14467,9 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
                     f"Resource #{idx} ({emp.clean_name or emp.name}): Sum of year-wise allocations ({year_sum:g} days) "
                     f"must equal total Allocated Engagement Days ({alloc_days:g} days)."
                 )
-
-        clean_year_map = {int(yr): round(float(val), 2) for yr, val in sorted(year_map.items()) if float(val or 0) > 0}
-        if not clean_year_map:
-            return None, None, f"Resource #{idx} ({emp.clean_name or emp.name}): At least one calendar year must have > 0 allocated days."
+            clean_year_map = {int(yr): round(float(val), 2) for yr, val in sorted(year_map.items()) if float(val or 0) > 0}
+            if not clean_year_map:
+                return None, None, f"Resource #{idx} ({emp.clean_name or emp.name}): At least one calendar year must have > 0 allocated days."
 
         for yr, ydays in clean_year_map.items():
             cap = calendar_year_capacity(yr)
@@ -14499,13 +14503,18 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
             'allocated_days': 0.0,
             'tasks': [],
             'year_map': defaultdict(float),
+            'auto_years': sorted(applicable_years),
+            'needs_auto_year_distribution': False,
         })
         agg['allocated_days'] = round(agg['allocated_days'] + alloc_days, 2)
         for t in clean_tasks:
             if t not in agg['tasks']:
                 agg['tasks'].append(t)
-        for yr, ydays in clean_year_map.items():
-            agg['year_map'][yr] = round(agg['year_map'][yr] + ydays, 2)
+        if clean_year_map:
+            for yr, ydays in clean_year_map.items():
+                agg['year_map'][yr] = round(agg['year_map'][yr] + ydays, 2)
+        else:
+            agg['needs_auto_year_distribution'] = True
 
     return normalized_rows, merged_by_emp, None
 
@@ -14705,13 +14714,70 @@ def _validate_and_sync_job_card_allocations(indent, jc, normalized_rows, merged_
     all_requested_years = sorted({
         yr
         for agg in merged_by_emp.values()
-        for yr in agg['year_map'].keys()
+        for yr in (list(agg['year_map'].keys()) + list(agg.get('auto_years') or []))
     })
     cap_snapshot = get_batch_employee_calendar_capacity(
         list(merged_by_emp.keys()),
         years=all_requested_years,
         exclude_job_card_id=jc.id,
     )
+
+    # Resolve any PM allocations without explicit year breakdown using capacity-aware water-fill
+    for eid, agg in merged_by_emp.items():
+        if not agg.get('needs_auto_year_distribution'):
+            continue
+        emp = agg['employee']
+        emp_name = emp.clean_name or emp.name
+        emp_cap = cap_snapshot.get(eid, {}).get('years', {})
+        yrs = sorted(agg.get('auto_years') or all_requested_years)
+        explicit_used = {int(yr): round(float(d or 0), 2) for yr, d in agg['year_map'].items()}
+
+        headroom = {}
+        for yr in yrs:
+            y_info = emp_cap.get(yr, {'annual_capacity': calendar_year_capacity(yr), 'occupied_days': 0.0})
+            ann_cap = y_info['annual_capacity']
+            prev_occ = round(float(y_info['occupied_days'] or 0.0), 2)
+            headroom[yr] = round(max(0.0, ann_cap - prev_occ - explicit_used.get(yr, 0.0)), 2)
+
+        total_free = round(sum(headroom.values()), 2)
+        needed = round(float(agg['allocated_days'] or 0.0) - sum(explicit_used.values()), 2)
+        if needed > total_free + 1e-4:
+            return None, (
+                f"Over-Allocation Blocked for {emp_name}: "
+                f"Available Days = {total_free:g} days, Requested = {needed:g} days "
+                f"(Exceeds remaining capacity by {needed - total_free:g} days)."
+            )
+
+        rem = needed
+        auto_split = {}
+        for yr in yrs:
+            if rem <= 1e-4:
+                break
+            take = round(min(rem, headroom.get(yr, 0.0)), 2)
+            if take > 0:
+                agg['year_map'][yr] = round(agg['year_map'].get(yr, 0.0) + take, 2)
+                auto_split[yr] = take
+                rem = round(rem - take, 2)
+
+        # Backfill normalized_rows for any rows belonging to this employee that lacked year_allocations
+        unfilled_rows = [r for r in normalized_rows if int(r.get('employee_id') or 0) == eid and not r.get('year_allocations')]
+        if unfilled_rows:
+            rem_pool = dict(auto_split)
+            for idx_u, row_u in enumerate(unfilled_rows):
+                if idx_u == len(unfilled_rows) - 1:
+                    row_u['year_allocations'] = {str(y): round(v, 2) for y, v in sorted(rem_pool.items()) if v > 0}
+                else:
+                    need_r = round(float(row_u.get('allocated_days') or 0), 2)
+                    r_map = {}
+                    for y in sorted(rem_pool.keys()):
+                        if need_r <= 1e-4:
+                            break
+                        take_r = round(min(need_r, rem_pool[y]), 2)
+                        if take_r > 0:
+                            r_map[str(y)] = take_r
+                            rem_pool[y] = round(rem_pool[y] - take_r, 2)
+                            need_r = round(need_r - take_r, 2)
+                    row_u['year_allocations'] = r_map
 
     # Enforce cumulative calendar-year capacity across all projects before persisting
     for eid, agg in merged_by_emp.items():

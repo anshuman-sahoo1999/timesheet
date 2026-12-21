@@ -2464,6 +2464,60 @@ def sync_daily_to_weekly_approval(daily_entries, approver, new_status, approval_
                         )
 
 
+def _build_workforce_summary_metrics(rows, target_year, ann_cap):
+    """Build mutually exclusive executive capacity summary metrics for a workforce slice."""
+    total_cnt = len(rows)
+    total_occ = round(sum(float(r.get('occupied_days') or 0.0) for r in rows), 1)
+    total_cap = int(sum(int(r.get('annual_capacity') or ann_cap) for r in rows))
+    unassigned_cnt = sum(1 for r in rows if float(r.get('occupied_days') or 0.0) <= 0)
+    over_cnt = sum(1 for r in rows if r.get('is_over_allocated'))
+    high_load_cnt = sum(
+        1 for r in rows
+        if not r.get('is_over_allocated')
+        and (float(r.get('utilization_pct') or 0.0) >= 85.0 or (float(r.get('occupied_days') or 0.0) > 0 and float(r.get('available_days') or 0.0) <= 0))
+    )
+    partially_booked_cnt = total_cnt - unassigned_cnt - high_load_cnt - over_cnt
+    allocated_cnt = total_cnt - unassigned_cnt
+    near_cap_cnt = sum(
+        1 for r in rows
+        if not r.get('is_over_allocated')
+        and float(r.get('utilization_pct') or 0.0) >= 85.0
+        and float(r.get('available_days') or 0.0) > 0
+    )
+    full_cnt = sum(
+        1 for r in rows
+        if not r.get('is_over_allocated') and float(r.get('available_days') or 0.0) <= 0
+    )
+    allocated_pcts = [float(r.get('utilization_pct') or 0.0) for r in rows if float(r.get('occupied_days') or 0.0) > 0]
+    avg_load_allocated_pct = round(sum(allocated_pcts) / len(allocated_pcts), 1) if allocated_pcts else 0.0
+    avg_days_allocated_staff = round(total_occ / allocated_cnt, 1) if allocated_cnt > 0 else 0.0
+
+    return {
+        'calendar_year': target_year,
+        'annual_capacity_per_employee': ann_cap,
+        'total': total_cnt,
+        'total_annual_capacity': total_cap,
+        'total_occupied_days': total_occ,
+        'total_available_days': round(total_cap - total_occ, 1),
+        'overall_utilization_pct': round((total_occ / total_cap) * 100.0, 1) if total_cap > 0 else 0.0,
+        'allocated_count': allocated_cnt,
+        'unassigned_count': unassigned_cnt,
+        'partially_booked_count': partially_booked_cnt,
+        'high_load_count': high_load_cnt,
+        'high_load_or_over': high_load_cnt + over_cnt,
+        'allocated_headcount_pct': round((allocated_cnt / total_cnt) * 100.0, 1) if total_cnt > 0 else 0.0,
+        'avg_load_allocated_pct': avg_load_allocated_pct,
+        'avg_days_allocated_staff': avg_days_allocated_staff,
+        'active_mappings_total': sum(int(r.get('active_projects') or 0) for r in rows),
+        'idle': unassigned_cnt,
+        'working': partially_booked_cnt + near_cap_cnt,
+        'near_capacity': near_cap_cnt,
+        'fully_allocated': full_cnt,
+        'over_occupied': over_cnt,
+        'available': total_cnt - over_cnt - full_cnt,
+    }
+
+
 def compute_workforce_utilization(employees, projects, calendar_year=None, project_id_filter=None):
     """
     Compute cumulative Calendar-Year Resource Capacity & Utilization (365/366 days/year)
@@ -2494,15 +2548,6 @@ def compute_workforce_utilization(employees, projects, calendar_year=None, proje
                     emp_projects_map[alloc.employee_id][p.id] = p
 
     results = []
-    idle_count = 0
-    working_count = 0
-    near_capacity_count = 0
-    fully_allocated_count = 0
-    over_occupied_count = 0
-    available_count = 0
-    total_occ_all = 0.0
-    total_cap_all = 0
-    active_mappings_total = 0
 
     for emp in employees:
         c_data = cap_batch.get(emp.id, {})
@@ -2537,35 +2582,34 @@ def compute_workforce_utilization(employees, projects, calendar_year=None, proje
 
         if is_over:
             status = 'Over-allocated'
+            capacity_label = 'Over Cap'
+            status_bucket = 'Over-allocated'
             available_to_work = False
-            over_occupied_count += 1
         elif occ_days <= 0:
             status = 'Idle'
+            capacity_label = 'Unassigned'
+            status_bucket = 'Unassigned'
             available_to_work = True
-            idle_count += 1
         elif avail_days <= 0:
             status = 'Fully Allocated'
+            capacity_label = 'Full (100%)'
+            status_bucket = 'High Load'
             available_to_work = False
-            fully_allocated_count += 1
         elif util_pct >= 85.0:
             status = 'Working'
+            capacity_label = 'High Load'
+            status_bucket = 'High Load'
             available_to_work = True
-            working_count += 1
-            near_capacity_count += 1
         else:
             status = 'Working'
+            capacity_label = 'Partially Booked'
+            status_bucket = 'Partially Booked'
             available_to_work = True
-            working_count += 1
 
-        if available_to_work:
-            available_count += 1
+        year_active_mappings = int(y_info.get('active_project_count', 0))
+        all_years_active_mappings = c_data.get('active_project_mappings', 0)
 
-        active_mappings = c_data.get('active_project_mappings', 0)
-        total_occ_all += occ_days
-        total_cap_all += ann_cap
-        active_mappings_total += active_mappings
-
-        # Multi-year summary list (only years with >0 allocation or target year)
+        # Multi-year summary list (used inside detail drilldown modal)
         yr_summary = [
             {
                 'year': yrow['year'],
@@ -2577,6 +2621,10 @@ def compute_workforce_utilization(employees, projects, calendar_year=None, proje
             }
             for yrow in (c_data.get('by_year_list') or [])
             if yrow['occupied_days'] > 0 or yrow['year'] == target_year
+        ]
+        future_full_years = [
+            yrow['year'] for yrow in yr_summary
+            if yrow['year'] != target_year and yrow['occupied_days'] >= yrow['annual_capacity']
         ]
 
         results.append({
@@ -2600,15 +2648,18 @@ def compute_workforce_utilization(employees, projects, calendar_year=None, proje
             'utilization_pct': util_pct,
             'is_over_allocated': is_over,
             'over_allocated_by': round(occ_days - ann_cap, 2) if is_over else 0.0,
-            'capacity_status': y_info['status'],
+            'capacity_status': capacity_label,
+            'status_bucket': status_bucket,
             'assigned_projects': len(assigned_projects),
-            'active_projects': active_mappings,
+            'active_projects': year_active_mappings,
+            'all_years_active_mappings': all_years_active_mappings,
+            'future_full_years': future_full_years,
             'active_project_names': [p['project_name'] for p in proj_history if p.get('is_active_mapping')],
             'project_history': proj_history,
             'year_projects': y_info.get('projects', []),
             'year_summary': yr_summary,
             'pending_pm_projects': c_data.get('pending_pm_projects', []),
-            'max_overlaps': active_mappings,
+            'max_overlaps': year_active_mappings,
             'ongoing': ongoing,
             'overdue': overdue,
             'completed': completed,
@@ -2617,23 +2668,7 @@ def compute_workforce_utilization(employees, projects, calendar_year=None, proje
             'available_to_work': available_to_work,
         })
 
-    overall_util_pct = round((total_occ_all / total_cap_all) * 100.0, 1) if total_cap_all > 0 else 0.0
-    summary = {
-        'calendar_year': target_year,
-        'annual_capacity_per_employee': ann_cap,
-        'total': len(results),
-        'total_annual_capacity': total_cap_all,
-        'total_occupied_days': round(total_occ_all, 1),
-        'total_available_days': round(total_cap_all - total_occ_all, 1),
-        'overall_utilization_pct': overall_util_pct,
-        'active_mappings_total': active_mappings_total,
-        'idle': idle_count,
-        'working': working_count,
-        'near_capacity': near_capacity_count,
-        'fully_allocated': fully_allocated_count,
-        'over_occupied': over_occupied_count,
-        'available': available_count,
-    }
+    summary = _build_workforce_summary_metrics(results, target_year, ann_cap)
     return results, summary
 
 
@@ -11082,49 +11117,6 @@ def send_monthly_missing_timesheet_reminder():
 
         # Calculate all working days in month up to today
         all_working_days = []
-        for d in range(1, today.day + 1):
-            cur_date = date(today.year, today.month, d)
-            if is_sunday(cur_date):
-                continue
-            if is_second_saturday(cur_date):
-                continue
-            if cur_date in holiday_dates:
-                continue
-            all_working_days.append(cur_date)
-
-        month_name = today.strftime('%B %Y')
-
-        for emp in employees:
-            if not emp.email or '@' not in emp.email:
-                continue
-
-            submitted = db.session.query(Timesheet.date).filter(
-                Timesheet.employee_id == emp.id,
-                db.extract('year', Timesheet.date) == today.year,
-                db.extract('month', Timesheet.date) == today.month
-            ).distinct().all()
-            submitted_set = {s[0] for s in submitted if s[0]}
-
-            missed_dates = [d for d in all_working_days if d not in submitted_set]
-
-            if not missed_dates:
-                continue
-
-            formatted_missed = [d.strftime('%d-%b-%Y (%A)') for d in missed_dates]
-            missed_list_html = "".join([f"<li style='margin-bottom: 4px;'><b>{d_str}</b></li>" for d_str in formatted_missed])
-
-            subject = f"Action Required: Missed Timesheet Entries for {month_name}"
-            body = f"""
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #fca5a5; border-radius: 8px; background-color: #fffaf0;">
-                <h2 style="color: #dc2626; margin-top: 0;">Missing Timesheet Notification</h2>
-                <p>Dear <b>{emp.name}</b>,</p>
-                <p>Today is the final day of <b>{month_name}</b>. Our records show that you have <b>{len(missed_dates)}</b> unsubmitted working day(s) for this month:</p>
-                <div style="background: #ffffff; border: 1px solid #fed7aa; border-radius: 6px; padding: 12px 18px; margin: 15px 0;">
-                    <ul style="margin: 0; padding-left: 20px; color: #9a3412;">
-                        {missed_list_html}
-                    </ul>
-                </div>
-                <p>Please log in to DayLog and submit your timesheets for the dates listed above to ensure accurate payroll and monthly project progress reporting.</p>
                 <div style="text-align: center; margin: 25px 0;">
                     <a href="https://pmstimesheet.vercel.app/login" style="background-color: #dc2626; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Submit Missed Timesheets</a>
                 </div>
@@ -13466,6 +13458,14 @@ def api_resource_utilization():
     rows, summary = compute_workforce_utilization(
         employees, projects, calendar_year=cal_year, project_id_filter=project_id
     )
+    pill_counts = {
+        'total': summary['total'],
+        'allocated_count': summary['allocated_count'],
+        'unassigned_count': summary['unassigned_count'],
+        'partially_booked_count': summary['partially_booked_count'],
+        'high_load_count': summary['high_load_count'],
+        'over_occupied': summary['over_occupied'],
+    }
 
     if status_filter:
         sf_low = status_filter.lower()
@@ -13473,32 +13473,24 @@ def api_resource_utilization():
         for r in rows:
             if sf_low in ('available', 'available to work') and r['available_to_work']:
                 filtered_rows.append(r)
-            elif sf_low == 'idle' and r['occupied_days'] <= 0:
+            elif sf_low in ('unassigned', 'idle') and r['occupied_days'] <= 0:
                 filtered_rows.append(r)
-            elif sf_low in ('partially utilized', 'partial') and 0 < r['occupied_days'] < r['annual_capacity'] and r['utilization_pct'] < 85:
+            elif sf_low == 'allocated' and r['occupied_days'] > 0:
+                filtered_rows.append(r)
+            elif sf_low in ('partially booked', 'partially utilized', 'partial') and 0 < r['occupied_days'] and r['utilization_pct'] < 85 and not r['is_over_allocated']:
+                filtered_rows.append(r)
+            elif sf_low in ('high load', 'high_load') and r['utilization_pct'] >= 85 and not r['is_over_allocated']:
                 filtered_rows.append(r)
             elif sf_low in ('near capacity', 'high utilization') and r['utilization_pct'] >= 85 and not r['is_over_allocated'] and r['available_days'] > 0:
                 filtered_rows.append(r)
             elif sf_low == 'fully allocated' and not r['is_over_allocated'] and r['occupied_days'] >= r['annual_capacity']:
                 filtered_rows.append(r)
-            elif sf_low in ('over-allocated', 'over occupied', 'over_allocated') and r['is_over_allocated']:
+            elif sf_low in ('over-allocated', 'over occupied', 'over_allocated', 'over cap') and r['is_over_allocated']:
                 filtered_rows.append(r)
             elif sf_low == 'working' and r['occupied_days'] > 0 and not r['is_over_allocated']:
                 filtered_rows.append(r)
         rows = filtered_rows
-        # Recompute KPI summary for status-filtered subset
-        tot_cap = sum(r['annual_capacity'] for r in rows)
-        tot_occ = round(sum(r['occupied_days'] for r in rows), 1)
-        summary = {
-            **summary,
-            'total': len(rows),
-            'total_annual_capacity': tot_cap,
-            'total_occupied_days': tot_occ,
-            'total_available_days': round(tot_cap - tot_occ, 1),
-            'overall_utilization_pct': round((tot_occ / tot_cap) * 100.0, 1) if tot_cap > 0 else 0.0,
-            'active_mappings_total': sum(r['active_projects'] for r in rows),
-            'over_occupied': sum(1 for r in rows if r['is_over_allocated']),
-        }
+        summary = _build_workforce_summary_metrics(rows, cal_year, calendar_year_capacity(cal_year))
 
     # Serialize Department object safely
     serial_rows = []
@@ -13511,6 +13503,7 @@ def api_resource_utilization():
         'success': True,
         'calendar_year': cal_year,
         'summary': summary,
+        'pill_counts': pill_counts,
         'rows': serial_rows,
     })
 

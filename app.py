@@ -14459,54 +14459,76 @@ def _resolve_project_slot_bounds(indent=None, jc=None, start_date=None, end_date
     return s, e, slot_days
 
 
-def _distribute_days_by_month_in_year(span_start, span_end, year, year_days):
-    """Split allocated days for a single calendar year across overlapped calendar months (1..12), preserving sum."""
-    year = int(year)
-    yr_total = round(float(year_days or 0), 2)
-    cy_s = date(year, 1, 1)
-    cy_e = date(year, 12, 31)
-    s = max(span_start, cy_s) if span_start else cy_s
-    e = min(span_end, cy_e) if span_end else cy_e
-    if e < s:
-        s, e = cy_s, cy_e
+def _window_in_hand_stats(span_start, span_end, today_ref):
+    """Return (inclusive_days, days_ahead, is_past) remaining from today_ref inside [span_start, span_end]."""
+    if not span_start or not span_end or span_end < today_ref:
+        return 0, 0, True
+    eff_start = max(span_start, today_ref)
+    incl = (span_end - eff_start).days + 1
+    ahead = (span_end - eff_start).days if eff_start == today_ref else incl
+    return incl, ahead, False
 
-    month_spans = []
-    for mo in range(1, 13):
-        last_d = calendar.monthrange(year, mo)[1]
-        ms = date(year, mo, 1)
-        me = date(year, mo, last_d)
-        ov_s = max(s, ms)
-        ov_e = min(e, me)
-        if ov_s <= ov_e:
-            month_spans.append((mo, (ov_e - ov_s).days + 1))
 
-    if not month_spans or yr_total <= 0:
-        return {}
+def _load_timesheet_month_consumption(emp_ids, today_ref):
+    """
+    Aggregate actual logged workdays (hours_worked / 8.0) per (employee, year, month, project)
+    from non-Rejected, non-Leave Timesheet entries. Never invents synthetic monthly splits.
+    """
+    if not emp_ids:
+        return {}, {}, {}
 
-    total_span = sum(d for _, d in month_spans) or 1
-    is_int = abs(yr_total - round(yr_total)) < 1e-6
-    unit = 1.0 if is_int else 0.01
-    target_units = int(round(yr_total / unit))
+    rows = (
+        db.session.query(Timesheet, JobIndent)
+        .outerjoin(JobIndent, Timesheet.project_id == JobIndent.id)
+        .filter(
+            Timesheet.employee_id.in_(emp_ids),
+            or_(Timesheet.status.is_(None), func.lower(Timesheet.status) != 'rejected'),
+        )
+        .all()
+    )
 
-    raw_shares = [(mo, (sp_d / total_span) * target_units) for mo, sp_d in month_spans]
-    floored = {mo: int(val) for mo, val in raw_shares}
-    remainder = target_units - sum(floored.values())
-    rem_sorted = sorted(raw_shares, key=lambda x: (x[1] - int(x[1])), reverse=True)
-    idx = 0
-    while remainder > 0 and rem_sorted:
-        mo = rem_sorted[idx % len(rem_sorted)][0]
-        floored[mo] += 1
-        remainder -= 1
-        idx += 1
-    return {mo: round(cnt * unit, 2) for mo, cnt in floored.items() if cnt > 0}
+    by_emp_ym_proj = defaultdict(dict)
+    post_today_by_emp_ym = defaultdict(float)
+    post_today_by_emp_yr = defaultdict(float)
+
+    for ts, ts_ind in rows:
+        if not ts.date:
+            continue
+        raw_pname = (ts_ind.project_name if ts_ind else ts.project_name) or 'General'
+        pname_low = raw_pname.strip().lower()
+        pdesc_low = (ts.progress_description or '').strip().lower()
+        if pname_low in ('leave', 'on leave', 'casual leave', 'sick leave', 'earned leave') or pdesc_low in ('leave', 'on leave'):
+            continue
+        days_val = float(ts.hours_worked or 0.0) / 8.0
+        if days_val <= 0:
+            continue
+
+        eid = ts.employee_id
+        yr = ts.date.year
+        mo = ts.date.month
+        proj_key = ts.project_id if ts.project_id else f"name:{pname_low}"
+        slot = by_emp_ym_proj[(eid, yr, mo)].setdefault(proj_key, {
+            'project_id': ts.project_id,
+            'project_name': raw_pname,
+            'file_number': ts_ind.file_number if ts_ind else raw_pname,
+            'days': 0.0,
+        })
+        slot['days'] = round(slot['days'] + days_val, 2)
+
+        if ts.date >= today_ref:
+            post_today_by_emp_ym[(eid, yr, mo)] = round(post_today_by_emp_ym[(eid, yr, mo)] + days_val, 2)
+            post_today_by_emp_yr[(eid, yr)] = round(post_today_by_emp_yr[(eid, yr)] + days_val, 2)
+
+    return by_emp_ym_proj, post_today_by_emp_ym, post_today_by_emp_yr
 
 
 def compute_job_card_resource_availability(indent, jc, project_start, project_end, resources_raw):
     """
-    Compute live backend project-slot availability, year-wise (365/366) consumed & balance,
-    and month-wise (Jan..Dec) consumed & balance for every resource row / employee on a Job Card.
+    Compute live backend project-slot availability, year-wise (365/366) capacity & balance,
+    and actual Timesheet-driven month-wise consumption (without synthetic pre-defined month splits).
     """
     _ensure_resource_allocation_tables(run_backfill=True)
+    today_ist = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
     slot_s, slot_e, slot_days = _resolve_project_slot_bounds(indent, jc, project_start, project_end)
     applicable_years = _project_applicable_calendar_years(indent, jc, slot_s, slot_e)
     slot_year_splits = _split_span_by_calendar_year(slot_s, slot_e)
@@ -14541,43 +14563,8 @@ def compute_job_card_resource_availability(indent, jc, project_start, project_en
     excl_jc_id = jc.id if jc else None
     batch = get_batch_employee_calendar_capacity(emp_ids_ordered, years=applicable_years, exclude_job_card_id=excl_jc_id) if emp_ids_ordered else {}
     emp_objs = {e.id: e for e in Employee.query.filter(Employee.id.in_(emp_ids_ordered)).all()} if emp_ids_ordered else {}
-
-    alloc_rows = []
-    if emp_ids_ordered:
-        q = (
-            db.session.query(EmployeeResourceAllocationYear, EmployeeResourceAllocation, JobCard, JobIndent)
-            .join(EmployeeResourceAllocation, EmployeeResourceAllocationYear.allocation_id == EmployeeResourceAllocation.id)
-            .join(JobCard, EmployeeResourceAllocation.job_card_id == JobCard.id)
-            .join(JobIndent, EmployeeResourceAllocation.job_indent_id == JobIndent.id)
-            .filter(
-                EmployeeResourceAllocation.employee_id.in_(emp_ids_ordered),
-                EmployeeResourceAllocation.status == 'Committed',
-                JobIndent.status.notin_(['Rejected', 'Cancelled']),
-                JobCard.status.in_(['Submitted', 'Approved']),
-            )
-        )
-        if excl_jc_id:
-            q = q.filter(EmployeeResourceAllocation.job_card_id != int(excl_jc_id))
-        alloc_rows = q.all()
-
-    prev_month_map = defaultdict(lambda: defaultdict(float))
-    prev_month_projs = defaultdict(lambda: defaultdict(list))
-    for yr_row, alloc, a_jc, a_ind in alloc_rows:
-        eid = alloc.employee_id
-        yr = int(yr_row.calendar_year)
-        ydays = round(float(yr_row.allocated_days or 0), 2)
-        if ydays <= 0:
-            continue
-        p_s = a_jc.actual_start_date or a_jc.project_start_date or a_ind.contract_start_date
-        p_e = a_jc.actual_end_date or a_jc.project_end_date or a_ind.contract_end_date
-        m_splits = _distribute_days_by_month_in_year(p_s, p_e, yr, ydays)
-        for mo, mdays in m_splits.items():
-            prev_month_map[(eid, yr)][mo] = round(prev_month_map[(eid, yr)][mo] + mdays, 2)
-            prev_month_projs[(eid, yr)][mo].append({
-                'project_name': a_ind.project_name,
-                'file_number': a_ind.file_number,
-                'days': mdays,
-            })
+    ts_by_ym_proj, post_today_ym, post_today_yr = _load_timesheet_month_consumption(emp_ids_ordered, today_ist)
+    indent_name_low = (indent.project_name or '').strip().lower()
 
     employees_out = {}
     for eid in emp_ids_ordered:
@@ -14620,6 +14607,7 @@ def compute_job_card_resource_availability(indent, jc, project_start, project_en
         max_bookable_total = round(min(float(eff_slot_days), max(0.0, max_by_years)), 2)
         year_breakdown = []
         min_rem_after = None
+        actual_logged_total = 0.0
 
         for yr in all_years_for_emp:
             yi = yrs_dict.get(yr, {'annual_capacity': calendar_year_capacity(yr), 'occupied_days': 0.0})
@@ -14638,26 +14626,74 @@ def compute_job_card_resource_availability(indent, jc, project_start, project_en
                 limiting_yr_cap = ann_cap
                 limiting_yr_bal = bal
 
-            cur_months = _distribute_days_by_month_in_year(slot_s, slot_e, yr, cur_share) if cur_share > 0 else {}
+            yr_in_hand_incl, yr_in_hand_ahead, yr_is_past = _window_in_hand_stats(date(yr, 1, 1), date(yr, 12, 31), today_ist)
+            yr_post_logged = round(float(post_today_yr.get((eid, yr), 0.0)), 2)
+            yr_rem_in_hand_incl = 0.0 if yr_is_past else round(max(0.0, yr_in_hand_incl - yr_post_logged), 2)
+            yr_rem_in_hand_ahead = 0.0 if yr_is_past else round(max(0.0, yr_in_hand_ahead - yr_post_logged), 2)
+
+            yr_ts_prev = 0.0
+            yr_ts_cur = 0.0
             months_list = []
             for mo in range(1, 13):
                 cal_m_days = calendar.monthrange(yr, mo)[1]
-                prev_m = round(prev_month_map[(eid, yr)].get(mo, 0.0), 2)
-                cur_m = round(cur_months.get(mo, 0.0), 2)
+                ms = date(yr, mo, 1)
+                me = date(yr, mo, cal_m_days)
+                m_in_hand_incl, m_in_hand_ahead, m_is_past = _window_in_hand_stats(ms, me, today_ist)
+                slot_ov_m = max(0, (min(slot_e, me) - max(slot_s, ms)).days + 1) if (slot_s and slot_e and slot_s <= me and slot_e >= ms) else 0
+
+                proj_map_m = ts_by_ym_proj.get((eid, yr, mo), {})
+                prev_m = 0.0
+                cur_m = 0.0
+                projs_m = []
+                for p_entry in proj_map_m.values():
+                    p_days = round(float(p_entry['days'] or 0.0), 2)
+                    if p_days <= 0:
+                        continue
+                    is_this_proj = (
+                        p_entry.get('project_id') == indent.id
+                        or (not p_entry.get('project_id') and (p_entry.get('project_name') or '').strip().lower() == indent_name_low)
+                    )
+                    if is_this_proj:
+                        cur_m = round(cur_m + p_days, 2)
+                        projs_m.append({
+                            'project_name': indent.project_name,
+                            'file_number': f"{indent.file_number} (This)",
+                            'days': p_days,
+                        })
+                    else:
+                        prev_m = round(prev_m + p_days, 2)
+                        projs_m.append({
+                            'project_name': p_entry['project_name'],
+                            'file_number': p_entry['file_number'],
+                            'days': p_days,
+                        })
+
+                yr_ts_prev = round(yr_ts_prev + prev_m, 2)
+                yr_ts_cur = round(yr_ts_cur + cur_m, 2)
                 tot_m = round(prev_m + cur_m, 2)
-                bal_m = round(cal_m_days - tot_m, 2)
-                projs_m = list(prev_month_projs[(eid, yr)].get(mo, []))
-                if cur_m > 0:
-                    projs_m.append({
-                        'project_name': indent.project_name,
-                        'file_number': f"{indent.file_number} (This)",
-                        'days': cur_m,
-                    })
+                m_post_logged = round(float(post_today_ym.get((eid, yr, mo), 0.0)), 2)
+                rem_m_incl = 0.0 if m_is_past else round(max(0.0, m_in_hand_incl - m_post_logged), 2)
+                rem_m_ahead = 0.0 if m_is_past else round(max(0.0, m_in_hand_ahead - m_post_logged), 2)
+                is_current_month = (yr == today_ist.year and mo == today_ist.month)
+                if m_is_past:
+                    bal_m = 0.0
+                elif is_current_month:
+                    bal_m = rem_m_incl
+                else:
+                    bal_m = round(max(0.0, cal_m_days - tot_m), 2)
+
                 months_list.append({
                     'month': mo,
                     'month_name': calendar.month_name[mo],
                     'month_short': calendar.month_abbr[mo],
                     'calendar_days': cal_m_days,
+                    'slot_days_in_month': slot_ov_m,
+                    'in_hand_days': m_in_hand_incl,
+                    'in_hand_ahead': m_in_hand_ahead,
+                    'remaining_in_hand_incl': rem_m_incl,
+                    'remaining_in_hand_ahead': rem_m_ahead,
+                    'is_past_month': m_is_past,
+                    'is_current_month': is_current_month,
                     'prev_consumed': prev_m,
                     'current_project_share': cur_m,
                     'total_consumed': tot_m,
@@ -14665,15 +14701,25 @@ def compute_job_card_resource_availability(indent, jc, project_start, project_en
                     'projects': projs_m,
                 })
 
+            actual_logged_total = round(actual_logged_total + yr_ts_cur, 2)
             slot_yr_d = int(slot_days_by_yr.get(yr, 0))
             year_breakdown.append({
                 'year': yr,
                 'is_leap': calendar.isleap(yr),
                 'annual_capacity': ann_cap,
                 'slot_days_in_year': slot_yr_d,
+                'in_hand_days': yr_in_hand_incl,
+                'in_hand_ahead': yr_in_hand_ahead,
+                'remaining_in_hand_incl': yr_rem_in_hand_incl,
+                'remaining_in_hand_ahead': yr_rem_in_hand_ahead,
+                'is_past_year': yr_is_past,
+                'is_current_year': (yr == today_ist.year),
                 'prev_consumed': prev_occ,
                 'current_project_share': cur_share,
                 'total_consumed': tot_occ,
+                'ts_prev_logged': yr_ts_prev,
+                'ts_this_project_logged': yr_ts_cur,
+                'ts_total_logged': round(yr_ts_prev + yr_ts_cur, 2),
                 'balance': bal,
                 'slot_balance_in_year': round(slot_yr_d - cur_share, 2) if slot_yr_d > 0 else 0.0,
                 'is_over': is_yr_over,
@@ -14693,6 +14739,9 @@ def compute_job_card_resource_availability(indent, jc, project_start, project_en
             'employee_name': (emp.clean_name or emp.name) if emp else f'EMP-{eid}',
             'emp_code': (emp.emp_id or '') if emp else '',
             'requested_days': req_days,
+            'actual_logged_days': actual_logged_total,
+            'remaining_planned_days': round(max(0.0, req_days - actual_logged_total), 2),
+            'today_display': today_ist.strftime('%d/%m/%Y'),
             'slot_days': eff_slot_days,
             'slot_start_display': slot_s.strftime('%d/%m/%Y') if slot_s else '',
             'slot_end_display': slot_e.strftime('%d/%m/%Y') if slot_e else '',

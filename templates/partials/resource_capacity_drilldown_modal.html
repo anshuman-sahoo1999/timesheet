@@ -8,7 +8,7 @@
                         <i class="fas fa-calendar-check me-2 text-info"></i>
                         <span id="rcdModalEmpTitle">Employee Capacity Breakdown</span>
                     </h5>
-                    <small class="text-white-50" id="rcdModalSubtitle">Calendar-Year (365/366d) &amp; Month-Wise Consumption</small>
+                    <small class="text-white-50" id="rcdModalSubtitle">Calendar-Year (365/366d) &amp; Month-Wise Timesheet Consumption</small>
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -28,6 +28,10 @@
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    }
+
+    function _fmtRcd(v) {
+        return Number(v || 0).toFixed(2).replace(/\.?0+$/, '') || '0';
     }
 
     function _portalDrilldownModal() {
@@ -68,20 +72,38 @@
             const months = Array.isArray(y.months) ? y.months : [];
             const monthRowsHtml = months.map(m => {
                 const projsTxt = (m.projects || []).map(p =>
-                    `<span class="badge bg-light text-dark border me-1">${_escRcd(p.file_number || p.project_name)}: ${p.days}d</span>`
+                    `<span class="badge bg-light text-dark border me-1">${_escRcd(p.file_number || p.project_name)}: ${_fmtRcd(p.days)}d</span>`
                 ).join('') || '<span class="text-muted small">-</span>';
-                const balCls = m.balance < 0 ? 'text-danger fw-bold' : (m.balance === 0 ? 'text-warning-emphasis fw-bold' : 'text-success fw-bold');
-                const overlapFlag = m.total_consumed > m.calendar_days + 0.01
-                    ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size:0.65rem;">Overlap</span>'
+
+                const inHandHtml = m.is_past_month
+                    ? '<span class="badge bg-light text-muted border">0d (Past)</span>'
+                    : (m.is_current_month
+                        ? `<span class="fw-bold text-dark">${_fmtRcd(m.remaining_in_hand_ahead)}d ahead</span> <small class="text-muted">(${_fmtRcd(m.remaining_in_hand_incl)}d incl.)</small>`
+                        : `<span class="font-monospace">${_fmtRcd(m.calendar_days)}d</span>`);
+
+                let remHtml = '<span class="text-muted small">Elapsed</span>';
+                if (!m.is_past_month) {
+                    if (m.is_current_month) {
+                        remHtml = `<span class="text-success fw-bold">${_fmtRcd(m.remaining_in_hand_ahead)}d ahead</span> <small class="text-muted">(${_fmtRcd(m.remaining_in_hand_incl)}d incl.)</small>`;
+                    } else {
+                        const balCls = m.balance < 0 ? 'text-danger fw-bold' : (m.balance === 0 ? 'text-warning-emphasis fw-bold' : 'text-success fw-bold');
+                        remHtml = `<span class="font-monospace ${balCls}">${_fmtRcd(m.balance)}d</span>`;
+                    }
+                }
+
+                const curMoPill = m.is_current_month
+                    ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:0.65rem;">Current</span>'
                     : '';
+
                 return `
-                    <tr>
-                        <td class="fw-semibold">${_escRcd(m.month_name)}</td>
+                    <tr class="${m.is_current_month ? 'table-info bg-opacity-10' : ''}">
+                        <td class="fw-semibold">${_escRcd(m.month_name)}${curMoPill}</td>
                         <td class="text-center font-monospace">${m.calendar_days}d</td>
-                        <td class="text-center font-monospace">${m.prev_consumed}d</td>
-                        <td class="text-center font-monospace text-primary fw-semibold">${m.current_project_share}d</td>
-                        <td class="text-center font-monospace fw-bold">${m.total_consumed}d${overlapFlag}</td>
-                        <td class="text-center font-monospace ${balCls}">${m.balance}d</td>
+                        <td class="text-center">${inHandHtml}</td>
+                        <td class="text-center font-monospace">${_fmtRcd(m.prev_consumed)}d</td>
+                        <td class="text-center font-monospace text-primary fw-semibold">${_fmtRcd(m.current_project_share)}d</td>
+                        <td class="text-center font-monospace fw-bold">${_fmtRcd(m.total_consumed)}d</td>
+                        <td class="text-center">${remHtml}</td>
                         <td>${projsTxt}</td>
                     </tr>`;
             }).join('');
@@ -91,6 +113,12 @@
                 ? `<span class="badge bg-danger">Over by ${Math.abs(y.balance)}d</span>`
                 : `<span class="badge bg-success-subtle text-success border border-success-subtle">Within Cap</span>`;
 
+            const yrInHandHtml = y.is_past_year
+                ? '<span class="badge bg-light text-muted border">Elapsed</span>'
+                : (y.is_current_year
+                    ? `<span class="fw-bold text-dark font-monospace">${_fmtRcd(y.remaining_in_hand_ahead)}d ahead</span><small class="d-block text-muted">(${_fmtRcd(y.remaining_in_hand_incl)}d incl. today)</small>`
+                    : `<span class="font-monospace">${_fmtRcd(y.remaining_in_hand_incl)}d</span>`);
+
             return `
                 <tr class="${y.is_over ? 'table-danger' : ''}">
                     <td class="fw-bold font-monospace">
@@ -98,25 +126,32 @@
                         ${y.is_leap ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:0.68rem;">Leap Year</span>' : ''}
                     </td>
                     <td class="text-center font-monospace fw-bold">${y.annual_capacity}d</td>
-                    <td class="text-center font-monospace">${y.prev_consumed}d</td>
-                    <td class="text-center font-monospace text-primary fw-bold">${y.current_project_share}d</td>
-                    <td class="text-center font-monospace fw-bold">${y.total_consumed}d</td>
-                    <td class="text-center font-monospace ${yrBalCls}">${y.balance}d ${yrStatusBadge}</td>
+                    <td class="text-center">${yrInHandHtml}</td>
+                    <td class="text-center font-monospace">${_fmtRcd(y.prev_consumed)}d</td>
+                    <td class="text-center font-monospace text-primary fw-bold">
+                        ${_fmtRcd(y.current_project_share)}d
+                        <small class="d-block text-muted fw-normal" style="font-size:0.66rem;">Cap. reserve</small>
+                    </td>
+                    <td class="text-center font-monospace fw-bold">
+                        ${_fmtRcd(y.ts_total_logged || 0)}d
+                        ${(y.ts_this_project_logged || 0) > 0 ? `<small class="d-block text-primary fw-normal" style="font-size:0.66rem;">This: ${_fmtRcd(y.ts_this_project_logged)}d</small>` : ''}
+                    </td>
+                    <td class="text-center font-monospace ${yrBalCls}">${_fmtRcd(y.balance)}d ${yrStatusBadge}</td>
                     <td class="text-center">
                         <button type="button"
                                 id="rcdYearInfoBtn_${empInfo.employee_id}_${y.year}"
                                 class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0 fw-semibold"
                                 onclick="toggleYearMonthBreakdown(${empInfo.employee_id}, ${y.year})"
-                                title="Click to view month-wise consumed & balance for ${y.year}">
+                                title="Click to view Timesheet-based month-wise consumed & remaining days for ${y.year}">
                             <i class="fas fa-circle-info me-1"></i>Months
                         </button>
                     </td>
                 </tr>
                 <tr id="rcdMonthRow_${empInfo.employee_id}_${y.year}" class="d-none bg-light">
-                    <td colspan="7" class="p-3">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="fw-bold small text-dark"><i class="fas fa-calendar-days text-primary me-1"></i>Month-Wise Consumed &amp; Balance (${y.year} &bull; ${y.annual_capacity}d Annual Cap)</span>
-                            <small class="text-muted">Proportional across each project's execution dates</small>
+                    <td colspan="8" class="p-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <span class="fw-bold small text-dark"><i class="fas fa-calendar-days text-primary me-1"></i>Month-Wise Actual Consumption &amp; Remaining Days (${y.year} &bull; ${y.annual_capacity}d Annual Cap)</span>
+                            <small class="text-muted">Planned Total: <strong>${_fmtRcd(empInfo.requested_days)}d</strong> (Not pre-split by month) &bull; Logged in ${y.year} (This Proj): <strong>${_fmtRcd(y.ts_this_project_logged || 0)}d</strong></small>
                         </div>
                         <div class="table-responsive border rounded bg-white">
                             <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.8rem;">
@@ -124,19 +159,23 @@
                                     <tr>
                                         <th>Month</th>
                                         <th class="text-center">Month Days</th>
-                                        <th class="text-center">Prev. Consumed</th>
-                                        <th class="text-center">This Project</th>
-                                        <th class="text-center">Total Consumed</th>
-                                        <th class="text-center">Month Balance</th>
-                                        <th>Mapped Projects</th>
+                                        <th class="text-center">In Hand (From Today)</th>
+                                        <th class="text-center">Prev. Logged (TS)</th>
+                                        <th class="text-center">This Project (TS)</th>
+                                        <th class="text-center">Total Logged (TS)</th>
+                                        <th class="text-center">Remaining</th>
+                                        <th>Logged Projects (TS)</th>
                                     </tr>
                                 </thead>
                                 <tbody>${monthRowsHtml}</tbody>
                             </table>
                         </div>
+                        <small class="text-muted d-block mt-2" style="font-size: 0.72rem;">
+                            Calculated strictly from submitted Timesheet entries (hours &divide; 8). Sundays, 2nd Saturdays &amp; holidays remain disabled at timesheet submission, while annual capacity counts all 365/366 calendar days.
+                        </small>
                     </td>
                 </tr>`;
-        }).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">No calendar year records available.</td></tr>';
+        }).join('') || '<tr><td colspan="8" class="text-center text-muted py-3">No calendar year records available.</td></tr>';
 
         const projRows = (empInfo.project_history || []).map((p, i) => {
             const splitTxt = Object.entries(p.year_breakdown || {}).map(([yr, d]) =>
@@ -154,6 +193,8 @@
         }).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">No other active project allocations.</td></tr>';
 
         const slotBalCls = empInfo.slot_exceeded ? 'text-danger fw-bold' : 'text-success fw-bold';
+        const loggedTotal = Number(empInfo.actual_logged_days || 0);
+        const remPlan = Number(empInfo.remaining_planned_days != null ? empInfo.remaining_planned_days : (empInfo.requested_days || 0));
         document.getElementById('rcdModalBody').innerHTML = `
             <div class="row g-3 mb-4">
                 <div class="col-6 col-md-3">
@@ -164,27 +205,28 @@
                 </div>
                 <div class="col-6 col-md-3">
                     <div class="p-3 rounded border bg-light h-100">
-                        <div class="text-muted small fw-semibold">Allocated (This Project)</div>
-                        <div class="fs-5 fw-bold font-monospace text-primary">${empInfo.requested_days || 0} days</div>
+                        <div class="text-muted small fw-semibold">Planned (This Project)</div>
+                        <div class="fs-5 fw-bold font-monospace text-primary">${_fmtRcd(empInfo.requested_days)} days</div>
+                        <small class="text-muted">${_fmtRcd(loggedTotal)}d logged &bull; ${_fmtRcd(remPlan)}d remaining</small>
                     </div>
                 </div>
                 <div class="col-6 col-md-3">
                     <div class="p-3 rounded border ${empInfo.slot_exceeded ? 'border-danger bg-danger-subtle' : 'bg-light'} h-100">
                         <div class="text-muted small fw-semibold">Project Slot Balance</div>
-                        <div class="fs-5 font-monospace ${slotBalCls}">${empInfo.slot_balance} days</div>
+                        <div class="fs-5 font-monospace ${slotBalCls}">${_fmtRcd(empInfo.slot_balance)} days</div>
                     </div>
                 </div>
                 <div class="col-6 col-md-3">
                     <div class="p-3 rounded border ${empInfo.is_over_allocated ? 'border-danger bg-danger-subtle' : 'border-success bg-success-subtle'} h-100">
                         <div class="text-muted small fw-semibold">Max Additional Allowed</div>
-                        <div class="fs-5 fw-bold font-monospace ${empInfo.is_over_allocated ? 'text-danger' : 'text-success'}">${empInfo.available_days} days</div>
+                        <div class="fs-5 fw-bold font-monospace ${empInfo.is_over_allocated ? 'text-danger' : 'text-success'}">${_fmtRcd(empInfo.available_days)} days</div>
                     </div>
                 </div>
             </div>
 
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <h6 class="fw-bold text-dark mb-0"><i class="fas fa-layer-group text-primary me-1"></i>Year-Wise Consumed &amp; Balance (365 / 366 Days Cap)</h6>
-                <small class="text-muted">Click <strong><i class="fas fa-circle-info"></i> Months</strong> on any year for month-wise breakdown</small>
+                <small class="text-muted">Click <strong><i class="fas fa-circle-info"></i> Months</strong> on any year for Timesheet-based monthly details</small>
             </div>
             <div class="table-responsive border rounded mb-4">
                 <table class="table table-hover align-middle mb-0">
@@ -192,9 +234,10 @@
                         <tr>
                             <th>Calendar Year</th>
                             <th class="text-center">Annual Cap</th>
-                            <th class="text-center">Prev. Consumed</th>
-                            <th class="text-center">This Project</th>
-                            <th class="text-center">Total Consumed</th>
+                            <th class="text-center">In Hand (From Today)</th>
+                            <th class="text-center">Prev. Planned</th>
+                            <th class="text-center">This Project (Plan)</th>
+                            <th class="text-center">Logged (TS)</th>
                             <th class="text-center">Year Balance</th>
                             <th class="text-center">Month-Wise</th>
                         </tr>

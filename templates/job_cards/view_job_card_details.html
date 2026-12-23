@@ -652,6 +652,12 @@
                                         {% for ys in r.year_splits %}
                                         <span class="badge bg-light text-dark border font-monospace me-1">{{ ys.year }}: {{ ys.days }}d</span>
                                         {% endfor %}
+                                    {% elif r.ts_year_splits %}
+                                        {% for ys in r.ts_year_splits %}
+                                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace me-1">{{ ys.year }}: {{ ys.days }}d (TS)</span>
+                                        {% endfor %}
+                                    {% elif r.is_multi_year_unsplit %}
+                                        <span class="badge bg-light text-secondary border font-monospace">Via TS ({{ r.span_years_label }})</span>
                                     {% else %}
                                         <span class="text-muted small">&mdash;</span>
                                     {% endif %}

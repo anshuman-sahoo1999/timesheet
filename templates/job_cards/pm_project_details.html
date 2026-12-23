@@ -2296,7 +2296,9 @@
                         ${badgeHtml}
                     </div>
                     <div class="text-muted font-monospace mt-1" style="font-size: 0.7rem;">
-                        Slot Bal: <strong>${slotBal}/${slotDays}d</strong> &bull; Yr ${empInfo.limiting_year}: <strong>${limBal}/${limCap}d</strong>
+                        Slot Bal: <strong>${slotBal}/${slotDays}d</strong> &bull; ${empInfo.is_multi_year_unsplit
+                            ? `Pool ${empInfo.window_years_label}: <strong>${empInfo.max_bookable_total}d cap</strong>`
+                            : `Yr ${empInfo.limiting_year}: <strong>${limBal}/${limCap}d</strong>`}
                     </div>
                     <div class="progress mt-1" style="height: 4px;">
                         <div class="progress-bar ${barCls}" style="width: ${isOver ? 100 : usedSlotPct}%;"></div>

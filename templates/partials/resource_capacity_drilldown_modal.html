@@ -119,6 +119,10 @@
                     ? `<span class="fw-bold text-dark font-monospace">${_fmtRcd(y.remaining_in_hand_ahead)}d ahead</span><small class="d-block text-muted">(${_fmtRcd(y.remaining_in_hand_incl)}d incl. today)</small>`
                     : `<span class="font-monospace">${_fmtRcd(y.remaining_in_hand_incl)}d</span>`);
 
+            const thisProjCellHtml = y.is_unsplit_multi_year
+                ? `${_fmtRcd(y.ts_this_project_logged || 0)}d<small class="d-block text-muted fw-normal" style="font-size:0.66rem;">Via Timesheet</small>`
+                : `${_fmtRcd(y.current_project_share)}d<small class="d-block text-muted fw-normal" style="font-size:0.66rem;">${y.current_project_share > 0 ? 'Allocated' : 'Timesheet'}</small>`;
+
             return `
                 <tr class="${y.is_over ? 'table-danger' : ''}">
                     <td class="fw-bold font-monospace">
@@ -129,8 +133,7 @@
                     <td class="text-center">${yrInHandHtml}</td>
                     <td class="text-center font-monospace">${_fmtRcd(y.prev_consumed)}d</td>
                     <td class="text-center font-monospace text-primary fw-bold">
-                        ${_fmtRcd(y.current_project_share)}d
-                        <small class="d-block text-muted fw-normal" style="font-size:0.66rem;">Cap. reserve</small>
+                        ${thisProjCellHtml}
                     </td>
                     <td class="text-center font-monospace fw-bold">
                         ${_fmtRcd(y.ts_total_logged || 0)}d
@@ -151,7 +154,7 @@
                     <td colspan="8" class="p-3">
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                             <span class="fw-bold small text-dark"><i class="fas fa-calendar-days text-primary me-1"></i>Month-Wise Actual Consumption &amp; Remaining Days (${y.year} &bull; ${y.annual_capacity}d Annual Cap)</span>
-                            <small class="text-muted">Planned Total: <strong>${_fmtRcd(empInfo.requested_days)}d</strong> (Not pre-split by month) &bull; Logged in ${y.year} (This Proj): <strong>${_fmtRcd(y.ts_this_project_logged || 0)}d</strong></small>
+                            <small class="text-muted">Planned Total: <strong>${_fmtRcd(empInfo.requested_days)}d</strong> (Not pre-split by year or month) &bull; Logged in ${y.year} (This Proj): <strong>${_fmtRcd(y.ts_this_project_logged || 0)}d</strong></small>
                         </div>
                         <div class="table-responsive border rounded bg-white">
                             <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.8rem;">
@@ -179,15 +182,18 @@
 
         const projRows = (empInfo.project_history || []).map((p, i) => {
             const splitTxt = Object.entries(p.year_breakdown || {}).map(([yr, d]) =>
-                `<span class="badge bg-light text-dark border font-monospace me-1">${_escRcd(yr)}: ${d}d</span>`
+                `<span class="badge bg-light text-dark border font-monospace me-1">${_escRcd(yr)}: ${d}d${p.is_unsplit_multi_year ? ' (TS)' : ''}</span>`
             ).join('');
+            const distCell = splitTxt || (p.is_unsplit_multi_year
+                ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Multi-Year (${_escRcd(p.span_years_label || '')}) &bull; Via TS</span>`
+                : '-');
             return `
                 <tr>
                     <td>${i + 1}</td>
                     <td><strong>${_escRcd(p.project_name)}</strong><br><small class="text-muted font-monospace">${_escRcd(p.file_number)}</small></td>
                     <td><span class="badge ${p.role_in_project === 'Project Manager' ? 'bg-primary' : 'bg-secondary'}">${_escRcd(p.role_in_project)}</span></td>
                     <td><span class="badge bg-light text-dark border">${_escRcd(p.job_card_status)}</span></td>
-                    <td>${splitTxt || '-'}</td>
+                    <td>${distCell}</td>
                     <td class="text-end fw-bold font-monospace">${p.total_allocated_days}d</td>
                 </tr>`;
         }).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">No other active project allocations.</td></tr>';
@@ -195,6 +201,12 @@
         const slotBalCls = empInfo.slot_exceeded ? 'text-danger fw-bold' : 'text-success fw-bold';
         const loggedTotal = Number(empInfo.actual_logged_days || 0);
         const remPlan = Number(empInfo.remaining_planned_days != null ? empInfo.remaining_planned_days : (empInfo.requested_days || 0));
+        const multiYearBanner = empInfo.is_multi_year_unsplit
+            ? `<div class="alert alert-info py-2 px-3 small d-flex align-items-center gap-2 mb-3">
+                   <i class="fas fa-circle-info text-primary"></i>
+                   <span>Multi-Year Allocation: <strong>${_fmtRcd(empInfo.requested_days)} days</strong> across <strong>${_escRcd(slotStart)} &ndash; ${_escRcd(slotEnd)}</strong> (${_escRcd(empInfo.window_years_label || '')}) &mdash; <em>Not pre-split by year or month</em>. Year &amp; Month consumption updates from submitted Timesheets.</span>
+               </div>`
+            : '';
         document.getElementById('rcdModalBody').innerHTML = `
             <div class="row g-3 mb-4">
                 <div class="col-6 col-md-3">
@@ -224,6 +236,7 @@
                 </div>
             </div>
 
+            ${multiYearBanner}
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <h6 class="fw-bold text-dark mb-0"><i class="fas fa-layer-group text-primary me-1"></i>Year-Wise Consumed &amp; Balance (365 / 366 Days Cap)</h6>
                 <small class="text-muted">Click <strong><i class="fas fa-circle-info"></i> Months</strong> on any year for Timesheet-based monthly details</small>
@@ -235,8 +248,8 @@
                             <th>Calendar Year</th>
                             <th class="text-center">Annual Cap</th>
                             <th class="text-center">In Hand (From Today)</th>
-                            <th class="text-center">Prev. Planned</th>
-                            <th class="text-center">This Project (Plan)</th>
+                            <th class="text-center">Prev. Consumed</th>
+                            <th class="text-center">This Project</th>
                             <th class="text-center">Logged (TS)</th>
                             <th class="text-center">Year Balance</th>
                             <th class="text-center">Month-Wise</th>

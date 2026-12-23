@@ -547,15 +547,18 @@
 
         const projRows = (emp.project_history || []).map((p, idx) => {
             const yrBadges = Object.entries(p.year_breakdown || {}).map(([yr, d]) =>
-                `<span class="badge bg-light text-dark border font-monospace me-1">${yr}: ${d}d</span>`
+                `<span class="badge bg-light text-dark border font-monospace me-1">${yr}: ${d}d${p.is_unsplit_multi_year ? ' (TS)' : ''}</span>`
             ).join('');
+            const splitCell = yrBadges || (p.is_unsplit_multi_year
+                ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Multi-Year (${_escUtil(p.span_years_label || '')}) &bull; Via TS</span>`
+                : '-');
             return `
                 <tr>
                     <td>${idx + 1}</td>
                     <td><strong>${_escUtil(p.project_name)}</strong><br><small class="text-muted font-monospace">${_escUtil(p.file_number)}</small></td>
                     <td><span class="badge ${p.role_in_project === 'Project Manager' ? 'bg-primary' : 'bg-secondary'}">${_escUtil(p.role_in_project)}</span></td>
                     <td><span class="badge bg-light text-dark border">${_escUtil(p.project_status)}</span> <small class="text-muted">(${_escUtil(p.job_card_status)})</small></td>
-                    <td>${yrBadges || '-'}</td>
+                    <td>${splitCell}</td>
                     <td class="text-end fw-bold font-monospace">${p.total_allocated_days} days</td>
                 </tr>`;
         }).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">No project resource allocations found.</td></tr>';
@@ -571,7 +574,7 @@
             <div class="table-responsive border rounded">
                 <table class="table table-sm table-hover align-middle mb-0">
                     <thead class="table-light">
-                        <tr><th>#</th><th>Project</th><th>Role</th><th>Status</th><th>Year-Wise Split</th><th class="text-end">Total Allocated</th></tr>
+                        <tr><th>#</th><th>Project</th><th>Role</th><th>Status</th><th>Year Breakdown / TS</th><th class="text-end">Total Allocated</th></tr>
                     </thead>
                     <tbody>${projRows}</tbody>
                 </table>

@@ -1077,6 +1077,7 @@ class EmployeeResourceAllocation(db.Model):
     estimated_budget = db.Column(db.Float, default=0.0)
     tasks_json = db.Column(db.Text, nullable=True)
     status = db.Column(db.String(30), nullable=False, default='Draft', index=True)  # Draft, Committed, Released, Cancelled
+    has_explicit_year_split = db.Column(db.Boolean, nullable=False, default=False)
     created_by_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True)
     updated_by_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True)
     cancelled_by_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True)
@@ -1806,6 +1807,8 @@ def _complete_login_session(user, remember=False):
 def _run_one_time_schema_sync():
     if not _TEXT_COLUMNS_MIGRATED:
         _ensure_text_column_migrations()
+    if _RESOURCE_ALLOC_READY_SIG is None:
+        _ensure_resource_allocation_tables(run_backfill=True)
     if getattr(current_user, 'is_authenticated', False) and not session.get('auth_epoch'):
         session['auth_epoch'] = uuid.uuid4().hex[:16]
 
@@ -1814,19 +1817,90 @@ _WORK_CODE_TABLES_READY = False
 _RESOURCE_ALLOC_READY_SIG = None
 
 
+def _cleanup_legacy_multiyear_auto_splits_on_conn(conn):
+    """
+    One-time idempotent migration inside a single DB transaction: remove previously stored
+    synthetic proportional EmployeeResourceAllocationYear rows and JobCard.resources_json year
+    splits on multi-year allocations so Year & Month usage reflects only actual Timesheets.
+    """
+    from sqlalchemy import text as sa_text
+    yr_cnt_rows = conn.execute(sa_text(
+        "SELECT allocation_id, COUNT(*) FROM employee_resource_allocation_year GROUP BY allocation_id"
+    )).fetchall()
+    yr_cnt_map = {int(r[0]): int(r[1]) for r in yr_cnt_rows}
+    if not yr_cnt_map:
+        return
+
+    alloc_rows = conn.execute(sa_text(
+        "SELECT a.id, a.job_card_id, a.has_explicit_year_split, "
+        "jc.actual_start_date, jc.actual_end_date, jc.project_start_date, jc.project_end_date, "
+        "i.contract_start_date, i.contract_end_date, jc.resources_json "
+        "FROM employee_resource_allocation a "
+        "LEFT JOIN job_indent i ON a.job_indent_id = i.id "
+        "LEFT JOIN job_card jc ON a.job_card_id = jc.id"
+    )).fetchall()
+
+    purge_alloc_ids = []
+    touched_jcs = {}
+    for row in alloc_rows:
+        alloc_id = int(row[0])
+        jc_id = row[1]
+        has_explicit = bool(row[2])
+        if has_explicit or alloc_id not in yr_cnt_map:
+            continue
+        s_d = _parse_iso_date_safe(row[3]) or _parse_iso_date_safe(row[5]) or _parse_iso_date_safe(row[7])
+        e_d = _parse_iso_date_safe(row[4]) or _parse_iso_date_safe(row[6]) or _parse_iso_date_safe(row[8])
+        spans_multi = bool(s_d and e_d and s_d.year != e_d.year)
+        if spans_multi or yr_cnt_map[alloc_id] > 1:
+            purge_alloc_ids.append(alloc_id)
+            if jc_id and int(jc_id) not in touched_jcs and row[9]:
+                touched_jcs[int(jc_id)] = row[9]
+
+    if purge_alloc_ids:
+        id_list = ','.join(str(aid) for aid in purge_alloc_ids)
+        conn.execute(sa_text(f"DELETE FROM employee_resource_allocation_year WHERE allocation_id IN ({id_list})"))
+    for jc_id, raw_rj in touched_jcs.items():
+        try:
+            parsed = json.loads(raw_rj)
+            if isinstance(parsed, list):
+                changed_json = False
+                for r_obj in parsed:
+                    if isinstance(r_obj, dict) and r_obj.get('year_allocations'):
+                        r_obj['year_allocations'] = {}
+                        changed_json = True
+                if changed_json:
+                    conn.execute(
+                        sa_text("UPDATE job_card SET resources_json = :rj WHERE id = :jid"),
+                        {'rj': json.dumps(parsed), 'jid': jc_id},
+                    )
+        except Exception:
+            pass
+
+
 def _ensure_resource_allocation_tables(run_backfill=True):
-    """Ensure cumulative resource allocation tables exist and backfill legacy JobCard records once."""
+    """Ensure cumulative resource allocation tables exist, migrate columns, and backfill legacy records once."""
     global _RESOURCE_ALLOC_READY_SIG
     engine_sig = (id(db.engine), str(db.engine.url))
     try:
-        from sqlalchemy import inspect as sa_inspect
+        from sqlalchemy import inspect as sa_inspect, text as sa_text
         inspector = sa_inspect(db.engine)
         has_alloc = inspector.has_table('employee_resource_allocation')
         has_yr = inspector.has_table('employee_resource_allocation_year')
-        if _RESOURCE_ALLOC_READY_SIG == engine_sig and has_alloc and has_yr:
+        existing_cols = {c['name'] for c in inspector.get_columns('employee_resource_allocation')} if has_alloc else set()
+        needs_multiyear_cleanup = has_alloc and ('has_explicit_year_split' not in existing_cols)
+        if _RESOURCE_ALLOC_READY_SIG == engine_sig and has_alloc and has_yr and not needs_multiyear_cleanup:
             return
         EmployeeResourceAllocation.__table__.create(bind=db.engine, checkfirst=True)
         EmployeeResourceAllocationYear.__table__.create(bind=db.engine, checkfirst=True)
+        if needs_multiyear_cleanup:
+            ddl = (
+                'ALTER TABLE employee_resource_allocation ADD COLUMN IF NOT EXISTS has_explicit_year_split BOOLEAN NOT NULL DEFAULT FALSE'
+                if db.engine.dialect.name == 'postgresql'
+                else 'ALTER TABLE employee_resource_allocation ADD COLUMN has_explicit_year_split BOOLEAN NOT NULL DEFAULT FALSE'
+            )
+            with db.engine.begin() as conn:
+                conn.execute(sa_text(ddl))
+                _cleanup_legacy_multiyear_auto_splits_on_conn(conn)
         if run_backfill:
             _backfill_legacy_job_card_allocations()
         _RESOURCE_ALLOC_READY_SIG = engine_sig
@@ -10395,6 +10469,7 @@ def add_task_to_job_card(indent_id):
             existing_alloc.estimated_budget = float(round(daily_rate * new_total_days))
             existing_alloc.tasks_json = json.dumps(tasks_list)
             existing_alloc.status = target_st
+            existing_alloc.has_explicit_year_split = bool(len(applicable_years) > 1 and data.get('year_allocations'))
             existing_alloc.updated_by_id = current_user.id
             EmployeeResourceAllocationYear.query.filter_by(allocation_id=existing_alloc.id).delete()
             for yr, ydays in sorted(merged_yr_map.items()):
@@ -10417,6 +10492,7 @@ def add_task_to_job_card(indent_id):
                 estimated_budget=float(round(daily_rate * new_total_days)),
                 tasks_json=json.dumps([desc]),
                 status=target_st,
+                has_explicit_year_split=bool(len(applicable_years) > 1 and data.get('year_allocations')),
                 created_by_id=current_user.id,
                 updated_by_id=current_user.id,
             )
@@ -15169,11 +15245,14 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
             'allocated_days': 0.0,
             'tasks': [],
             'year_map': defaultdict(float),
+            'has_explicit_year_split': False,
             'slot_s': slot_s,
             'slot_e': slot_e,
             'slot_days': slot_days,
             'applicable_years': applicable_years,
         })
+        if is_multi_year and clean_year_map:
+            agg['has_explicit_year_split'] = True
         agg['allocated_days'] = round(agg['allocated_days'] + alloc_days, 2)
         if slot_days and agg['allocated_days'] > slot_days + 1e-4:
             return (
@@ -15191,6 +15270,7 @@ def _normalize_resource_payload_entries(resources_raw, applicable_years, indent=
     for agg in merged_by_emp.values():
         if agg['year_map'] and abs(sum(agg['year_map'].values()) - agg['allocated_days']) > 0.01:
             agg['year_map'].clear()
+            agg['has_explicit_year_split'] = False
 
     return normalized_rows, merged_by_emp, None
 
@@ -15630,6 +15710,7 @@ def _validate_and_sync_job_card_allocations(indent, jc, normalized_rows, merged_
             alloc.estimated_budget = est_budget
             alloc.tasks_json = tasks_serialized
             alloc.status = target_status
+            alloc.has_explicit_year_split = bool(agg.get('has_explicit_year_split'))
             alloc.updated_by_id = actor_id
             if target_status in ('Draft', 'Committed'):
                 alloc.cancelled_at = None
@@ -15674,6 +15755,7 @@ def _validate_and_sync_job_card_allocations(indent, jc, normalized_rows, merged_
                 estimated_budget=est_budget,
                 tasks_json=tasks_serialized,
                 status=target_status,
+                has_explicit_year_split=bool(agg.get('has_explicit_year_split')),
                 created_by_id=actor_id,
                 updated_by_id=actor_id,
             )

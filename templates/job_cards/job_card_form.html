@@ -360,7 +360,6 @@ document.addEventListener('DOMContentLoaded', function() {
                             onclick="openJcFormCapacityDrilldown(${eid})" title="View Year-Wise & Month-Wise Consumed / Balance">
                         <i class="fas fa-info"></i>
                     </button>
-                    <small class="text-muted ms-1">Slot: ${info.slot_balance}/${info.slot_days}d | ${info.is_multi_year_unsplit ? `Pool ${info.window_years_label}: ${info.max_bookable_total}d cap` : `Yr ${info.limiting_year}: ${info.limiting_year_balance}/${info.limiting_year_cap}d`}</small>
                 </div>`;
         });
     }

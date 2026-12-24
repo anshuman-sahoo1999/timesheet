@@ -39,6 +39,11 @@
 
             <!-- Quick Action & Date Display -->
             <div class="d-flex align-items-center gap-2">
+                {% if is_reporting_manager %}
+                <button type="button" class="btn btn-sm btn-success fw-semibold rounded-pill px-3 shadow-sm" onclick="openManagerAtwModal()">
+                    <i class="fas fa-user-check me-1"></i>Available to Work
+                </button>
+                {% endif %}
                 <div class="text-end d-none d-md-block me-2">
                     <div class="fw-bold text-dark fs-6">{{ today_formatted }}</div>
                     <small class="text-muted">Indian Standard Time (IST)</small>
@@ -332,4 +337,7 @@
     }
 }
 </style>
+{% if is_reporting_manager %}
+{% include 'partials/manager_atw_modal.html' %}
+{% endif %}
 {% endblock %}

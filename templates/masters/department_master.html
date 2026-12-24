@@ -114,6 +114,14 @@
                         <td class="text-secondary small">{{ dept.note or '-' }}</td>
                         <td class="text-center">
                             <div class="d-inline-flex gap-1">
+                                {% if dept.department_head %}
+                                <button type="button" class="btn btn-sm btn-success"
+                                    style="width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px;"
+                                    onclick="openDeptHeadCredModal({{ dept.id }}, '{{ dept.name|e }}', '{{ (dept.department_head.clean_name or dept.department_head.name)|e }}', '{{ (dept.department_head.email or '')|e }}')"
+                                    title="Set & Send Department Head Credentials">
+                                    <i class="fas fa-key"></i>
+                                </button>
+                                {% endif %}
                                 <!-- Edit Button (Navy Pill) -->
                                 <button type="button" class="btn btn-sm btn-master-edit" data-bs-toggle="modal"
                                     data-bs-target="#editDeptModal{{ dept.id }}" title="Edit Department">
@@ -345,4 +353,75 @@
         }
     }
 </style>
+
+<!-- Modal: Department Head Credentials Setup -->
+<div class="modal fade" id="deptHeadCredModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+            <div class="modal-header bg-dark text-white">
+                <h6 class="modal-title fw-bold mb-0"><i class="fas fa-key text-warning me-2"></i>Set &amp; Send Department Head Credentials</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <input type="hidden" id="dhCredDeptId">
+                <div class="alert alert-light border small mb-3">
+                    <div><strong>Department:</strong> <span id="dhCredDeptName"></span></div>
+                    <div><strong>Department Head:</strong> <span id="dhCredHeadName"></span> (<span id="dhCredHeadEmail" class="font-monospace"></span>)</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold">Temporary Password</label>
+                    <div class="input-group">
+                        <input type="text" id="dhCredPassword" class="form-control" placeholder="Leave blank to auto-generate">
+                        <button type="button" class="btn btn-outline-secondary" onclick="generateRandomDhPass()">Generate</button>
+                    </div>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="dhCredSendEmail" checked>
+                    <label class="form-check-label small fw-semibold" for="dhCredSendEmail">Email login credentials directly to Department Head</label>
+                </div>
+                <div id="dhCredFeedback" class="small mt-2"></div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-success btn-sm fw-bold px-3" onclick="submitDeptHeadCreds()">Save &amp; Communicate</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function openDeptHeadCredModal(deptId, deptName, headName, headEmail) {
+    document.getElementById('dhCredDeptId').value = deptId;
+    document.getElementById('dhCredDeptName').textContent = deptName;
+    document.getElementById('dhCredHeadName').textContent = headName;
+    document.getElementById('dhCredHeadEmail').textContent = headEmail || 'No email';
+    document.getElementById('dhCredPassword').value = '';
+    document.getElementById('dhCredFeedback').innerHTML = '';
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('deptHeadCredModal')).show();
+}
+function generateRandomDhPass() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$!';
+    let out = '';
+    for (let i = 0; i < 10; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    document.getElementById('dhCredPassword').value = out;
+}
+function submitDeptHeadCreds() {
+    const deptId = document.getElementById('dhCredDeptId').value;
+    const password = document.getElementById('dhCredPassword').value;
+    const sendEmail = document.getElementById('dhCredSendEmail').checked;
+    const fb = document.getElementById('dhCredFeedback');
+    fb.innerHTML = '<span class="text-muted">Updating credentials...</span>';
+    fetch('/api/hr/department-head/credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': "{{ csrf_token() }}" },
+        body: JSON.stringify({ department_id: deptId, password: password, auto_generate: !password, send_email: sendEmail }),
+    }).then(r => r.json()).then(d => {
+        if (d.success) {
+            fb.innerHTML = `<div class="alert alert-success py-2 mb-0">${d.message}<br><strong>Password:</strong> <code>${d.generated_password}</code></div>`;
+        } else {
+            fb.innerHTML = `<div class="alert alert-danger py-2 mb-0">${d.error || 'Failed'}</div>`;
+        }
+    });
+}
+</script>
 {% endblock %}

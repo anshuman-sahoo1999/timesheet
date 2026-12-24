@@ -1863,6 +1863,12 @@
                             <span>Resource Capacity</span>
                         </a>
                         {% endif %}
+                        {% if is_department_head or current_user.role in ['MD', 'Admin'] %}
+                        <a href="{{ url_for('department_head_portfolio') }}"
+                            class="sub-nav-link {{ 'active' if request.endpoint == 'department_head_portfolio' }}">
+                            <span>Department Portfolio</span>
+                        </a>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -1958,6 +1964,16 @@
                     <div class="nav-tab-left">
                         <i class="fas fa-users nav-icon"></i>
                         <span>Employees & HR</span>
+                    </div>
+                </a>
+            </div>
+            <!-- Tab: To Be Hired -->
+            <div class="nav-item-tab">
+                <a class="nav-tab-link {{ 'active' if request.endpoint == 'hr_to_be_hired_portal' }}"
+                    href="{{ url_for('hr_to_be_hired_portal') }}">
+                    <div class="nav-tab-left">
+                        <i class="fas fa-user-plus nav-icon text-success"></i>
+                        <span>To Be Hired</span>
                     </div>
                 </a>
             </div>

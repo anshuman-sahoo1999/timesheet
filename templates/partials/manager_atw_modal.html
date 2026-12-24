@@ -1,0 +1,236 @@
+<!-- Reporting Manager: Available to Work (ATW) Registry Modal -->
+<div class="modal fade" id="managerAtwModal" tabindex="-1" aria-hidden="true" style="z-index: 1085;">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 16px;">
+            <div class="modal-header bg-dark text-white">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0">
+                        <i class="fas fa-user-check text-success me-2"></i>Available to Work (ATW) &mdash; Reporting Team
+                    </h5>
+                    <small class="text-white-50">Team members without active project assignments and &ldquo;Available to Work&rdquo; timesheet entries</small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded border bg-light">
+                            <div class="text-muted small">Reporting Team</div>
+                            <div class="fs-5 fw-bold text-dark" id="rmAtwKpiTeam">0</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded border border-success bg-success-subtle">
+                            <div class="text-success small fw-semibold">Available (Unmapped)</div>
+                            <div class="fs-5 fw-bold text-success" id="rmAtwKpiFree">0</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded border bg-light">
+                            <div class="text-muted small">ATW Timesheet Logs</div>
+                            <div class="fs-5 fw-bold text-primary" id="rmAtwKpiLogs">0</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 px-3 rounded border bg-light">
+                            <div class="text-muted small">Moved to Projects</div>
+                            <div class="fs-5 fw-bold text-info" id="rmAtwKpiMoved">0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Filters -->
+                <div class="row g-2 mb-3 align-items-end">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Employee Name</label>
+                        <input type="text" id="rmAtwFilterName" class="form-control form-control-sm" placeholder="Search name..." oninput="loadManagerAtwData()">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small fw-semibold text-muted mb-1">Emp ID</label>
+                        <input type="text" id="rmAtwFilterCode" class="form-control form-control-sm" placeholder="Emp ID..." oninput="loadManagerAtwData()">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small fw-semibold text-muted mb-1">From Date</label>
+                        <input type="date" id="rmAtwFilterFrom" class="form-control form-control-sm" onchange="loadManagerAtwData()">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small fw-semibold text-muted mb-1">To Date</label>
+                        <input type="date" id="rmAtwFilterTo" class="form-control form-control-sm" onchange="loadManagerAtwData()">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Assignment Filter</label>
+                        <select id="rmAtwFilterStatus" class="form-select form-select-sm" onchange="loadManagerAtwData()">
+                            <option value="all">All</option>
+                            <option value="unassigned">Unassigned Only</option>
+                            <option value="moved">Moved to Project</option>
+                        </select>
+                    </div>
+                </div>
+
+                <ul class="nav nav-tabs mb-3" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active fw-semibold" data-bs-toggle="tab" data-bs-target="#rmAtwTabUnassigned" type="button">
+                            <i class="fas fa-user-clock me-1 text-success"></i>Non-Project Assigned Team
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link fw-semibold" data-bs-toggle="tab" data-bs-target="#rmAtwTabTimesheets" type="button">
+                            <i class="fas fa-calendar-check me-1 text-primary"></i>ATW Timesheet Submissions
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="rmAtwTabUnassigned">
+                        <div class="table-responsive border rounded">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Employee</th>
+                                        <th>Department &amp; Role</th>
+                                        <th>Reporting</th>
+                                        <th class="text-center">Annual Pool Avail.</th>
+                                        <th class="text-center">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rmAtwUnassignedBody">
+                                    <tr><td colspan="6" class="text-center text-muted py-4">Loading...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="tab-pane fade" id="rmAtwTabTimesheets">
+                        <div class="table-responsive border rounded">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Employee</th>
+                                        <th>Date</th>
+                                        <th>Hours</th>
+                                        <th>RM Status</th>
+                                        <th>Project Assignment</th>
+                                        <th class="text-center">Details</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rmAtwTsBody">
+                                    <tr><td colspan="7" class="text-center text-muted py-4">Loading...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reporting Manager ATW Day Details Modal -->
+<div class="modal fade" id="rmAtwDayModal" tabindex="-1" aria-hidden="true" style="z-index: 1095;">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+            <div class="modal-header bg-primary text-white">
+                <h6 class="modal-title fw-bold mb-0" id="rmAtwDayTitle">ATW Day Details</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-3" id="rmAtwDayBody"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    function _escRm(v) {
+        return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    window.loadManagerAtwData = function() {
+        const qs = new URLSearchParams({
+            name: document.getElementById('rmAtwFilterName')?.value || '',
+            emp_code: document.getElementById('rmAtwFilterCode')?.value || '',
+            from_date: document.getElementById('rmAtwFilterFrom')?.value || '',
+            to_date: document.getElementById('rmAtwFilterTo')?.value || '',
+            moved_filter: document.getElementById('rmAtwFilterStatus')?.value || 'all',
+        });
+        fetch(`/api/manager/atw-timesheets?${qs.toString()}`)
+            .then(r => r.json())
+            .then(data => {
+                if (!data.success) return;
+                const s = data.summary || {};
+                document.getElementById('rmAtwKpiTeam').textContent = s.team_total || 0;
+                document.getElementById('rmAtwKpiFree').textContent = s.unassigned_employees || 0;
+                document.getElementById('rmAtwKpiLogs').textContent = s.total_records || 0;
+                document.getElementById('rmAtwKpiMoved').textContent = s.moved_employees || 0;
+
+                const freeList = data.unassigned_employees || [];
+                const freeBody = document.getElementById('rmAtwUnassignedBody');
+                freeBody.innerHTML = freeList.map((e, i) => `
+                    <tr>
+                        <td class="text-muted">${i + 1}</td>
+                        <td><strong>${_escRm(e.employee_name)}</strong><br><small class="text-muted font-monospace">${_escRm(e.emp_code)}</small></td>
+                        <td>${_escRm(e.department)}<br><small class="text-muted">${_escRm(e.designation)}</small></td>
+                        <td><span class="badge ${e.relationship === 'Direct Report' ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-dark border'}">${_escRm(e.relationship)}</span></td>
+                        <td class="text-center font-monospace fw-bold text-success">${e.available_year_days}/${e.annual_capacity}d</td>
+                        <td class="text-center"><span class="badge bg-success-subtle text-success border border-success-subtle">Available to Work</span></td>
+                    </tr>
+                `).join('') || '<tr><td colspan="6" class="text-center text-muted py-4">All reporting employees are currently assigned to active projects.</td></tr>';
+
+                const rows = data.rows || [];
+                const tsBody = document.getElementById('rmAtwTsBody');
+                tsBody.innerHTML = rows.map(r => `
+                    <tr>
+                        <td class="text-muted">${r.sl_no}</td>
+                        <td><strong>${_escRm(r.employee_name)}</strong><br><small class="text-muted font-monospace">${_escRm(r.emp_code)}</small></td>
+                        <td class="font-monospace">${_escRm(r.date_formatted)}</td>
+                        <td class="font-monospace fw-semibold">${_escRm(r.hours_formatted)}</td>
+                        <td><span class="badge bg-light text-dark border">${_escRm(r.rm_status)}</span></td>
+                        <td>${r.is_moved ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Moved: ${_escRm((r.moved_projects || []).join(', '))}</span>` : '<span class="badge bg-success-subtle text-success border border-success-subtle">Unassigned</span>'}</td>
+                        <td class="text-center">
+                            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill px-2 py-0" onclick="openManagerAtwDay(${r.employee_id}, '${_escRm(r.date_iso)}')">View</button>
+                        </td>
+                    </tr>
+                `).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">No Available to Work timesheet entries found.</td></tr>';
+            })
+            .catch(err => console.error('Manager ATW error:', err));
+    };
+
+    window.openManagerAtwDay = function(empId, dateIso) {
+        fetch(`/api/manager/atw-day-details?emp_id=${empId}&date=${encodeURIComponent(dateIso)}`)
+            .then(r => r.json())
+            .then(d => {
+                if (!d.success) return;
+                document.getElementById('rmAtwDayTitle').textContent = `${d.employee.name} (${d.employee.emp_code}) — ${d.date_formatted} (${d.day_name})`;
+                const rows = (d.entries || []).map(e => `
+                    <tr>
+                        <td>${e.sl}</td>
+                        <td>${_escRm(e.project_name)}</td>
+                        <td>${_escRm(e.task_description)}</td>
+                        <td class="font-monospace">${_escRm(e.hours_formatted)}</td>
+                        <td><span class="badge bg-light text-dark border">${_escRm(e.rm_status)}</span></td>
+                    </tr>
+                `).join('');
+                document.getElementById('rmAtwDayBody').innerHTML = `
+                    <div class="mb-2 small text-muted">Total Logged: <strong>${_escRm(d.total_hours_formatted)}</strong></div>
+                    <div class="table-responsive border rounded">
+                        <table class="table table-sm mb-0">
+                            <thead class="table-light"><tr><th>#</th><th>Project / Code</th><th>Description</th><th>Hours</th><th>Status</th></tr></thead>
+                            <tbody>${rows}</tbody>
+                        </table>
+                    </div>`;
+                const el = document.getElementById('rmAtwDayModal');
+                if (el.parentElement !== document.body) document.body.appendChild(el);
+                bootstrap.Modal.getOrCreateInstance(el).show();
+            });
+    };
+
+    window.openManagerAtwModal = function() {
+        const el = document.getElementById('managerAtwModal');
+        if (!el) return;
+        if (el.parentElement !== document.body) document.body.appendChild(el);
+        bootstrap.Modal.getOrCreateInstance(el).show();
+        loadManagerAtwData();
+    };
+})();
+</script>

@@ -1,0 +1,281 @@
+{% extends "layout.html" %}
+
+{% block title %}Department Head Portfolio - PMS{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-2 px-md-4 py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h3 class="fw-bold text-dark mb-1"><i class="fas fa-building text-primary me-2"></i>Department Head Portfolio</h3>
+            <p class="text-muted small mb-0">Department workforce strength, reporting hierarchy, project engagement, availability &amp; timesheets</p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <select id="deptHeadSelect" class="form-select form-select-sm fw-semibold" style="min-width: 240px;" onchange="loadDeptHeadPortfolio()">
+                {% for d in headed_departments %}
+                <option value="{{ d.id }}">{{ d.name }} ({{ d.short_code }})</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+                <div class="text-muted small fw-semibold text-uppercase">Total Employees</div>
+                <div class="fs-2 fw-bold text-dark mt-1" id="dhKpiTotal">0</div>
+                <small class="text-muted">In department &amp; sub-departments</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100 border-start border-4 border-primary">
+                <div class="text-muted small fw-semibold text-uppercase">Associated with Projects</div>
+                <div class="fs-2 fw-bold text-primary mt-1" id="dhKpiAssociated">0</div>
+                <small class="text-muted">Mapped to active projects</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100 border-start border-4 border-warning">
+                <div class="text-muted small fw-semibold text-uppercase">Not Engaged</div>
+                <div class="fs-2 fw-bold text-warning-emphasis mt-1" id="dhKpiUnengaged">0</div>
+                <small class="text-muted">No active project mapping</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-4 p-3 h-100 border-start border-4 border-success">
+                <div class="text-muted small fw-semibold text-uppercase">Available to Work</div>
+                <div class="fs-2 fw-bold text-success mt-1" id="dhKpiAtw">0</div>
+                <small class="text-muted">Unmapped or ATW logs</small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="card border-0 shadow-sm rounded-4">
+        <div class="card-header bg-white border-bottom pt-3 px-4">
+            <ul class="nav nav-tabs card-header-tabs" role="tablist">
+                <li class="nav-item">
+                    <button class="nav-link active fw-semibold" data-bs-toggle="tab" data-bs-target="#dhTabHierarchy" type="button">
+                        <i class="fas fa-sitemap me-1 text-primary"></i>Reporting Hierarchy Tree
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link fw-semibold" data-bs-toggle="tab" data-bs-target="#dhTabEmployees" type="button">
+                        <i class="fas fa-users me-1 text-success"></i>Department Employees &amp; Projects
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link fw-semibold" data-bs-toggle="tab" data-bs-target="#dhTabTimesheets" type="button">
+                        <i class="fas fa-clock me-1 text-info"></i>Timesheet Entries
+                    </button>
+                </li>
+            </ul>
+        </div>
+        <div class="card-body p-4">
+            <div class="tab-content">
+                <!-- Hierarchy Tree -->
+                <div class="tab-pane fade show active" id="dhTabHierarchy">
+                    <div id="dhTreeContainer" class="p-2">Loading hierarchy tree...</div>
+                </div>
+
+                <!-- Employees & Projects -->
+                <div class="tab-pane fade" id="dhTabEmployees">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn btn-outline-secondary active" onclick="setDhEmpFilter('all', this)">All</button>
+                            <button type="button" class="btn btn-outline-primary" onclick="setDhEmpFilter('associated', this)">Project Associated</button>
+                            <button type="button" class="btn btn-outline-warning" onclick="setDhEmpFilter('unengaged', this)">Not Engaged</button>
+                            <button type="button" class="btn btn-outline-success" onclick="setDhEmpFilter('atw', this)">Available to Work</button>
+                        </div>
+                        <input type="text" id="dhEmpSearch" class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search employee or ID..." oninput="renderDhEmployees()">
+                    </div>
+                    <div class="table-responsive border rounded">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Designation</th>
+                                    <th>Reports To</th>
+                                    <th>Active Projects</th>
+                                    <th class="text-center">Year Pool (Occupied / Avail)</th>
+                                    <th class="text-center">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dhEmpTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Timesheets -->
+                <div class="tab-pane fade" id="dhTabTimesheets">
+                    <div class="row g-2 mb-3 align-items-end">
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small text-muted mb-1">Month</label>
+                            <input type="month" id="dhTsMonth" class="form-control form-control-sm" onchange="loadDeptHeadPortfolio()">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small text-muted mb-1">From Date</label>
+                            <input type="date" id="dhTsFrom" class="form-control form-control-sm" onchange="loadDeptHeadPortfolio()">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small text-muted mb-1">To Date</label>
+                            <input type="date" id="dhTsTo" class="form-control form-control-sm" onchange="loadDeptHeadPortfolio()">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label small text-muted mb-1">Employee</label>
+                            <select id="dhTsEmp" class="form-select form-select-sm" onchange="loadDeptHeadPortfolio()">
+                                <option value="">All Department Employees</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small text-muted mb-1">Status</label>
+                            <select id="dhTsStatus" class="form-select form-select-sm" onchange="loadDeptHeadPortfolio()">
+                                <option value="all">All Statuses</option>
+                                <option value="approved">Approved</option>
+                                <option value="pending">Pending</option>
+                                <option value="rejected">Rejected</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="table-responsive border rounded">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Employee</th>
+                                    <th>Project / Work Code</th>
+                                    <th>Work Description</th>
+                                    <th class="text-center">Hours</th>
+                                    <th class="text-center">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dhTsTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .dh-tree-list { list-style: none; padding-left: 1.4rem; border-left: 2px dashed #cbd5e1; margin-left: 0.5rem; }
+    .dh-tree-root { list-style: none; padding-left: 0; margin-left: 0; }
+    .dh-tree-node { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }
+</style>
+
+<script>
+let _dhEmployees = [];
+let _dhEmpFilter = 'all';
+
+function _escDh(v) {
+    return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderTreeHtml(nodes, isRoot = false) {
+    if (!nodes || !nodes.length) return '<div class="text-muted small">No reporting hierarchy entries found for this department.</div>';
+    const ulCls = isRoot ? 'dh-tree-root' : 'dh-tree-list';
+    return `<ul class="${ulCls}">` + nodes.map(n => {
+        const badge = n.is_associated
+            ? `<span class="badge bg-primary-subtle text-primary border border-primary-subtle">${n.active_project_count} Active Project(s)</span>`
+            : `<span class="badge bg-success-subtle text-success border border-success-subtle">Available to Work</span>`;
+        const kids = (n.children && n.children.length) ? renderTreeHtml(n.children, false) : '';
+        return `
+            <li>
+                <div class="dh-tree-node d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <span class="fw-bold text-dark">${_escDh(n.name)}</span>
+                        <span class="badge bg-light text-secondary border font-monospace ms-1">${_escDh(n.emp_id)}</span>
+                        <small class="text-muted ms-2">${_escDh(n.designation)}</small>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <small class="font-monospace text-muted">Avail: <strong>${n.available_days}d</strong></small>
+                        ${badge}
+                    </div>
+                </div>
+                ${kids}
+            </li>`;
+    }).join('') + '</ul>';
+}
+
+function setDhEmpFilter(f, btn) {
+    _dhEmpFilter = f;
+    btn.closest('.btn-group').querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderDhEmployees();
+}
+
+function renderDhEmployees() {
+    const q = (document.getElementById('dhEmpSearch')?.value || '').trim().toLowerCase();
+    const filtered = _dhEmployees.filter(e => {
+        if (_dhEmpFilter === 'associated' && !e.is_associated) return false;
+        if (_dhEmpFilter === 'unengaged' && e.is_associated) return false;
+        if (_dhEmpFilter === 'atw' && (e.is_associated && !e.has_atw_logs)) return false;
+        if (q && !(`${e.name} ${e.emp_id} ${e.designation}`.toLowerCase().includes(q))) return false;
+        return true;
+    });
+    const tbody = document.getElementById('dhEmpTbody');
+    tbody.innerHTML = filtered.map(e => {
+        const projsHtml = (e.active_projects || []).map(p =>
+            `<span class="badge bg-light text-dark border me-1">${_escDh(p.file_number || p.name)}</span>`
+        ).join('') || '<span class="text-muted small">None</span>';
+        const stBadge = e.is_associated
+            ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">In Project</span>'
+            : '<span class="badge bg-success-subtle text-success border border-success-subtle">Available to Work</span>';
+        return `
+            <tr>
+                <td><strong>${_escDh(e.name)}</strong><br><small class="text-muted font-monospace">${_escDh(e.emp_id)}</small></td>
+                <td>${_escDh(e.designation)}<br><small class="text-muted">${_escDh(e.department_name)}</small></td>
+                <td>${_escDh(e.manager_name)}</td>
+                <td>${projsHtml}</td>
+                <td class="text-center font-monospace">${e.occupied_days}d / <strong class="text-success">${e.available_days}d</strong></td>
+                <td class="text-center">${stBadge}</td>
+            </tr>`;
+    }).join('') || '<tr><td colspan="6" class="text-center text-muted py-4">No employees match the filter.</td></tr>';
+}
+
+function loadDeptHeadPortfolio() {
+    const qs = new URLSearchParams({
+        department_id: document.getElementById('deptHeadSelect')?.value || '',
+        month: document.getElementById('dhTsMonth')?.value || '',
+        from_date: document.getElementById('dhTsFrom')?.value || '',
+        to_date: document.getElementById('dhTsTo')?.value || '',
+        employee_id: document.getElementById('dhTsEmp')?.value || '',
+        ts_status: document.getElementById('dhTsStatus')?.value || 'all',
+    });
+    fetch(`/api/department-head/portfolio-data?${qs.toString()}`)
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) return;
+            const s = data.summary || {};
+            document.getElementById('dhKpiTotal').textContent = s.total_employees || 0;
+            document.getElementById('dhKpiAssociated').textContent = s.associated_count || 0;
+            document.getElementById('dhKpiUnengaged').textContent = s.unengaged_count || 0;
+            document.getElementById('dhKpiAtw').textContent = s.available_to_work_count || 0;
+
+            _dhEmployees = data.employees || [];
+            document.getElementById('dhTreeContainer').innerHTML = renderTreeHtml(data.hierarchy_tree || [], true);
+            renderDhEmployees();
+
+            const empSel = document.getElementById('dhTsEmp');
+            const prevEmpVal = empSel.value;
+            empSel.innerHTML = '<option value="">All Department Employees</option>' +
+                _dhEmployees.map(e => `<option value="${e.id}" ${String(e.id) === prevEmpVal ? 'selected' : ''}>${_escDh(e.name)} (${_escDh(e.emp_id)})</option>`).join('');
+
+            const tsBody = document.getElementById('dhTsTbody');
+            tsBody.innerHTML = (data.timesheets || []).map(t => `
+                <tr>
+                    <td class="font-monospace">${_escDh(t.date_formatted)}</td>
+                    <td><strong>${_escDh(t.employee_name)}</strong><br><small class="text-muted font-monospace">${_escDh(t.emp_code)}</small></td>
+                    <td>${_escDh(t.project_or_code)}</td>
+                    <td class="small">${_escDh(t.description)}</td>
+                    <td class="text-center font-monospace fw-semibold">${t.hours_worked}h</td>
+                    <td class="text-center"><span class="badge bg-light text-dark border">${_escDh(t.status)}</span></td>
+                </tr>
+            `).join('') || '<tr><td colspan="6" class="text-center text-muted py-4">No timesheet entries found.</td></tr>';
+        });
+}
+
+document.addEventListener('DOMContentLoaded', loadDeptHeadPortfolio);
+</script>
+{% endblock %}

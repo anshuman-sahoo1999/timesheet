@@ -233,6 +233,32 @@ def inject_hr_mask_flag():
     return {'is_hr_masked_viewer': _is_hr_role_masked_viewer()}
 
 @app.context_processor
+def inject_portal_roles_flags():
+    if not current_user.is_authenticated:
+        return {
+            'is_reporting_manager': False,
+            'is_department_head': False,
+            'rm_atw_unassigned_count': 0,
+        }
+    is_rm = False
+    is_dept_head = False
+    rm_unassigned = 0
+    try:
+        is_rm = Employee.query.filter(
+            Employee.manager_id == current_user.id,
+            Employee.is_active.is_(True),
+            or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None)),
+        ).first() is not None
+        is_dept_head = Department.query.filter_by(department_head_id=current_user.id).first() is not None
+    except Exception:
+        pass
+    return {
+        'is_reporting_manager': is_rm,
+        'is_department_head': is_dept_head,
+        'rm_atw_unassigned_count': rm_unassigned,
+    }
+
+@app.context_processor
 def inject_notifications():
     if not current_user.is_authenticated:
         return {}
@@ -1126,6 +1152,31 @@ class EmployeeResourceAllocationYear(db.Model):
         db.Index('idx_alloc_year_emp_yr', 'employee_id', 'calendar_year'),
     )
 
+
+class JobCardHiringRequest(db.Model):
+    """Planned 'To Be Hired' positions entered under Resource Estimation on Job Cards."""
+    __tablename__ = 'job_card_hiring_request'
+    id = db.Column(db.Integer, primary_key=True)
+    job_indent_id = db.Column(db.Integer, db.ForeignKey('job_indent.id', ondelete='CASCADE'), nullable=False, index=True)
+    job_card_id = db.Column(db.Integer, db.ForeignKey('job_card.id', ondelete='CASCADE'), nullable=False, index=True)
+    role_title = db.Column(db.String(120), nullable=False)
+    department_id = db.Column(db.Integer, db.ForeignKey('department.id'), nullable=False, index=True)
+    grade_name = db.Column(db.String(50), nullable=False)
+    monthly_salary = db.Column(db.Float, nullable=False, default=0.0)
+    daily_rate = db.Column(db.Float, nullable=False, default=0.0)
+    allocated_days = db.Column(db.Float, nullable=False, default=0.0)
+    estimated_budget = db.Column(db.Float, nullable=False, default=0.0)
+    hiring_status = db.Column(db.String(30), nullable=False, default='Open', index=True)  # Open, In Progress, Fulfilled, Cancelled
+    created_by_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    indent = db.relationship('JobIndent', backref=db.backref('hiring_requests', cascade='all, delete-orphan'))
+    job_card = db.relationship('JobCard', backref=db.backref('hiring_requests', cascade='all, delete-orphan'))
+    department = db.relationship('Department', foreign_keys=[department_id])
+
+
 class ExpenditureCategory(db.Model):
     __tablename__ = 'expenditure_category'
     id = db.Column(db.Integer, primary_key=True)
@@ -1886,12 +1937,14 @@ def _ensure_resource_allocation_tables(run_backfill=True):
         inspector = sa_inspect(db.engine)
         has_alloc = inspector.has_table('employee_resource_allocation')
         has_yr = inspector.has_table('employee_resource_allocation_year')
+        has_hire = inspector.has_table('job_card_hiring_request')
         existing_cols = {c['name'] for c in inspector.get_columns('employee_resource_allocation')} if has_alloc else set()
         needs_multiyear_cleanup = has_alloc and ('has_explicit_year_split' not in existing_cols)
-        if _RESOURCE_ALLOC_READY_SIG == engine_sig and has_alloc and has_yr and not needs_multiyear_cleanup:
+        if _RESOURCE_ALLOC_READY_SIG == engine_sig and has_alloc and has_yr and has_hire and not needs_multiyear_cleanup:
             return
         EmployeeResourceAllocation.__table__.create(bind=db.engine, checkfirst=True)
         EmployeeResourceAllocationYear.__table__.create(bind=db.engine, checkfirst=True)
+        JobCardHiringRequest.__table__.create(bind=db.engine, checkfirst=True)
         if needs_multiyear_cleanup:
             ddl = (
                 'ALTER TABLE employee_resource_allocation ADD COLUMN IF NOT EXISTS has_explicit_year_split BOOLEAN NOT NULL DEFAULT FALSE'
@@ -4528,6 +4581,23 @@ def pm_project_details(indent_id):
                 'year_allocations': yr_allocs,
             })
     initial_resources_json = json.dumps(initial_resources)
+    all_depts_list = Department.query.order_by(Department.parent_department_id.asc().nullsfirst(), Department.name.asc()).all()
+    dept_grade_scales_map = _build_department_grades_map(all_depts_list)
+    initial_hiring_rows = []
+    if jc:
+        for h_row in JobCardHiringRequest.query.filter_by(job_card_id=jc.id).order_by(JobCardHiringRequest.id.asc()).all():
+            initial_hiring_rows.append({
+                'id': h_row.id,
+                'role_title': h_row.role_title,
+                'department_id': h_row.department_id,
+                'department_name': h_row.department.name if h_row.department else '',
+                'grade_name': h_row.grade_name,
+                'monthly_salary': round(float(h_row.monthly_salary or 0.0), 2),
+                'daily_rate': round(float(h_row.daily_rate or 0.0), 2),
+                'allocated_days': round(float(h_row.allocated_days or 0.0), 2),
+                'estimated_budget': round(float(h_row.estimated_budget or 0.0), 2),
+                'hiring_status': h_row.hiring_status or 'Open',
+            })
 
     return render_template(
         'job_cards/pm_project_details.html',
@@ -4537,6 +4607,9 @@ def pm_project_details(indent_id):
         docs_by_slot=docs_by_slot,
         categories=categories,
         employees=employees,
+        all_departments=all_depts_list,
+        dept_grade_scales_json=json.dumps(dept_grade_scales_map),
+        initial_hiring_json=json.dumps(initial_hiring_rows),
         timesheets=timesheets,
         change_requests=change_requests,
         can_pm_edit=can_pm_edit,
@@ -4576,13 +4649,14 @@ def api_calculate_job_card_budget(indent_id):
 
     data = request.get_json() or {}
     resources = data.get('resources', [])
+    hiring_requests = data.get('hiring_requests', [])
     expenditures = data.get('expenditures', [])
 
     # Confidential Resource Calculation:
     # Applicable Cost Per Day = Monthly Salary / 30.0
     # Resource Estimated Budget = Allocated Engagement Days * Applicable Cost Per Day
     # Aggregated server-side without exposing individual salary figures to PM!
-    resource_total = 0.0
+    existing_resource_total = 0.0
     for res in resources:
         emp_id = res.get('employee_id')
         days = _resolve_resource_days(res)
@@ -4592,7 +4666,10 @@ def api_calculate_job_card_budget(indent_id):
         if emp:
             daily_sal = _get_applicable_rate_for_employee(emp)
             emp_cost = round(daily_sal * days)
-            resource_total += emp_cost
+            existing_resource_total += emp_cost
+
+    hiring_total, hiring_rows_calc, _ = _evaluate_hiring_requests_payload(hiring_requests)
+    resource_total = existing_resource_total + hiring_total
 
     # Project Expenditure Sub-Total
     expenditure_total = 0.0
@@ -4613,6 +4690,9 @@ def api_calculate_job_card_budget(indent_id):
 
     return jsonify({
         'success': True,
+        'existing_resource_total': existing_resource_total,
+        'hiring_resource_total': hiring_total,
+        'hiring_rows': hiring_rows_calc,
         'resource_total': resource_total,
         'expenditure_total': expenditure_total,
         'sub_total': sub_total,
@@ -4716,7 +4796,7 @@ def api_save_job_card_draft(indent_id):
     jc.expenditures_json = json.dumps(expenditures)
 
     target_alloc_status = 'Committed' if (jc.status in ('Submitted', 'Approved')) else 'Draft'
-    resource_total, alloc_err = _validate_and_sync_job_card_allocations(
+    existing_resource_total, alloc_err = _validate_and_sync_job_card_allocations(
         indent, jc, normalized_rows, merged_by_emp,
         target_status=target_alloc_status,
         actor_id=current_user.id,
@@ -4724,6 +4804,19 @@ def api_save_job_card_draft(indent_id):
     if alloc_err:
         db.session.rollback()
         return jsonify({'success': False, 'error': alloc_err}), 400
+
+    hiring_requests_raw = data.get('hiring_requests')
+    if hiring_requests_raw is not None:
+        _, _, slot_days_h = _resolve_project_slot_bounds(indent, jc, slot_s, slot_e)
+        hiring_total, hiring_err = _sync_job_card_hiring_requests(
+            indent, jc, hiring_requests_raw, slot_days_h, applicable_years, current_user.id
+        )
+        if hiring_err:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': hiring_err}), 400
+    else:
+        hiring_total = sum(float(hr.estimated_budget or 0.0) for hr in JobCardHiringRequest.query.filter_by(job_card_id=jc.id).all())
+    resource_total = round(existing_resource_total + hiring_total, 2)
 
     # Keep incomplete draft rows (e.g. deliverables section save) or normalized rows in resources_json
     jc.resources_json = json.dumps(normalized_rows if section != 'deliverables' or normalized_rows else (resources or []))
@@ -4866,7 +4959,7 @@ def api_save_legacy_job_card_resources(indent_id):
     old_grand_total = float(jc.grand_total or jc.estimated_value or 0.0)
 
     target_alloc_status = 'Committed' if jc.status in ('Submitted', 'Approved') else 'Draft'
-    resource_total, alloc_err = _validate_and_sync_job_card_allocations(
+    existing_resource_total, alloc_err = _validate_and_sync_job_card_allocations(
         indent, jc, normalized_rows, merged_by_emp,
         target_status=target_alloc_status,
         actor_id=current_user.id,
@@ -4874,6 +4967,19 @@ def api_save_legacy_job_card_resources(indent_id):
     if alloc_err:
         db.session.rollback()
         return jsonify({'success': False, 'error': alloc_err}), 400
+
+    hiring_requests_raw = data.get('hiring_requests')
+    if hiring_requests_raw is not None:
+        _, _, slot_days_h = _resolve_project_slot_bounds(indent, jc, slot_s, slot_e)
+        hiring_total, hiring_err = _sync_job_card_hiring_requests(
+            indent, jc, hiring_requests_raw, slot_days_h, applicable_years, current_user.id
+        )
+        if hiring_err:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': hiring_err}), 400
+    else:
+        hiring_total = sum(float(hr.estimated_budget or 0.0) for hr in JobCardHiringRequest.query.filter_by(job_card_id=jc.id).all())
+    resource_total = round(existing_resource_total + hiring_total, 2)
 
     # Keep legacy_origin marker while stripping legacy start_date/end_date so PM can keep adjusting B-1 if needed
     tagged_rows = []
@@ -5053,7 +5159,7 @@ def api_submit_job_card(indent_id):
         jc.actual_end_date = parsed_end
 
     # Server-side DB-locked cumulative validation & atomic sync
-    resource_total, alloc_err = _validate_and_sync_job_card_allocations(
+    existing_resource_total, alloc_err = _validate_and_sync_job_card_allocations(
         indent, jc, normalized_rows, merged_by_emp,
         target_status='Committed',
         actor_id=current_user.id,
@@ -5061,6 +5167,19 @@ def api_submit_job_card(indent_id):
     if alloc_err:
         db.session.rollback()
         return jsonify({'success': False, 'error': alloc_err}), 400
+
+    hiring_requests_raw = data.get('hiring_requests')
+    if hiring_requests_raw is not None:
+        _, _, slot_days_h = _resolve_project_slot_bounds(indent, jc, slot_s, slot_e)
+        hiring_total, hiring_err = _sync_job_card_hiring_requests(
+            indent, jc, hiring_requests_raw, slot_days_h, applicable_years, current_user.id
+        )
+        if hiring_err:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': hiring_err}), 400
+    else:
+        hiring_total = sum(float(hr.estimated_budget or 0.0) for hr in JobCardHiringRequest.query.filter_by(job_card_id=jc.id).all())
+    resource_total = round(existing_resource_total + hiring_total, 2)
 
     jc.overview = overview
     jc.milestones_json = json.dumps(milestones)
@@ -6674,6 +6793,25 @@ def view_job_card_details(card_id):
     exec_s, exec_e = indent.display_execution_dates if indent else (job_card.actual_start_date, job_card.actual_end_date)
     project_fy_splits = _split_span_by_calendar_year(exec_s, exec_e)
 
+    hiring_requests_list = []
+    hiring_total_cost = 0.0
+    for idx_h, hr in enumerate(JobCardHiringRequest.query.filter_by(job_card_id=job_card.id).order_by(JobCardHiringRequest.id.asc()).all(), 1):
+        hiring_total_cost += float(hr.estimated_budget or 0.0)
+        hiring_requests_list.append({
+            'sl_no': idx_h,
+            'id': hr.id,
+            'role_title': hr.role_title,
+            'department_name': hr.department.name if hr.department else 'General',
+            'grade_name': hr.grade_name,
+            'monthly_salary': round(float(hr.monthly_salary or 0.0), 2),
+            'daily_rate': round(float(hr.daily_rate or 0.0), 2),
+            'allocated_days': round(float(hr.allocated_days or 0.0), 2),
+            'estimated_budget': round(float(hr.estimated_budget or 0.0), 2),
+            'hiring_status': hr.hiring_status or 'Open',
+        })
+    if hiring_total_cost > 0 and not (job_card.resource_total and job_card.resource_total > 0):
+        resource_total = round(resource_total + hiring_total_cost, 2)
+
     return render_template(
         'job_cards/view_job_card_details.html',
         job_card=job_card,
@@ -6682,6 +6820,8 @@ def view_job_card_details(card_id):
         docs_by_slot=docs_by_slot,
         milestones=milestones,
         resources=resources,
+        hiring_requests=hiring_requests_list,
+        hiring_total_cost=round(hiring_total_cost, 2),
         expenditures=expenditures,
         resource_total=resource_total,
         expenditure_total=expenditure_total,
@@ -18165,6 +18305,791 @@ def api_ceo_atw_day_details():
         'entries': entries_out,
     })
 
+
+
+
+# ==============================================================================
+# REPORTING MANAGER ATW, DEPT HEAD PORTFOLIO & CREDENTIALS, AND TO-BE-HIRED HR
+# ==============================================================================
+
+def _get_reporting_tree_employee_ids(manager_emp_id):
+    """Return (ordered_tree_ids, direct_ids, emp_by_id) for all active employees reporting under manager_emp_id."""
+    active_emps = Employee.query.filter(
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None)),
+    ).order_by(Employee.name.asc()).all()
+    emp_by_id = {e.id: e for e in active_emps}
+    children_map = defaultdict(list)
+    for e in active_emps:
+        if e.manager_id and e.manager_id in emp_by_id and e.id != e.manager_id:
+            children_map[e.manager_id].append(e.id)
+
+    direct_ids = set(children_map.get(manager_emp_id, []))
+    visited = set()
+    ordered_ids = []
+    queue = list(children_map.get(manager_emp_id, []))
+    while queue:
+        cid = queue.pop(0)
+        if cid in visited or cid == manager_emp_id:
+            continue
+        visited.add(cid)
+        ordered_ids.append(cid)
+        for nxt in children_map.get(cid, []):
+            if nxt not in visited:
+                queue.append(nxt)
+    return ordered_ids, direct_ids, emp_by_id
+
+
+def _get_headed_departments(emp_id):
+    """Return (root_headed_depts, all_headed_dept_ids) for a Department Head."""
+    roots = Department.query.filter_by(department_head_id=emp_id).order_by(Department.name.asc()).all()
+    if not roots:
+        return [], set()
+    root_ids = {d.id for d in roots}
+    subs = Department.query.filter(Department.parent_department_id.in_(root_ids)).all()
+    all_ids = root_ids | {s.id for s in subs}
+    return roots, all_ids
+
+
+def _evaluate_hiring_requests_payload(hiring_raw, slot_days=None, applicable_years=None):
+    """Resolve Dept+Grade authoritative salaries from GradeSalaryMaster and compute hiring budget rows."""
+    cleaned_rows = []
+    total_budget = 0.0
+    if not isinstance(hiring_raw, list):
+        return 0.0, [], None
+
+    app_years = applicable_years or [date.today().year]
+    multi_cap = sum(calendar_year_capacity(y) for y in app_years)
+
+    for idx, item in enumerate(hiring_raw, 1):
+        if not isinstance(item, dict):
+            continue
+        role_title = clean_plain_text(str(item.get('role_title') or '')).strip()
+        dept_id = item.get('department_id')
+        grade_name = clean_plain_text(str(item.get('grade_name') or '')).strip()
+        raw_days = item.get('allocated_days')
+        if not role_title and not dept_id and not grade_name and raw_days in (None, '', 0, '0'):
+            continue
+        if not role_title:
+            return 0.0, [], f"To Be Hired #{idx}: Role / Position title is required."
+        if not dept_id or not str(dept_id).isdigit():
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Department is required."
+        if not grade_name:
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Grade is required."
+        try:
+            days_val = round(float(raw_days or 0), 2)
+        except (TypeError, ValueError):
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Allocated Days must be numeric."
+        if days_val <= 0:
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Allocated Days must be greater than zero."
+        if slot_days and days_val > slot_days + 1e-4:
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Allocated Days ({days_val:g}d) cannot exceed Project Slot Duration ({slot_days}d)."
+        if days_val > multi_cap + 1e-4:
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Allocated Days ({days_val:g}d) exceeds capacity ({multi_cap}d)."
+
+        dept_obj, _, scales = _get_department_grade_info(int(dept_id))
+        if not dept_obj:
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Selected Department not found."
+        scale_map = {s['grade_name'].strip().upper(): s for s in scales}
+        matched = scale_map.get(grade_name.upper())
+        if not matched:
+            return 0.0, [], f"To Be Hired #{idx} ({role_title}): Grade '{grade_name}' is not configured for {dept_obj.name}."
+
+        monthly_sal = round(float(matched['salary']), 2)
+        daily_rate = round(monthly_sal / 30.0, 4)
+        est_budget = float(round(daily_rate * days_val))
+        total_budget += est_budget
+        cleaned_rows.append({
+            'role_title': role_title,
+            'department_id': dept_obj.id,
+            'department_name': dept_obj.name,
+            'grade_name': matched['grade_name'],
+            'monthly_salary': monthly_sal,
+            'daily_rate': round(daily_rate, 2),
+            'allocated_days': days_val,
+            'estimated_budget': est_budget,
+            'hiring_status': item.get('hiring_status') or 'Open',
+        })
+
+    return round(total_budget, 2), cleaned_rows, None
+
+
+def _sync_job_card_hiring_requests(indent, jc, hiring_raw, slot_days, applicable_years, actor_id):
+    """Validate and synchronize JobCardHiringRequest rows for a JobCard."""
+    _ensure_resource_allocation_tables(run_backfill=False)
+    total_budget, cleaned_rows, err = _evaluate_hiring_requests_payload(
+        hiring_raw, slot_days=slot_days, applicable_years=applicable_years
+    )
+    if err:
+        return 0.0, err
+
+    existing = {
+        (hr.role_title.lower(), hr.department_id, hr.grade_name.lower()): hr.hiring_status
+        for hr in JobCardHiringRequest.query.filter_by(job_card_id=jc.id).all()
+    }
+    JobCardHiringRequest.query.filter_by(job_card_id=jc.id).delete()
+    for row in cleaned_rows:
+        prev_st = existing.get((row['role_title'].lower(), row['department_id'], row['grade_name'].lower()))
+        st_use = prev_st if prev_st in ('Open', 'In Progress', 'Fulfilled') else 'Open'
+        db.session.add(JobCardHiringRequest(
+            job_indent_id=indent.id,
+            job_card_id=jc.id,
+            role_title=row['role_title'],
+            department_id=row['department_id'],
+            grade_name=row['grade_name'],
+            monthly_salary=row['monthly_salary'],
+            daily_rate=round(float(row['monthly_salary']) / 30.0, 4),
+            allocated_days=row['allocated_days'],
+            estimated_budget=row['estimated_budget'],
+            hiring_status=st_use,
+            created_by_id=actor_id,
+            updated_by_id=actor_id,
+        ))
+    return total_budget, None
+
+
+@app.route('/api/manager/atw-timesheets', methods=['GET'])
+@login_required
+def api_manager_atw_timesheets():
+    tree_ids, direct_ids, emp_by_id = _get_reporting_tree_employee_ids(current_user.id)
+    if not tree_ids and current_user.role not in ['MD', 'Admin']:
+        return jsonify({'success': False, 'error': 'Only Reporting Managers can access team ATW data.'}), 403
+
+    name_q = (request.args.get('name') or '').strip().lower()
+    emp_code_q = (request.args.get('emp_code') or '').strip().lower()
+    from_str = (request.args.get('from_date') or '').strip()
+    to_str = (request.args.get('to_date') or '').strip()
+    moved_filter = (request.args.get('moved_filter') or 'all').strip().lower()
+
+    from_dt = _parse_iso_date_safe(from_str) if from_str else None
+    to_dt = _parse_iso_date_safe(to_str) if to_str else None
+
+    tree_id_set = set(tree_ids)
+    cur_yr = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date().year
+    cap_batch = get_batch_employee_calendar_capacity(tree_ids, years=[cur_yr]) if tree_ids else {}
+
+    unassigned_list = []
+    emp_active_cache = {}
+    for eid in tree_ids:
+        emp = emp_by_id.get(eid)
+        if not emp:
+            continue
+        active_projs = _get_employee_active_projects(emp)
+        emp_active_cache[eid] = active_projs
+        if not active_projs:
+            emp_name = (emp.clean_name or emp.name or '').strip()
+            emp_code = (emp.emp_id or '').strip()
+            if name_q and name_q not in emp_name.lower():
+                continue
+            if emp_code_q and emp_code_q not in emp_code.lower():
+                continue
+            y_cur = ((cap_batch.get(eid) or {}).get('years') or {}).get(cur_yr, {})
+            unassigned_list.append({
+                'employee_id': eid,
+                'employee_name': emp_name,
+                'emp_code': emp_code or f'EMP-{eid}',
+                'department': emp.department.name if emp.department else 'General',
+                'designation': emp.designation or 'Employee',
+                'relationship': 'Direct Report' if eid in direct_ids else 'Sub-Team',
+                'rm_name': (emp.manager.clean_name or emp.manager.name) if emp.manager else current_user.name,
+                'available_year_days': round(float(y_cur.get('available_days', calendar_year_capacity(cur_yr))), 2),
+                'annual_capacity': int(y_cur.get('annual_capacity', calendar_year_capacity(cur_yr))),
+            })
+
+    q = _resolve_atw_timesheet_query().filter(Timesheet.employee_id.in_(tree_ids)) if tree_ids else None
+    atw_rows = []
+    if q is not None:
+        if from_dt:
+            q = q.filter(Timesheet.date >= from_dt)
+        if to_dt:
+            q = q.filter(Timesheet.date <= to_dt)
+        atw_rows = q.order_by(Timesheet.date.desc(), Timesheet.id.desc()).all()
+
+    grouped = {}
+    for ts in atw_rows:
+        emp = emp_by_id.get(ts.employee_id)
+        if not emp:
+            continue
+        active_projs = emp_active_cache.get(emp.id)
+        if active_projs is None:
+            active_projs = _get_employee_active_projects(emp)
+            emp_active_cache[emp.id] = active_projs
+        is_moved = bool(active_projs)
+        emp_name = (emp.clean_name or emp.name or '').strip()
+        emp_code = (emp.emp_id or '').strip()
+
+        if name_q and name_q not in emp_name.lower():
+            continue
+        if emp_code_q and emp_code_q not in emp_code.lower():
+            continue
+        if moved_filter == 'unassigned' and is_moved:
+            continue
+        if moved_filter == 'moved' and not is_moved:
+            continue
+
+        key = (emp.id, ts.date)
+        if key not in grouped:
+            rm_emp = emp.manager
+            grouped[key] = {
+                'employee_id': emp.id,
+                'employee_name': emp_name,
+                'emp_code': emp_code or f'EMP-{emp.id}',
+                'department': emp.department.name if emp.department else 'General',
+                'designation': emp.designation or '',
+                'relationship': 'Direct Report' if emp.id in direct_ids else 'Sub-Team',
+                'rm_name': (rm_emp.clean_name or rm_emp.name) if rm_emp else current_user.name,
+                'date_iso': ts.date.strftime('%Y-%m-%d'),
+                'date_formatted': ts.date.strftime('%d-%m-%Y'),
+                'hours_worked': 0.0,
+                'rm_statuses': [],
+                'is_moved': is_moved,
+                'moved_projects': [p['name'] for p in active_projs],
+            }
+        rec = grouped[key]
+        rec['hours_worked'] = round(rec['hours_worked'] + float(ts.hours_worked or 0.0), 2)
+        if ts.status == 'Rejected' or ts.rm_status == 'Rejected':
+            rec['rm_statuses'].append('Rejected')
+        elif ts.rm_status in APPROVED_TIMESHEET_STATUSES or ts.status in ('CEO Approved', 'HR Approved'):
+            rec['rm_statuses'].append('Approved by RM' if ts.status not in ('CEO Approved', 'HR Approved') else ts.status)
+        else:
+            rec['rm_statuses'].append('Pending RM Approval')
+
+    sorted_keys = sorted(grouped.keys(), key=lambda k: (k[1], grouped[k]['employee_name'].lower()), reverse=True)
+    result_rows = []
+    moved_ts_emps = set()
+    unassigned_ts_emps = set()
+    for idx, k in enumerate(sorted_keys, 1):
+        rec = grouped[k]
+        hrs_val = rec['hours_worked']
+        h_part = int(hrs_val)
+        m_part = int(round((hrs_val - h_part) * 60))
+        st_list = rec['rm_statuses']
+        if 'Rejected' in st_list:
+            rm_status_disp = 'Rejected'
+        elif st_list and all(s != 'Pending RM Approval' for s in st_list):
+            rm_status_disp = st_list[0]
+        else:
+            rm_status_disp = 'Pending RM Approval'
+        if rec['is_moved']:
+            moved_ts_emps.add(rec['employee_id'])
+        else:
+            unassigned_ts_emps.add(rec['employee_id'])
+        result_rows.append({
+            'sl_no': idx,
+            'employee_id': rec['employee_id'],
+            'employee_name': rec['employee_name'],
+            'emp_code': rec['emp_code'],
+            'department': rec['department'],
+            'designation': rec['designation'],
+            'relationship': rec['relationship'],
+            'rm_name': rec['rm_name'],
+            'date_iso': rec['date_iso'],
+            'date_formatted': rec['date_formatted'],
+            'hours_worked': hrs_val,
+            'hours_formatted': f"{h_part:02d}:{m_part:02d} Hr",
+            'rm_status': rm_status_disp,
+            'is_moved': rec['is_moved'],
+            'moved_projects': rec['moved_projects'],
+        })
+
+    return jsonify({
+        'success': True,
+        'rows': result_rows,
+        'unassigned_employees': unassigned_list,
+        'summary': {
+            'team_total': len(tree_id_set),
+            'unassigned_employees': len(unassigned_list),
+            'total_records': len(result_rows),
+            'moved_employees': len(moved_ts_emps),
+            'unassigned_ts_employees': len(unassigned_ts_emps),
+        },
+    })
+
+
+@app.route('/api/manager/atw-day-details', methods=['GET'])
+@login_required
+def api_manager_atw_day_details():
+    tree_ids, _, emp_by_id = _get_reporting_tree_employee_ids(current_user.id)
+    emp_id = request.args.get('emp_id', type=int)
+    date_str = (request.args.get('date') or '').strip()
+    if not emp_id or not date_str:
+        return jsonify({'success': False, 'error': 'Employee ID and Date are required.'}), 400
+    if emp_id not in set(tree_ids) and current_user.role not in ['MD', 'Admin']:
+        return jsonify({'success': False, 'error': 'Employee is not in your reporting tree.'}), 403
+    target_date = _parse_iso_date_safe(date_str)
+    if not target_date:
+        return jsonify({'success': False, 'error': 'Invalid date format.'}), 400
+
+    emp = emp_by_id.get(emp_id) or Employee.query.get_or_404(emp_id)
+    active_projs = _get_employee_active_projects(emp)
+    day_entries = Timesheet.query.filter_by(employee_id=emp.id, date=target_date).order_by(Timesheet.start_time.asc(), Timesheet.id.asc()).all()
+    total_hrs = round(sum(float(e.hours_worked or 0.0) for e in day_entries), 2)
+    th_h = int(total_hrs)
+    th_m = int(round((total_hrs - th_h) * 60))
+    entries_out = []
+    for idx, e in enumerate(day_entries, 1):
+        eh = float(e.hours_worked or 0.0)
+        eh_h = int(eh)
+        eh_m = int(round((eh - eh_h) * 60))
+        p_label = (e.work_code.name if e.work_code else (e.project_name or 'Project Work'))
+        if e.project and e.project.project_name:
+            p_label = f"{e.project.project_name} ({e.project.file_number})"
+        is_atw_entry = bool((e.work_code and e.work_code.is_atw) or (e.project_name and e.project_name.strip().lower() == 'available to work'))
+        if e.status == 'Rejected' or e.rm_status == 'Rejected':
+            rm_st = 'Rejected'
+        elif e.rm_status in APPROVED_TIMESHEET_STATUSES or e.status in ('CEO Approved', 'HR Approved'):
+            rm_st = 'Approved'
+        else:
+            rm_st = 'Pending RM'
+        entries_out.append({
+            'sl': idx,
+            'id': e.id,
+            'project_name': p_label,
+            'is_atw': is_atw_entry,
+            'task_description': e.progress_description or 'General work task',
+            'start_time': (e.start_time or '00:00:00')[:5],
+            'end_time': (e.end_time or '00:00:00')[:5],
+            'hours_worked': round(eh, 2),
+            'hours_formatted': f"{eh_h:02d}:{eh_m:02d} Hr",
+            'rm_status': rm_st,
+        })
+    rm_emp = emp.manager
+    return jsonify({
+        'success': True,
+        'employee': {
+            'id': emp.id,
+            'name': emp.clean_name or emp.name,
+            'emp_code': emp.emp_id or f'EMP-{emp.id}',
+            'department': emp.department.name if emp.department else 'General',
+            'designation': emp.designation or 'Employee',
+            'rm_name': (rm_emp.clean_name or rm_emp.name) if rm_emp else current_user.name,
+            'is_moved': bool(active_projs),
+            'moved_projects': [p['name'] for p in active_projs],
+        },
+        'date_iso': target_date.strftime('%Y-%m-%d'),
+        'date_formatted': target_date.strftime('%d-%m-%Y'),
+        'day_name': target_date.strftime('%A'),
+        'total_hours_formatted': f"{th_h:02d}:{th_m:02d} Hr",
+        'entries': entries_out,
+    })
+
+
+@app.route('/api/hr/department-head/credentials', methods=['POST'])
+@login_required
+def api_hr_set_dept_head_credentials():
+    if current_user.role not in ['HR', 'MD', 'ADMIN', 'Admin'] and not current_user.has_hr_permission('master_management'):
+        return jsonify({'success': False, 'error': 'Unauthorized. HR or Master Management permission required.'}), 403
+
+    data = request.get_json() or {}
+    dept_id = data.get('department_id')
+    raw_pw = (data.get('password') or '').strip()
+    auto_gen = bool(data.get('auto_generate'))
+    send_email_flag = bool(data.get('send_email', True))
+
+    if not dept_id or not str(dept_id).isdigit():
+        return jsonify({'success': False, 'error': 'Valid department ID is required.'}), 400
+    dept = Department.query.get_or_404(int(dept_id))
+    if not dept.department_head_id:
+        return jsonify({'success': False, 'error': f'No Department Head is assigned for {dept.name}.'}), 400
+    head_emp = Employee.query.get_or_404(dept.department_head_id)
+
+    password_to_set = raw_pw
+    if auto_gen or not password_to_set:
+        import secrets
+        import string
+        alphabet = string.ascii_letters + string.digits + '@#$!'
+        password_to_set = ''.join(secrets.choice(alphabet) for _ in range(10))
+
+    head_emp.password_hash = generate_password_hash(password_to_set)
+    db.session.add(AuditLog(
+        user_id=current_user.id,
+        action='DEPT_HEAD_CREDENTIALS_SET',
+        table_name='department',
+        record_id=dept.id,
+        new_values=json.dumps({
+            'department': dept.name,
+            'head_id': head_emp.id,
+            'head_email': head_emp.email,
+            'email_requested': send_email_flag,
+        }),
+    ))
+    create_notification(
+        head_emp.id,
+        f"Department Head Portfolio Activated - {dept.name}",
+        f"HR has configured your Department Head credentials and portfolio access for {dept.name}.",
+        'info',
+    )
+    db.session.commit()
+
+    email_sent = False
+    if send_email_flag and head_emp.email:
+        portal_url = 'https://daylog.ecometrix.co.in/login'
+        subject = f"Department Head Access Credentials - {dept.name} (DayLog PMS)"
+        body = (
+            f"<p>Dear <strong>{head_emp.clean_name or head_emp.name}</strong>,</p>"
+            f"<p>You have been designated as the <strong>Department Head</strong> for <strong>{dept.name}</strong> on DayLog PMS.</p>"
+            f"<ul>"
+            f"<li><strong>Portal URL:</strong> <a href='{portal_url}'>{portal_url}</a></li>"
+            f"<li><strong>Employee ID:</strong> {head_emp.emp_id}</li>"
+            f"<li><strong>Email:</strong> {head_emp.email}</li>"
+            f"<li><strong>Password:</strong> <code>{password_to_set}</code></li>"
+            f"</ul>"
+            f"<p>Please sign in to view your Department Portfolio, Reporting Hierarchy, Workforce Availability, and Timesheets.</p>"
+        )
+        email_sent = dispatch_templated_email(
+            step_key='it_master_credentials',
+            to=head_emp.email,
+            context={
+                'recipient_name': head_emp.clean_name or head_emp.name,
+                'title': f"Department Head - {dept.name}",
+                'email': head_emp.email,
+                'portal_url': portal_url,
+            },
+            fallback_subject=subject,
+            fallback_body=body,
+        )
+
+    return jsonify({
+        'success': True,
+        'message': (
+            f"Credentials updated for {head_emp.clean_name or head_emp.name} ({dept.name})"
+            + (" and emailed successfully." if email_sent else " (email skipped or offline; share temporary password securely).")
+        ),
+        'generated_password': password_to_set,
+        'email_sent': email_sent,
+    })
+
+
+@app.route('/department-head/portfolio', methods=['GET'])
+@login_required
+def department_head_portfolio():
+    roots, _ = _get_headed_departments(current_user.id)
+    is_admin_viewer = current_user.role in ['MD', 'Admin', 'HR']
+    if not roots and not is_admin_viewer:
+        flash('Access restricted to designated Department Heads.', 'warning')
+        return redirect(url_for('dashboard'))
+
+    if is_admin_viewer and not roots:
+        available_depts = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name.asc()).all()
+    else:
+        available_depts = roots
+
+    return render_template(
+        'dashboards/dept_head_portfolio.html',
+        headed_departments=available_depts,
+    )
+
+
+@app.route('/api/department-head/portfolio-data', methods=['GET'])
+@login_required
+def api_department_head_portfolio_data():
+    roots, _ = _get_headed_departments(current_user.id)
+    is_admin_viewer = current_user.role in ['MD', 'Admin', 'HR']
+    if not roots and not is_admin_viewer:
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+
+    selected_dept_id = request.args.get('department_id', type=int)
+    if selected_dept_id:
+        allowed_roots = (
+            Department.query.filter(Department.parent_department_id.is_(None)).all()
+            if (is_admin_viewer and not roots)
+            else roots
+        )
+        if selected_dept_id not in {d.id for d in allowed_roots} and not is_admin_viewer:
+            return jsonify({'success': False, 'error': 'Department not assigned to you.'}), 403
+        target_root_ids = {selected_dept_id}
+    else:
+        if roots:
+            target_root_ids = {d.id for d in roots}
+        else:
+            first_d = Department.query.filter(Department.parent_department_id.is_(None)).order_by(Department.name.asc()).first()
+            target_root_ids = {first_d.id} if first_d else set()
+
+    sub_depts = Department.query.filter(Department.parent_department_id.in_(target_root_ids)).all() if target_root_ids else []
+    scope_dept_ids = target_root_ids | {s.id for s in sub_depts}
+
+    dept_emps = Employee.query.filter(
+        Employee.is_active.is_(True),
+        or_(Employee.employment_type != 'DEPARTMENT', Employee.employment_type.is_(None)),
+        or_(Employee.department_id.in_(scope_dept_ids), Employee.sub_department_id.in_(scope_dept_ids)),
+    ).order_by(Employee.name.asc()).all() if scope_dept_ids else []
+
+    emp_ids = [e.id for e in dept_emps]
+    cur_yr = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date().year
+    cap_batch = get_batch_employee_calendar_capacity(emp_ids, years=[cur_yr]) if emp_ids else {}
+
+    # Identify employees who logged ATW timesheets
+    atw_emp_ids = set()
+    if emp_ids:
+        atw_rows = _resolve_atw_timesheet_query().filter(Timesheet.employee_id.in_(emp_ids)).with_entities(Timesheet.employee_id).distinct().all()
+        atw_emp_ids = {r[0] for r in atw_rows}
+
+    emp_rows = []
+    associated_cnt = 0
+    unengaged_cnt = 0
+    atw_cnt = 0
+    dept_emp_map = {e.id: e for e in dept_emps}
+
+    for e in dept_emps:
+        active_projs = _get_employee_active_projects(e)
+        is_associated = bool(active_projs)
+        is_atw_free = not is_associated
+        if is_associated:
+            associated_cnt += 1
+        else:
+            unengaged_cnt += 1
+        if is_atw_free or e.id in atw_emp_ids:
+            atw_cnt += 1
+
+        cap_info = cap_batch.get(e.id, {})
+        yr_info = (cap_info.get('years') or {}).get(cur_yr, {})
+        emp_rows.append({
+            'id': e.id,
+            'emp_id': e.emp_id or f'EMP-{e.id}',
+            'name': e.clean_name or e.name,
+            'designation': e.designation or 'Employee',
+            'role': e.role,
+            'department_name': e.department.name if e.department else 'General',
+            'manager_id': e.manager_id,
+            'manager_name': (e.manager.clean_name or e.manager.name) if e.manager else 'Executive Head (CEO)',
+            'is_associated': is_associated,
+            'active_projects': active_projs,
+            'has_atw_logs': (e.id in atw_emp_ids),
+            'occupied_days': round(float(yr_info.get('occupied_days') or 0.0), 2),
+            'available_days': round(float(yr_info.get('available_days', calendar_year_capacity(cur_yr))), 2),
+            'annual_capacity': int(yr_info.get('annual_capacity') or calendar_year_capacity(cur_yr)),
+        })
+
+    # Build hierarchical reporting tree scoped to department employees
+    children_map = defaultdict(list)
+    row_by_id = {r['id']: r for r in emp_rows}
+    for r in emp_rows:
+        mid = r['manager_id']
+        if mid and mid in row_by_id and mid != r['id']:
+            children_map[mid].append(r['id'])
+
+    def _build_node(eid):
+        r = row_by_id[eid]
+        return {
+            'id': r['id'],
+            'emp_id': r['emp_id'],
+            'name': r['name'],
+            'designation': r['designation'],
+            'is_associated': r['is_associated'],
+            'active_project_count': len(r['active_projects']),
+            'available_days': r['available_days'],
+            'children': [_build_node(cid) for cid in children_map.get(eid, [])],
+        }
+
+    root_nodes = [
+        _build_node(r['id'])
+        for r in emp_rows
+        if not r['manager_id'] or r['manager_id'] not in row_by_id
+    ]
+
+    # Department Timesheets with filters
+    month_str = (request.args.get('month') or '').strip()
+    from_str = (request.args.get('from_date') or '').strip()
+    to_str = (request.args.get('to_date') or '').strip()
+    filter_emp_id = request.args.get('employee_id', type=int)
+    ts_status_f = (request.args.get('ts_status') or 'all').strip().lower()
+
+    ts_list = []
+    if emp_ids:
+        ts_q = Timesheet.query.filter(Timesheet.employee_id.in_(emp_ids))
+        if filter_emp_id and filter_emp_id in dept_emp_map:
+            ts_q = ts_q.filter(Timesheet.employee_id == filter_emp_id)
+        if month_str and '-' in month_str:
+            parts = month_str.split('-')
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                ts_q = ts_q.filter(
+                    db.extract('year', Timesheet.date) == int(parts[0]),
+                    db.extract('month', Timesheet.date) == int(parts[1]),
+                )
+        from_dt = _parse_iso_date_safe(from_str) if from_str else None
+        to_dt = _parse_iso_date_safe(to_str) if to_str else None
+        if from_dt:
+            ts_q = ts_q.filter(Timesheet.date >= from_dt)
+        if to_dt:
+            ts_q = ts_q.filter(Timesheet.date <= to_dt)
+
+        for ts in ts_q.order_by(Timesheet.date.desc(), Timesheet.id.desc()).limit(250).all():
+            emp_o = dept_emp_map.get(ts.employee_id)
+            if not emp_o:
+                continue
+            st_lbl = ts.rm_status or ts.status or 'Pending'
+            if ts_status_f == 'approved' and 'approved' not in st_lbl.lower():
+                continue
+            if ts_status_f == 'pending' and ('approved' in st_lbl.lower() or 'rejected' in st_lbl.lower()):
+                continue
+            if ts_status_f == 'rejected' and 'rejected' not in st_lbl.lower():
+                continue
+            p_lbl = ts.project.project_name if ts.project else (ts.work_code.name if ts.work_code else (ts.project_name or 'General'))
+            ts_list.append({
+                'id': ts.id,
+                'employee_name': emp_o.clean_name or emp_o.name,
+                'emp_code': emp_o.emp_id,
+                'date_formatted': ts.date.strftime('%d-%m-%Y') if ts.date else '',
+                'project_or_code': p_lbl,
+                'hours_worked': round(float(ts.hours_worked or 0.0), 2),
+                'description': ts.progress_description or '-',
+                'status': st_lbl,
+            })
+
+    return jsonify({
+        'success': True,
+        'summary': {
+            'total_employees': len(emp_rows),
+            'associated_count': associated_cnt,
+            'unengaged_count': unengaged_cnt,
+            'available_to_work_count': atw_cnt,
+        },
+        'employees': emp_rows,
+        'hierarchy_tree': root_nodes,
+        'timesheets': ts_list,
+    })
+
+
+@app.route('/hr/to-be-hired', methods=['GET'])
+@login_required
+def hr_to_be_hired_portal():
+    if current_user.role not in ['HR', 'MD', 'ADMIN', 'Admin'] and not current_user.has_hr_permission('employee_create'):
+        flash('Access restricted to HR / Administration.', 'danger')
+        return redirect(url_for('dashboard'))
+    _ensure_resource_allocation_tables(run_backfill=False)
+    departments = Department.query.order_by(Department.name.asc()).all()
+    return render_template('hr/to_be_hired.html', departments=departments)
+
+
+@app.route('/api/hr/to-be-hired', methods=['GET'])
+@login_required
+def api_hr_to_be_hired_list():
+    if current_user.role not in ['HR', 'MD', 'ADMIN', 'Admin'] and not current_user.has_hr_permission('employee_create'):
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    _ensure_resource_allocation_tables(run_backfill=False)
+
+    q_str = (request.args.get('q') or '').strip().lower()
+    dept_id = request.args.get('department_id', type=int)
+    grade_f = (request.args.get('grade') or '').strip().lower()
+    jc_status_f = (request.args.get('jc_status') or 'all').strip().lower()
+    hire_status_f = (request.args.get('hiring_status') or 'all').strip().lower()
+    sort_by = (request.args.get('sort_by') or 'latest').strip().lower()
+
+    rows = (
+        db.session.query(JobCardHiringRequest, JobCard, JobIndent, Department)
+        .join(JobCard, JobCardHiringRequest.job_card_id == JobCard.id)
+        .join(JobIndent, JobCardHiringRequest.job_indent_id == JobIndent.id)
+        .join(Department, JobCardHiringRequest.department_id == Department.id)
+        .filter(
+            JobIndent.status.notin_(['Rejected', 'Cancelled']),
+            JobCard.status.in_(['Submitted', 'Approved']),
+        )
+        .all()
+    )
+
+    projects_map = {}
+    all_grades = set()
+    total_positions = 0
+    total_budget = 0.0
+
+    for hr_req, jc, ind, dept in rows:
+        all_grades.add(hr_req.grade_name)
+        if dept_id and dept.id != dept_id:
+            continue
+        if grade_f and hr_req.grade_name.strip().lower() != grade_f:
+            continue
+        if jc_status_f != 'all' and (jc.status or '').lower() != jc_status_f:
+            continue
+        if hire_status_f != 'all' and (hr_req.hiring_status or '').lower() != hire_status_f:
+            continue
+        if q_str:
+            hay = f"{ind.project_name} {ind.file_number} {hr_req.role_title} {dept.name} {hr_req.grade_name}".lower()
+            if q_str not in hay:
+                continue
+
+        total_positions += 1
+        total_budget += float(hr_req.estimated_budget or 0.0)
+        pm_emp = ind.project_manager
+        proj_entry = projects_map.setdefault(ind.id, {
+            'indent_id': ind.id,
+            'job_card_id': jc.id,
+            'project_name': ind.project_name,
+            'file_number': ind.file_number,
+            'client_name': ind.client_name,
+            'pm_name': (pm_emp.clean_name or pm_emp.name) if pm_emp else 'Unassigned',
+            'job_card_status': jc.status,
+            'project_status': ind.status,
+            'submitted_at': jc.submitted_at.strftime('%d-%m-%Y') if jc.submitted_at else '',
+            'positions_count': 0,
+            'total_days': 0.0,
+            'total_budget': 0.0,
+            'max_monthly_salary': 0.0,
+            'positions': [],
+        })
+        proj_entry['positions_count'] += 1
+        proj_entry['total_days'] = round(proj_entry['total_days'] + float(hr_req.allocated_days or 0.0), 2)
+        proj_entry['total_budget'] = round(proj_entry['total_budget'] + float(hr_req.estimated_budget or 0.0), 2)
+        proj_entry['max_monthly_salary'] = max(proj_entry['max_monthly_salary'], float(hr_req.monthly_salary or 0.0))
+        proj_entry['positions'].append({
+            'id': hr_req.id,
+            'role_title': hr_req.role_title,
+            'department_id': dept.id,
+            'department_name': dept.name,
+            'grade_name': hr_req.grade_name,
+            'monthly_salary': round(float(hr_req.monthly_salary or 0.0), 2),
+            'daily_rate': round(float(hr_req.daily_rate or 0.0), 2),
+            'allocated_days': round(float(hr_req.allocated_days or 0.0), 2),
+            'estimated_budget': round(float(hr_req.estimated_budget or 0.0), 2),
+            'hiring_status': hr_req.hiring_status or 'Open',
+        })
+
+    projects_list = list(projects_map.values())
+    if sort_by == 'salary_desc':
+        projects_list.sort(key=lambda p: p['max_monthly_salary'], reverse=True)
+    elif sort_by == 'budget_desc':
+        projects_list.sort(key=lambda p: p['total_budget'], reverse=True)
+    elif sort_by == 'positions_desc':
+        projects_list.sort(key=lambda p: p['positions_count'], reverse=True)
+    elif sort_by == 'project_asc':
+        projects_list.sort(key=lambda p: (p['project_name'] or '').lower())
+    else:
+        projects_list.sort(key=lambda p: p['indent_id'], reverse=True)
+
+    return jsonify({
+        'success': True,
+        'projects': projects_list,
+        'grades': sorted(all_grades),
+        'summary': {
+            'projects_count': len(projects_list),
+            'total_positions': total_positions,
+            'total_budget': round(total_budget, 2),
+        },
+    })
+
+
+@app.route('/api/hr/to-be-hired/<int:req_id>/status', methods=['POST'])
+@login_required
+def api_hr_update_hiring_status(req_id):
+    if current_user.role not in ['HR', 'MD', 'ADMIN', 'Admin'] and not current_user.has_hr_permission('employee_create'):
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+    hr_req = JobCardHiringRequest.query.get_or_404(req_id)
+    data = request.get_json() or {}
+    new_status = (data.get('hiring_status') or '').strip()
+    if new_status not in ('Open', 'In Progress', 'Fulfilled', 'Cancelled'):
+        return jsonify({'success': False, 'error': 'Invalid hiring status.'}), 400
+    old_st = hr_req.hiring_status
+    hr_req.hiring_status = new_status
+    hr_req.updated_by_id = current_user.id
+    db.session.add(AuditLog(
+        user_id=current_user.id,
+        action='HIRING_REQUEST_STATUS_UPDATED',
+        table_name='job_card_hiring_request',
+        record_id=hr_req.id,
+        old_values=json.dumps({'hiring_status': old_st}),
+        new_values=json.dumps({'hiring_status': new_status}),
+    ))
+    db.session.commit()
+    return jsonify({'success': True, 'hiring_status': new_status})
 
 # Call this when app starts
 if __name__ == '__main__':

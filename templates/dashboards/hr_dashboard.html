@@ -10,7 +10,10 @@
         <div class="hero-text-content position-relative" style="z-index: 2; max-width: 62%;">
             <span class="welcome-label">Welcome back,</span>
             <h2 class="welcome-heading">{{ current_user.name }} 👋</h2>
-            <p class="welcome-subtitle mb-0">Here's what's happening across your timesheet portal today.</p>
+            <p class="welcome-subtitle mb-2">Here's what's happening across your timesheet portal today.</p>
+            <a href="{{ url_for('hr_to_be_hired_portal') }}" class="btn btn-sm btn-light text-primary fw-bold shadow-sm px-3 py-1 rounded-pill">
+                <i class="fas fa-user-plus me-1"></i>To Be Hired Requests
+            </a>
         </div>
 
         <!-- Campus Architectural Backdrop Image with smooth left-to-right gradient overlay -->

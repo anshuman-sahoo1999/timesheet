@@ -498,6 +498,13 @@
                                 <i class="fas fa-clock me-2"></i>Timesheet Review
                             </button>
                         </li>
+                        {% if is_reporting_manager %}
+                        <li class="nav-item ms-auto d-flex align-items-center pe-2" role="presentation">
+                            <button type="button" class="btn btn-sm btn-success fw-semibold rounded-pill px-3 shadow-sm" onclick="openManagerAtwModal()">
+                                <i class="fas fa-user-check me-1"></i>Available to Work
+                            </button>
+                        </li>
+                        {% endif %}
                     </ul>
                 </div>
                 <div class="card-body">
@@ -1402,4 +1409,7 @@ document.getElementById('taskSearch').addEventListener('input', function() {
     });
 });
 </script>
-{% endblock %} 
+{% if is_reporting_manager %}
+{% include 'partials/manager_atw_modal.html' %}
+{% endif %}
+{% endblock %}

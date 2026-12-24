@@ -1005,6 +1005,40 @@
                                     </button>
                                     <div id="resourcesValidationSummary" class="small fw-semibold text-muted"></div>
                                 </div>
+
+                                <!-- B-1 (b). To Be Hired (New Positions) -->
+                                <div class="mt-4 pt-3 border-top">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                        <div>
+                                            <label class="sub-section-title mb-0 text-primary">
+                                                <i class="fas fa-user-plus me-1"></i>To Be Hired (New Positions)
+                                            </label>
+                                            <div class="text-muted small">Define role, department &amp; grade — salary and daily cost auto-calculate from Grade Master and sync to HR.</div>
+                                        </div>
+                                    </div>
+                                    <div class="table-responsive">
+                                        <table class="table custom-table align-middle" id="hiringTable">
+                                            <thead>
+                                                <tr>
+                                                    <th style="width: 48px;">Sl. No</th>
+                                                    <th style="width: 24%; min-width: 170px;">Role / Position</th>
+                                                    <th style="width: 20%; min-width: 150px;">Department</th>
+                                                    <th style="width: 14%; min-width: 120px;">Grade</th>
+                                                    <th style="width: 148px; min-width: 140px;">Allocated Days</th>
+                                                    <th style="width: 22%; min-width: 185px;">Available Days &amp; Rate</th>
+                                                    <th style="width: 56px;">Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="hiringTableBody"></tbody>
+                                        </table>
+                                    </div>
+                                    <div class="mt-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="addHiringRow()">
+                                            <i class="fas fa-plus me-1"></i>Add Position (To Be Hired)
+                                        </button>
+                                        <div id="hiringValidationSummary" class="small fw-semibold text-muted"></div>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- B-2. Project Expenditure Estimation -->
@@ -1672,6 +1706,8 @@
      }|tojson|forceescape }}"
      data-milestones="{{ (jc.milestones_json if jc and jc.milestones_json else '[]')|forceescape }}"
      data-resources="{{ (initial_resources_json if initial_resources_json else (jc.resources_json if jc and jc.resources_json else '[]'))|forceescape }}"
+     data-hiring="{{ (initial_hiring_json if initial_hiring_json else '[]')|forceescape }}"
+     data-dept-grades="{{ (dept_grade_scales_json if dept_grade_scales_json else '{}')|forceescape }}"
      data-expenditures="{{ (jc.expenditures_json if jc and jc.expenditures_json else '[]')|forceescape }}">
     {% for emp in employees %}
     {% if emp.employment_type != 'DEPARTMENT' %}
@@ -2400,6 +2436,180 @@
         updateAllResourceBalancePanels();
         recalculateBudget();
         renderTeamTab();
+        if (typeof renderHiringRequests === 'function') renderHiringRequests();
+    }
+
+    const DEPT_GRADE_SCALES = JSON.parse((_pmBootEl && _pmBootEl.dataset.deptGrades) || '{}');
+    let savedHiringRequests = JSON.parse((_pmBootEl && _pmBootEl.dataset.hiring) || '[]');
+
+    function _getProjectSlotDays() {
+        const s = readDateInputIso(document.getElementById('actualStartDate')) || CONTRACT_START;
+        const e = readDateInputIso(document.getElementById('actualEndDate')) || CONTRACT_END;
+        return (s && e) ? Math.max(0, calculateDays(s, e)) : 0;
+    }
+
+    function _findHiringGradeScale(deptId, gradeName) {
+        const info = DEPT_GRADE_SCALES[String(deptId || '')];
+        if (!info || !Array.isArray(info.grades)) return null;
+        const target = String(gradeName || '').trim().toUpperCase();
+        return info.grades.find(g => String(g.grade_name || '').trim().toUpperCase() === target) || null;
+    }
+
+    function renderHiringRequests() {
+        const tbody = document.getElementById('hiringTableBody');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        if (!savedHiringRequests.length) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted small py-3">No &ldquo;To Be Hired&rdquo; positions added. Click <strong>+ Add Position</strong> above if new hiring is needed.</td></tr>';
+            updateHiringSummary();
+            return;
+        }
+
+        const deptEntries = Object.values(DEPT_GRADE_SCALES);
+        savedHiringRequests.forEach((hr, idx) => {
+            const deptOpts = ['<option value="">Select Dept...</option>'].concat(
+                deptEntries.map(d => `<option value="${d.department_id}" ${String(d.department_id) === String(hr.department_id || '') ? 'selected' : ''}>${escapeHtml(d.department_name)}</option>`)
+            ).join('');
+
+            const scales = (DEPT_GRADE_SCALES[String(hr.department_id || '')] || {}).grades || [];
+            const gradeOpts = ['<option value="">Select Grade...</option>'].concat(
+                scales.map(g => `<option value="${escapeHtml(g.grade_name)}" ${String(g.grade_name).toUpperCase() === String(hr.grade_name || '').toUpperCase() ? 'selected' : ''}>${escapeHtml(g.grade_name)}</option>`)
+            ).join('');
+
+            const slotDays = _getProjectSlotDays();
+            const dVal = parseFloat(hr.allocated_days || 0) || 0;
+            const availInSlot = slotDays > 0 ? Math.round((slotDays - dVal) * 100) / 100 : 0;
+            const isOver = slotDays > 0 && dVal > slotDays;
+            const matchedScale = _findHiringGradeScale(hr.department_id, hr.grade_name);
+            const monthlySal = matchedScale ? Number(matchedScale.salary || 0) : Number(hr.monthly_salary || 0);
+            const dailyRate = monthlySal > 0 ? Math.round((monthlySal / 30.0) * 100) / 100 : 0;
+            const estCost = (dailyRate > 0 && dVal > 0) ? Math.round(dailyRate * dVal) : 0;
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="text-center fw-bold text-muted">${idx + 1}</td>
+                <td><input type="text" class="form-control form-control-sm hire-role" placeholder="e.g. Surveyor, Engineer" value="${escapeHtml(hr.role_title || '')}" oninput="onHiringFieldChange(${idx}, 'role_title', this.value)"></td>
+                <td><select class="form-select form-select-sm hire-dept" onchange="onHiringDeptChange(${idx}, this.value)">${deptOpts}</select></td>
+                <td><select class="form-select form-select-sm hire-grade" onchange="onHiringGradeChange(${idx}, this.value)">${gradeOpts}</select></td>
+                <td>
+                    <div class="input-group input-group-sm flex-nowrap">
+                        <input type="number" step="any" min="0.5" class="form-control form-control-sm text-center fw-bold hire-days" value="${dVal > 0 ? dVal : ''}" placeholder="Days" oninput="onHiringDaysInput(${idx}, this.value)">
+                        <span class="input-group-text bg-light text-muted" style="font-size: 0.74rem;">days</span>
+                    </div>
+                </td>
+                <td>
+                    <div class="p-2 rounded border ${isOver ? 'border-danger bg-danger-subtle' : 'bg-light'} small">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="font-monospace fw-bold ${isOver ? 'text-danger' : 'text-success'}">${isOver ? `Over by ${Math.abs(availInSlot)}d` : `${availInSlot} days`}</span>
+                            <span class="badge ${isOver ? 'bg-danger' : 'bg-success-subtle text-success border border-success-subtle'}">${isOver ? 'Over Slot' : 'Available'}</span>
+                        </div>
+                        <div class="text-muted font-monospace mt-1" style="font-size: 0.7rem;">
+                            ${monthlySal > 0 ? `₹${monthlySal.toLocaleString('en-IN')}/mo &bull; Est: <strong>₹${estCost.toLocaleString('en-IN')}</strong>` : 'Select Dept &amp; Grade'}
+                        </div>
+                    </div>
+                </td>
+                <td class="text-center">
+                    <button type="button" class="btn-circle-action btn-circle-minus" onclick="removeHiringRow(${idx})" title="Remove Position">
+                        <i class="fas fa-minus"></i>
+                    </button>
+                </td>`;
+            tbody.appendChild(tr);
+        });
+
+        if (!CAN_PM_EDIT && !CAN_EDIT_LEGACY_RESOURCES) {
+            tbody.querySelectorAll('input, select, button.btn-circle-minus').forEach(el => el.setAttribute('disabled', 'disabled'));
+        }
+        updateHiringSummary();
+    }
+
+    function updateHiringSummary() {
+        const el = document.getElementById('hiringValidationSummary');
+        if (!el) return;
+        const cnt = savedHiringRequests.length;
+        const totDays = savedHiringRequests.reduce((acc, h) => acc + (parseFloat(h.allocated_days || 0) || 0), 0);
+        el.innerHTML = cnt > 0
+            ? `<span class="text-primary"><i class="fas fa-user-plus me-1"></i>${cnt} Position(s) To Be Hired &bull; ${Math.round(totDays * 100) / 100} day(s)</span>`
+            : '';
+    }
+
+    function addHiringRow() {
+        collectHiringFromDOM();
+        savedHiringRequests.push({ role_title: '', department_id: '', grade_name: '', allocated_days: '', monthly_salary: 0 });
+        renderHiringRequests();
+    }
+
+    function removeHiringRow(idx) {
+        collectHiringFromDOM();
+        savedHiringRequests.splice(idx, 1);
+        renderHiringRequests();
+        recalculateBudget();
+    }
+
+    function onHiringFieldChange(idx, field, val) {
+        if (savedHiringRequests[idx]) savedHiringRequests[idx][field] = val;
+    }
+
+    function onHiringDeptChange(idx, deptId) {
+        if (!savedHiringRequests[idx]) return;
+        savedHiringRequests[idx].department_id = deptId;
+        savedHiringRequests[idx].grade_name = '';
+        savedHiringRequests[idx].monthly_salary = 0;
+        renderHiringRequests();
+        scheduleBudgetRecalc();
+    }
+
+    function onHiringGradeChange(idx, gradeName) {
+        if (!savedHiringRequests[idx]) return;
+        savedHiringRequests[idx].grade_name = gradeName;
+        const sc = _findHiringGradeScale(savedHiringRequests[idx].department_id, gradeName);
+        savedHiringRequests[idx].monthly_salary = sc ? Number(sc.salary || 0) : 0;
+        renderHiringRequests();
+        scheduleBudgetRecalc();
+    }
+
+    function onHiringDaysInput(idx, rawVal) {
+        if (!savedHiringRequests[idx]) return;
+        const num = parseFloat(rawVal);
+        savedHiringRequests[idx].allocated_days = (!isNaN(num) && num > 0) ? Math.round(num * 100) / 100 : '';
+        updateHiringSummary();
+        scheduleBudgetRecalc();
+    }
+
+    function collectHiringFromDOM() {
+        const rows = document.querySelectorAll('#hiringTableBody tr');
+        if (!rows.length || !savedHiringRequests.length) return savedHiringRequests;
+        rows.forEach((tr, idx) => {
+            if (!savedHiringRequests[idx]) return;
+            const roleInp = tr.querySelector('.hire-role');
+            const deptSel = tr.querySelector('.hire-dept');
+            const gradeSel = tr.querySelector('.hire-grade');
+            const daysInp = tr.querySelector('.hire-days');
+            if (roleInp) savedHiringRequests[idx].role_title = roleInp.value.trim();
+            if (deptSel) savedHiringRequests[idx].department_id = deptSel.value;
+            if (gradeSel) savedHiringRequests[idx].grade_name = gradeSel.value;
+            if (daysInp) {
+                const dv = parseFloat(daysInp.value || '0');
+                savedHiringRequests[idx].allocated_days = (!isNaN(dv) && dv > 0) ? Math.round(dv * 100) / 100 : '';
+            }
+        });
+        return savedHiringRequests;
+    }
+
+    function validateHiringBeforeSave() {
+        collectHiringFromDOM();
+        const slotDays = _getProjectSlotDays();
+        for (let i = 0; i < savedHiringRequests.length; i++) {
+            const h = savedHiringRequests[i];
+            if (!h.role_title && !h.department_id && !h.grade_name && !h.allocated_days) continue;
+            if (!h.role_title) { alert(`To Be Hired #${i + 1}: Please enter Role / Position.`); return false; }
+            if (!h.department_id) { alert(`To Be Hired #${i + 1}: Please select Department.`); return false; }
+            if (!h.grade_name) { alert(`To Be Hired #${i + 1}: Please select Grade.`); return false; }
+            const dv = parseFloat(h.allocated_days || 0);
+            if (!dv || dv <= 0) { alert(`To Be Hired #${i + 1}: Please enter Allocated Days (> 0).`); return false; }
+            if (slotDays > 0 && dv > slotDays) { alert(`To Be Hired #${i + 1}: Allocated Days (${dv}d) exceeds Project Slot Duration (${slotDays}d).`); return false; }
+        }
+        return true;
     }
 
     function addResourceRow() {
@@ -2752,6 +2962,7 @@
             },
             body: JSON.stringify({
                 resources: savedResources,
+                hiring_requests: savedHiringRequests,
                 expenditures: savedExpenditures
             })
         })
@@ -2777,9 +2988,11 @@
     function saveSectionDraft(section = 'all') {
         collectMilestonesFromDOM();
         collectResourcesFromDOM();
+        collectHiringFromDOM();
         collectExpendituresFromDOM();
         if (!validateExpendituresBeforeSave()) return;
         if (!validateResourcesBeforeSave(section !== 'deliverables')) return;
+        if (!validateHiringBeforeSave()) return;
 
         const overview = document.getElementById('projectOverviewEditor').innerHTML;
         const actualStart = toIsoStr(document.getElementById('actualStartDate').value);
@@ -2806,6 +3019,7 @@
             actual_end_date: actualEnd,
             milestones: savedMilestones,
             resources: savedResources,
+            hiring_requests: savedHiringRequests,
             expenditures: savedExpenditures
         };
 
@@ -2843,7 +3057,9 @@
 
     function saveLegacyResourceChanges() {
         collectResourcesFromDOM();
+        collectHiringFromDOM();
         if (!validateResourcesBeforeSave(true)) return;
+        if (!validateHiringBeforeSave()) return;
 
         fetch(`/api/job-card/${INDENT_ID}/save-legacy-resources`, {
             method: 'POST',
@@ -2851,7 +3067,7 @@
                 'Content-Type': 'application/json',
                 'X-CSRFToken': CSRF_TOKEN
             },
-            body: JSON.stringify({ resources: savedResources })
+            body: JSON.stringify({ resources: savedResources, hiring_requests: savedHiringRequests })
         })
         .then(r => r.json())
         .then(res => {
@@ -2951,6 +3167,7 @@
 
     function submitFinalJobCard() {
         if (!validateResourcesBeforeSave(true)) return;
+        if (!validateHiringBeforeSave()) return;
         fetch(`/api/job-card/${INDENT_ID}/submit`, {
             method: 'POST',
             headers: {
@@ -2963,6 +3180,7 @@
                 actual_end_date: document.getElementById('actualEndDate').value,
                 milestones: savedMilestones,
                 resources: savedResources,
+                hiring_requests: savedHiringRequests,
                 expenditures: savedExpenditures
             })
         })

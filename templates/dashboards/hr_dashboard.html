@@ -1898,10 +1898,11 @@ function showToastSuccess(msg) {
     position: absolute;
     top: 0;
     right: 0;
-    width: 100%;
+    width: auto;
+    max-width: 55%;
     height: 100%;
-    object-fit: cover;
-    object-position: center right;
+    object-fit: contain;
+    object-position: right center;
 }
 
 .hero-gradient-mask {
@@ -1910,7 +1911,7 @@ function showToastSuccess(msg) {
     left: 0;
     right: 0;
     bottom: 0;
-    background: linear-gradient(92deg, rgba(17, 24, 39, 0.90) 0%, rgba(28, 25, 23, 0.72) 40%, rgba(28, 25, 23, 0.28) 62%, transparent 84%);
+    background: linear-gradient(90deg, #1c1917 0%, #1c1917 50%, rgba(28, 25, 23, 0.85) 60%, rgba(28, 25, 23, 0.15) 74%, transparent 88%);
 }
 
 .hr-welcome-hero .welcome-label {

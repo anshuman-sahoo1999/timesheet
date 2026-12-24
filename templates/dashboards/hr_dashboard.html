@@ -1692,6 +1692,7 @@ function saveDelegation(empId) {
     const employeeDelete = document.getElementById(`perm_del_${empId}`)?.checked || false;
 
     const payload = {
+        employee_id: empId,
         all_access: allAccess,
         timesheet_review: timesheetReview,
         report_generation: reportGeneration,
@@ -1703,7 +1704,7 @@ function saveDelegation(empId) {
         employee_delete: employeeDelete
     };
 
-    fetch(`/api/hr/delegation/save/${empId}`, {
+    fetch('/api/hr/delegation/save', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',

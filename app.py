@@ -16669,9 +16669,10 @@ def api_executive_approve_timesheet():
 # DELEGATION OF POWER (DoP) ROUTES FOR HR
 # ==============================================================================
 @app.route('/api/hr/delegation/save', methods=['POST'])
+@app.route('/api/hr/delegation/save/<int:employee_id>', methods=['POST'])
 @login_required
 @csrf.exempt
-def api_save_hr_delegation():
+def api_save_hr_delegation(employee_id=None):
     """
     Saves delegated functional authorities for HR department team members.
     Callable by HR Admin or MD.
@@ -16680,7 +16681,7 @@ def api_save_hr_delegation():
         return jsonify({'success': False, 'error': 'Unauthorized. Only HR Admin can delegate powers.'}), 403
 
     data = request.get_json() or {}
-    employee_id = data.get('employee_id')
+    employee_id = employee_id or data.get('employee_id')
     if not employee_id:
         return jsonify({'success': False, 'error': 'Employee ID is required.'}), 400
 
